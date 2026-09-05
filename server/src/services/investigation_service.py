@@ -1,0 +1,319 @@
+"""
+调查持久化服务
+===============
+
+管理调查进度的数据库操作：
+- CRUD 调查记录
+- 线索发现追踪
+- 推理历史管理
+- 笔记管理
+- 提示使用记录
+
+数据存储：SQLite (aiosqlite 异步驱动)
+JSON 字段：手动序列化/反序列化（SQLite 无原生 JSON 列）
+"""
+import json
+from datetime import datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+
+from src.db.models import InvestigationRecord
+from src.models.case import SiteType
+from src.models.investigation import (
+    InvestigationProgress, InvestigationPhase, InvestigationListItem,
+    PlayerNote, Theory, CaseOutcome,
+)
+
+
+class InvestigationService:
+    """调查进度持久化服务"""
+
+    @staticmethod
+    def _load_json_list(raw: str | None) -> list:
+        return json.loads(raw) if raw else []
+
+    @staticmethod
+    def _dump_json(value: list[dict] | list[str]) -> str:
+        return json.dumps(value, ensure_ascii=False)
+
+    @staticmethod
+    def _site_type_or_none(site_type: str | None) -> SiteType | None:
+        if not site_type:
+            return None
+        try:
+            return SiteType(site_type)
+        except ValueError:
+            return None
+
+    async def create(self, db: AsyncSession, case_id: str, case_title: str,
+                     total_clues: int) -> InvestigationProgress:
+        """
+        创建新的调查记录。
+
+        幂等保护：若该案件已存在"简报阶段且零进度"的记录（例如开发模式
+        StrictMode 双触发 effect 或重复请求造成的并发创建），直接复用该记录，
+        避免同一案件堆积废弃调查、把玩家进度分裂到不同调查上。
+
+        参数:
+            case_id: 关联的案件 ID
+            case_title: 案件标题（冗余存储，便于列表展示）
+            total_clues: 案件线索总数
+        """
+        existing = (
+            await db.execute(
+                select(InvestigationRecord)
+                .where(InvestigationRecord.case_id == case_id)
+                .where(InvestigationRecord.phase == "briefing")
+                .where(InvestigationRecord.discovered_clue_ids == "[]")
+                .where(InvestigationRecord.board_clues == "[]")
+                .where(InvestigationRecord.open_site_types == "[]")
+                .order_by(InvestigationRecord.started_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            return InvestigationProgress(
+                id=existing.id,
+                case_id=existing.case_id,
+                phase=InvestigationPhase(existing.phase),
+                discovered_clue_ids=[],
+                total_clues=existing.total_clues or total_clues,
+                started_at=existing.started_at.isoformat() if existing.started_at else "",
+            )
+
+        inv = InvestigationProgress(case_id=case_id)
+        record = InvestigationRecord(
+            id=inv.id,
+            case_id=case_id,
+            case_title=case_title,
+            phase=inv.phase.value,
+            discovered_clue_ids="[]",
+            visited_sites="[]",
+            open_site_types="[]",
+            active_site_type=None,
+            notes_json="[]",
+            theories_json="[]",
+            hint_count=0,
+            hints_used="[]",
+            board_clues="[]",
+            board_connections="[]",
+            reasoning_deadline=None,
+            total_clues=total_clues,
+        )
+        db.add(record)
+        await db.commit()
+        return inv
+
+    async def get(self, db: AsyncSession, inv_id: str) -> InvestigationProgress | None:
+        """
+        加载调查记录。
+
+        从 SQLite 读取原始数据，反序列化 JSON 字段，
+        构造 Pydantic 模型对象返回。
+        """
+        result = await db.execute(
+            select(InvestigationRecord).where(InvestigationRecord.id == inv_id)
+        )
+        record = result.scalar_one_or_none()
+        if not record:
+            return None
+
+        return InvestigationProgress(
+            id=record.id,
+            case_id=record.case_id,
+            phase=InvestigationPhase(record.phase),
+            discovered_clue_ids=self._load_json_list(record.discovered_clue_ids),
+            visited_sites=self._load_json_list(record.visited_sites),
+            open_site_types=[
+                site_type for site_type in (
+                    self._site_type_or_none(site) for site in self._load_json_list(record.open_site_types)
+                ) if site_type is not None
+            ],
+            active_site_type=self._site_type_or_none(record.active_site_type),
+            notes=[PlayerNote(**n) for n in self._load_json_list(record.notes_json)],
+            theories=[Theory(**t) for t in self._load_json_list(record.theories_json)],
+            hint_count=record.hint_count or 0,
+            hints_used=self._load_json_list(record.hints_used),
+            board_clues=self._load_json_list(record.board_clues),
+            board_connections=self._load_json_list(record.board_connections),
+            reasoning_deadline=record.reasoning_deadline,
+            started_at=record.started_at.isoformat() if record.started_at else "",
+            completed_at=record.completed_at.isoformat() if record.completed_at else None,
+            outcome=(
+                CaseOutcome(**json.loads(record.outcome_json))
+                if record.outcome_json else None
+            ),
+        )
+
+    async def get_record(self, db: AsyncSession, inv_id: str) -> InvestigationRecord | None:
+        result = await db.execute(
+            select(InvestigationRecord).where(InvestigationRecord.id == inv_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def require_open_investigation(self, db: AsyncSession, inv_id: str) -> InvestigationProgress:
+        inv = await self.get(db, inv_id)
+        if not inv:
+            raise ValueError("Investigation not found")
+        if inv.phase == InvestigationPhase.CASE_CLOSED:
+            raise RuntimeError("Investigation already closed")
+        return inv
+
+    async def update_phase(self, db: AsyncSession, inv_id: str, phase: InvestigationPhase):
+        """更新调查阶段"""
+        record = await self.get_record(db, inv_id)
+        if record:
+            record.phase = phase.value
+            await db.commit()
+
+    async def add_clue(self, db: AsyncSession, inv_id: str, clue_id: str) -> list[str]:
+        """添加已发现线索（去重）"""
+        record = await self.get_record(db, inv_id)
+        if not record:
+            return []
+        clues = self._load_json_list(record.discovered_clue_ids)
+        if clue_id not in clues:
+            clues.append(clue_id)
+            record.discovered_clue_ids = self._dump_json(clues)
+            await db.commit()
+        return clues
+
+    async def add_visited_site(self, db: AsyncSession, inv_id: str, site_id: str):
+        """记录已访问的网站类型"""
+        record = await self.get_record(db, inv_id)
+        if not record:
+            return
+        sites = self._load_json_list(record.visited_sites)
+        if site_id not in sites:
+            sites.append(site_id)
+            record.visited_sites = self._dump_json(sites)
+            await db.commit()
+
+    async def save_workspace(self, db: AsyncSession, inv_id: str, *,
+                             open_site_types: list[str] | None = None,
+                             active_site_type: str | None = None,
+                             board_clues: list[dict] | None = None,
+                             board_connections: list[dict] | None = None,
+                             reasoning_deadline: int | None = None):
+        """持久化前端工作区状态（站点/证据板/推理时限）"""
+        record = await self.get_record(db, inv_id)
+        if not record:
+            return
+
+        if open_site_types is not None:
+            record.open_site_types = self._dump_json(open_site_types)
+        if active_site_type is not None:
+            record.active_site_type = active_site_type or None
+        if board_clues is not None:
+            record.board_clues = self._dump_json(board_clues)
+        if board_connections is not None:
+            record.board_connections = self._dump_json(board_connections)
+        record.reasoning_deadline = reasoning_deadline
+        await db.commit()
+
+    # ── 笔记管理 ──
+    async def add_note(self, db: AsyncSession, inv_id: str, note: PlayerNote) -> PlayerNote:
+        record = await self.get_record(db, inv_id)
+        if not record:
+            return note
+        notes = [PlayerNote(**n) for n in self._load_json_list(record.notes_json)]
+        notes.append(note)
+        record.notes_json = self._dump_json([n.model_dump() for n in notes])
+        await db.commit()
+        return note
+
+    async def update_note(self, db: AsyncSession, inv_id: str, note_id: str,
+                          updates: dict) -> PlayerNote | None:
+        record = await self.get_record(db, inv_id)
+        if not record:
+            return None
+        notes = [PlayerNote(**n) for n in self._load_json_list(record.notes_json)]
+        for i, n in enumerate(notes):
+            if n.id == note_id:
+                for k, v in updates.items():
+                    if v is not None:
+                        setattr(notes[i], k, v)
+                notes[i].updated_at = datetime.now().isoformat()
+                record.notes_json = self._dump_json([n.model_dump() for n in notes])
+                await db.commit()
+                return notes[i]
+        return None
+
+    async def delete_note(self, db: AsyncSession, inv_id: str, note_id: str) -> bool:
+        record = await self.get_record(db, inv_id)
+        if not record:
+            return False
+        notes = [PlayerNote(**n) for n in self._load_json_list(record.notes_json)]
+        filtered = [n for n in notes if n.id != note_id]
+        if len(filtered) == len(notes):
+            return False
+        record.notes_json = self._dump_json([n.model_dump() for n in filtered])
+        await db.commit()
+        return True
+
+    # ── 推理管理 ──
+    async def add_theory(self, db: AsyncSession, inv_id: str, theory: Theory) -> Theory:
+        record = await self.get_record(db, inv_id)
+        if not record:
+            return theory
+        theories = [Theory(**t) for t in self._load_json_list(record.theories_json)]
+        theories.append(theory)
+        record.theories_json = self._dump_json([t.model_dump() for t in theories])
+        await db.commit()
+        return theory
+
+    async def complete(self, db: AsyncSession, inv_id: str,
+                       outcome: CaseOutcome | None = None,
+                       time_seconds: float = 0,
+                       score: int = 0,
+                       solved: bool = False):
+        """Complete an investigation and persist its automatic outcome."""
+        record = await self.get_record(db, inv_id)
+        if not record:
+            return
+        record.phase = InvestigationPhase.CASE_CLOSED.value
+        record.completed_at = datetime.now()
+        record.solved = solved if outcome is None else outcome.solved
+        record.score = score if outcome is None else outcome.score
+        record.time_seconds = time_seconds
+        record.reasoning_deadline = None
+        record.outcome_json = json.dumps(
+            outcome.model_dump() if outcome else {"auto_solved": True, "score": score, "solved": solved},
+            ensure_ascii=False,
+        )
+        await db.commit()
+
+    async def add_hint(self, db: AsyncSession, inv_id: str, hint_text: str) -> int:
+        record = await self.get_record(db, inv_id)
+        if not record:
+            return 0
+        record.hint_count = (record.hint_count or 0) + 1
+        hints = self._load_json_list(record.hints_used)
+        hints.append(hint_text)
+        record.hints_used = self._dump_json(hints)
+        await db.commit()
+        return record.hint_count
+
+    async def list_investigations(self, db: AsyncSession) -> list[InvestigationListItem]:
+        """列出所有调查记录（按开始时间倒序）"""
+        result = await db.execute(
+            select(InvestigationRecord).order_by(InvestigationRecord.started_at.desc())
+        )
+        records = result.scalars().all()
+        return [
+            InvestigationListItem(
+                id=r.id, case_id=r.case_id, case_title=r.case_title,
+                phase=r.phase,
+                discovered_count=len(self._load_json_list(r.discovered_clue_ids)),
+                total_clues=r.total_clues,
+                started_at=r.started_at.isoformat() if r.started_at else "",
+                completed_at=r.completed_at.isoformat() if r.completed_at else None,
+                solved=r.solved, score=r.score,
+            )
+            for r in records
+        ]
+
+
+# 全局服务实例
+investigation_service = InvestigationService()

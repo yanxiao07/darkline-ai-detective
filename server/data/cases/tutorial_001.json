@@ -1,0 +1,512 @@
+{
+  "id": "tutorial_001",
+  "title": "咖啡馆失窃案",
+  "crime_type": "theft",
+  "difficulty": "easy",
+  "location": "北京市朝阳区，星光咖啡馆",
+  "time_period": "2024年3月12日 下午2:00-4:00",
+  "briefing": "3月12日下午，星光咖啡馆老板王建国发现收银台抽屉被撬开，一台存有重要账目的笔记本电脑不翼而飞。咖啡馆当天仅有店员小李和一位自称等人的顾客张伟在场。窗户完好，后门有被撬痕迹但未成功进入——初步判断为内贼或熟人作案。警方需要你的协助来还原真相。",
+  "victim": "王建国",
+  "characters": [
+    {
+      "id": "tut_char_01",
+      "name": "王建国",
+      "age": 45,
+      "occupation": "星光咖啡馆老板",
+      "role_in_case": "victim",
+      "personality": "老实本分，经营咖啡馆十年，为人随和但粗心大意",
+      "background": "十年前开了星光咖啡馆，生意一直不错。最近几个月开始亏损，欠了供货商一些钱。",
+      "secrets": [
+        "咖啡馆最近资金周转困难",
+        "曾借过高利贷"
+      ],
+      "alibi": "下午2:00-3:00在银行办理业务，3:00回到店里发现失窃",
+      "relationships": [
+        {
+          "relationship_type": "雇佣",
+          "description": "店员，三个月前入职",
+          "target_character_id": "tut_char_02"
+        },
+        {
+          "relationship_type": "顾客",
+          "description": "自称等朋友的顾客",
+          "target_character_id": "tut_char_03"
+        }
+      ]
+    },
+    {
+      "id": "tut_char_02",
+      "name": "小李",
+      "age": 22,
+      "occupation": "咖啡馆店员",
+      "role_in_case": "suspect",
+      "personality": "性格内向，做事认真但经济拮据，最近行为有些反常",
+      "background": "三个月前入职星光咖啡馆，勤快但不善言辞。最近频繁请假。",
+      "secrets": [
+        "母亲生病需要手术费",
+        "曾在上一家店被怀疑偷窃"
+      ],
+      "alibi": "下午2:10-2:40在后厨准备食材，2:40-3:30去附近的药店给母亲买药",
+      "relationships": [
+        {
+          "relationship_type": "雇佣",
+          "description": "老板",
+          "target_character_id": "tut_char_01"
+        },
+        {
+          "relationship_type": "陌生人",
+          "description": "当天才认识的顾客",
+          "target_character_id": "tut_char_03"
+        }
+      ]
+    },
+    {
+      "id": "tut_char_03",
+      "name": "张伟",
+      "age": 35,
+      "occupation": "自由职业者",
+      "role_in_case": "perpetrator",
+      "personality": "表面热情健谈，实则精明算计，善于伪装",
+      "background": "自称自由职业者，实际上没有稳定收入。与王建国曾有过节。",
+      "secrets": [
+        "半年前与王建国因投资纠纷闹翻",
+        "最近有大额赌博债务"
+      ],
+      "alibi": "声称下午2:00-4:00一直在咖啡馆等朋友",
+      "relationships": [
+        {
+          "relationship_type": "旧识",
+          "description": "半年前经朋友介绍认识，后因投资问题闹翻",
+          "target_character_id": "tut_char_01"
+        },
+        {
+          "relationship_type": "陌生人",
+          "description": "当天才认识的店员",
+          "target_character_id": "tut_char_02"
+        }
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "id": "tut_tl_01",
+      "timestamp": "3月12日 13:50",
+      "description": "王建国离开咖啡馆前往银行",
+      "confirmed": true
+    },
+    {
+      "id": "tut_tl_02",
+      "timestamp": "3月12日 14:00",
+      "description": "张伟进入咖啡馆，点了杯咖啡坐下",
+      "confirmed": true
+    },
+    {
+      "id": "tut_tl_03",
+      "timestamp": "3月12日 14:10",
+      "description": "小李进入后厨准备食材",
+      "confirmed": true
+    },
+    {
+      "id": "tut_tl_04",
+      "timestamp": "3月12日 14:25",
+      "description": "张伟声称去了趟洗手间（实际约10分钟）",
+      "confirmed": false,
+      "source_clue_id": "tut_clue_03"
+    },
+    {
+      "id": "tut_tl_05",
+      "timestamp": "3月12日 14:40",
+      "description": "小李离开咖啡馆去药店",
+      "confirmed": true
+    },
+    {
+      "id": "tut_tl_06",
+      "timestamp": "3月12日 14:42",
+      "description": "张伟发了一条朋友圈",
+      "confirmed": true,
+      "source_clue_id": "tut_clue_04"
+    },
+    {
+      "id": "tut_tl_07",
+      "timestamp": "3月12日 15:00",
+      "description": "王建国回到咖啡馆，发现失窃",
+      "confirmed": true
+    },
+    {
+      "id": "tut_tl_08",
+      "timestamp": "3月12日 15:10",
+      "description": "小李回到咖啡馆",
+      "confirmed": true
+    }
+  ],
+  "clues": [
+    {
+      "id": "tut_clue_01",
+      "site_type": "chat",
+      "content_type": "chat_log",
+      "title": "小李与朋友的聊天",
+      "description": "小李在微信上向朋友借钱：'兄弟，我妈手术还差3万，能借我点吗？实在没办法了。' 朋友回复：'上次那事还没搞清楚，这次又借？'",
+      "analysis": "小李确实急需用钱，说明他有作案动机。但朋友提到的'上次那事'值得进一步了解。不过仅凭动机不能定罪。",
+      "tags": [
+        "动机",
+        "嫌疑人"
+      ],
+      "is_red_herring": false,
+      "difficulty_to_find": "easy"
+    },
+    {
+      "id": "tut_clue_02",
+      "site_type": "email",
+      "content_type": "email_detail",
+      "title": "催债邮件",
+      "description": "一封来自'宏达信贷'的催款邮件：'王建国先生，您在我司的借款已逾期15天，本金加利息共计12万元。请在3日内还款，否则我们将采取法律手段。'",
+      "analysis": "王建国确实有债务问题，但他自己是受害者。这条线索说明了咖啡馆的财务困境背景。注意：失窃的笔记本电脑存有账目——可能有人想销毁债务记录？",
+      "tags": [
+        "动机",
+        "财务"
+      ],
+      "is_red_herring": false,
+      "difficulty_to_find": "easy"
+    },
+    {
+      "id": "tut_clue_03",
+      "site_type": "chat",
+      "content_type": "chat_log",
+      "title": "张伟与赌友的聊天",
+      "description": "张伟在微信上对某人说：'再宽限两天，我马上就有钱了。老王那个咖啡馆，嘿嘿，我知道他电脑里有什么。' 对方回复：'你最好说到做到，不然你知道后果。'",
+      "analysis": "这条线索非常重要！张伟明确提到了王建国的电脑，而且有赌博债务的催逼。这说明张伟有强烈的作案动机，而且事先知道电脑的价值。",
+      "tags": [
+        "动机",
+        "嫌疑人",
+        "证据"
+      ],
+      "is_red_herring": false,
+      "difficulty_to_find": "medium"
+    },
+    {
+      "id": "tut_clue_04",
+      "site_type": "chat",
+      "content_type": "chat_log",
+      "title": "张伟的朋友圈",
+      "description": "张伟在下午2:42发了一条微信朋友圈：\"在星光咖啡馆享受悠闲午后☕\"，定位在咖啡馆。配图中一杯咖啡旁隐约可见一个深色电脑包。\n\n朋友圈是微信内置的社交功能，只有微信好友可见，不同于微博的公开发布。",
+      "analysis": "微信朋友圈的定位和时间戳是关键证据！2:42正是小李去药店的时间窗口，照片中出现的电脑包与失窃物品吻合。朋友圈的\"好友可见\"特性说明张伟并不担心被王建国看到——因为他们早已不是微信好友。",
+      "tags": [
+        "时间线",
+        "嫌疑人",
+        "证据"
+      ],
+      "is_red_herring": false,
+      "difficulty_to_find": "easy"
+    },
+    {
+      "id": "tut_clue_05",
+      "site_type": "police_db",
+      "content_type": "scene_report",
+      "title": "现场勘查报告",
+      "description": "现场勘查记录：收银台抽屉被撬开，手法粗糙。后门有撬痕但未成功——撬痕方向表明是从外部尝试。电脑电源线被整齐拔下，说明作案者不慌不忙。窗台灰尘完整，无入侵痕迹。",
+      "analysis": "关键发现：后门撬痕是从外部撬的，说明是有人故意制造外部入侵的假象。电脑电源线被整齐拔下——不是匆忙作案。真正的作案者很可能是店内人员，而且对店内环境熟悉。",
+      "tags": [
+        "证据",
+        "作案手法"
+      ],
+      "is_red_herring": false,
+      "difficulty_to_find": "medium"
+    },
+    {
+      "id": "tut_clue_06",
+      "site_type": "bank",
+      "content_type": "transaction_list",
+      "title": "张伟的银行流水",
+      "description": "张伟的银行账户显示：3月10日收到一笔5000元转账，备注'借款'。3月11日向'××赌场'转账8000元。3月13日（案发次日）存入现金10000元，备注'还款'。",
+      "analysis": "案发次日张伟就存入了10000元现金！这个时间点太巧合了。结合他的赌博债务，这很可能是销赃所得。",
+      "tags": [
+        "财务",
+        "证据"
+      ],
+      "is_red_herring": false,
+      "difficulty_to_find": "hard"
+    },
+    {
+      "id": "tut_clue_07",
+      "site_type": "news",
+      "content_type": "news_article",
+      "title": "社区新闻：咖啡馆盗窃案引关注",
+      "description": "本地新闻报道：'星光咖啡馆发生盗窃案，警方已介入调查。据悉，失窃的笔记本电脑中存有重要的财务数据。店主王建国表示愿意悬赏征集线索。'",
+      "analysis": "公开报道确认了案件的基本事实。注意——电脑中存有'重要的财务数据'，这可能是作案动机之一。谁最需要这些数据？",
+      "tags": [
+        "背景"
+      ],
+      "is_red_herring": false,
+      "difficulty_to_find": "easy"
+    },
+    {
+      "id": "tut_clue_08",
+      "site_type": "email",
+      "content_type": "email_detail",
+      "title": "张伟发给王建国的邮件",
+      "description": "案发前两天的邮件——张伟给王建国：'老王，上次投资那个事你还欠我一个说法。我知道你咖啡馆现在不景气，但做人要有信用。我这两天会过来找你面谈。' 王建国回复：'没什么好谈的，钱早就两清了。'",
+      "analysis": "张伟和王建国之间有过节！张伟提到的'投资'和'说法'与之前的线索吻合。动机越来越清晰了——不是单纯的盗窃，还有报复的成分。",
+      "tags": [
+        "动机",
+        "人际关系"
+      ],
+      "is_red_herring": false,
+      "difficulty_to_find": "hard"
+    }
+  ],
+  "sites": [
+    {
+      "id": "tut_site_01",
+      "site_type": "chat",
+      "name": "微信",
+      "url_base": "chat.example.com",
+      "description": "微信聊天记录",
+      "content_blocks": [
+        {
+          "id": "tut_block_01",
+          "block_type": "chat_log",
+          "title": "小李",
+          "raw_content": "兄弟在吗\n在\n我妈手术还差3万，能借我点吗？实在没办法了\n上次那事还没搞清楚，这次又借？\n这次是真的，我妈真的需要手术\n行吧，我看看能凑多少",
+          "linked_clue_ids": [
+            "tut_clue_01"
+          ],
+          "metadata": {
+            "participants": "小李的朋友",
+            "last_time": "3月12日 10:23",
+            "start_date": "2024年3月10日",
+            "sender_0": "小李",
+            "sender_1": "朋友",
+            "sender_2": "小李",
+            "sender_3": "朋友",
+            "sender_4": "小李",
+            "sender_5": "朋友",
+            "has_transaction": "false"
+          }
+        },
+        {
+          "id": "tut_block_02",
+          "block_type": "chat_log",
+          "title": "张伟",
+          "raw_content": "再宽限两天，我马上就有钱了\n你最好说到做到，不然你知道后果\n放心，老王那个咖啡馆，嘿嘿，我知道他电脑里有什么\n什么电脑？\n别管了，反正钱很快还你",
+          "linked_clue_ids": [
+            "tut_clue_03"
+          ],
+          "metadata": {
+            "participants": "赌友",
+            "last_time": "3月10日 22:15",
+            "start_date": "2024年3月10日",
+            "sender_0": "张伟",
+            "sender_1": "赌友",
+            "sender_2": "张伟",
+            "sender_3": "赌友",
+            "sender_4": "张伟",
+            "has_transaction": "false"
+          }
+        },
+        {
+          "id": "tut_block_03",
+          "block_type": "noise",
+          "title": "咖啡爱好者群",
+          "raw_content": "今天有人去试了那家新开的店吗\n去了，一般般\n还是星光好喝\n同意",
+          "linked_clue_ids": [],
+          "metadata": {
+            "participants": "咖啡爱好者群",
+            "last_time": "3月11日 16:30",
+            "start_date": "2024年3月11日",
+            "sender_0": "群友1",
+            "sender_1": "群友2",
+            "sender_2": "群友3",
+            "sender_3": "群友4",
+            "has_transaction": "false"
+          }
+        },
+        {
+          "id": "tut_block_moments",
+          "block_type": "chat_log",
+          "title": "张伟的朋友圈",
+          "raw_content": "张伟\n在星光咖啡馆享受悠闲午后☕ 老板不在，独享整个空间\n📍 星光咖啡馆",
+          "linked_clue_ids": [
+            "tut_clue_04"
+          ],
+          "metadata": {
+            "participants": "张伟",
+            "last_time": "3月12日 14:42",
+            "start_date": "2024年3月12日",
+            "sender_0": "张伟",
+            "has_moments": "true",
+            "has_image": "true",
+            "image_description": "一杯拿铁咖啡特写，旁边隐约可见深色笔记本电脑包",
+            "likes": "3"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tut_site_02",
+      "site_type": "email",
+      "name": "QQ邮箱",
+      "url_base": "email.example.com",
+      "description": "电子邮件记录",
+      "content_blocks": [
+        {
+          "id": "tut_block_04",
+          "block_type": "email_detail",
+          "title": "催款通知 - 宏达信贷",
+          "raw_content": "尊敬的王建国先生：\n\n您在我司的借款已逾期15天，本金加利息共计120,000元。请在3日内完成还款，否则我们将采取法律手段。\n\n如有疑问请致电：400-XXX-XXXX\n\n宏达信贷",
+          "linked_clue_ids": [
+            "tut_clue_02"
+          ],
+          "metadata": {
+            "sender": "宏达信贷",
+            "recipient": "王建国",
+            "timestamp": "3月10日 09:15",
+            "has_attachment": "false"
+          }
+        },
+        {
+          "id": "tut_block_05",
+          "block_type": "email_detail",
+          "title": "我们需要谈谈",
+          "raw_content": "老王：\n\n上次投资那个事你还欠我一个说法。我知道你咖啡馆现在不景气，但做人要有信用。我这两天会过来找你面谈。\n\n张伟",
+          "linked_clue_ids": [
+            "tut_clue_08"
+          ],
+          "metadata": {
+            "sender": "张伟",
+            "recipient": "王建国",
+            "timestamp": "3月11日 16:42",
+            "has_attachment": "false"
+          }
+        },
+        {
+          "id": "tut_block_06",
+          "block_type": "noise",
+          "title": "咖啡豆供应商报价",
+          "raw_content": "王老板您好：\n\n本月哥伦比亚咖啡豆优惠活动，买三送一。\n\n如有需要请回复此邮件。\n\n瑞丰咖啡豆批发",
+          "linked_clue_ids": [],
+          "metadata": {
+            "sender": "瑞丰咖啡豆批发",
+            "recipient": "王建国",
+            "timestamp": "3月9日 14:30",
+            "has_attachment": "true"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tut_site_03",
+      "site_type": "social",
+      "name": "新浪微博",
+      "url_base": "social.example.com",
+      "description": "社交媒体动态",
+      "content_blocks": [
+        {
+          "id": "tut_block_08",
+          "block_type": "noise",
+          "title": "同城美食推荐",
+          "raw_content": "求推荐北京好喝的咖啡馆！最好是安静能办公的那种~ #北京咖啡 #探店",
+          "linked_clue_ids": [],
+          "metadata": {
+            "author": "咖啡爱好者小王",
+            "timestamp": "3月12日 10:00",
+            "likes": "15",
+            "comments": "8",
+            "verified": "false",
+            "has_image": "false"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tut_site_04",
+      "site_type": "news",
+      "name": "热点新闻",
+      "url_base": "news.example.com",
+      "description": "新闻网站",
+      "content_blocks": [
+        {
+          "id": "tut_block_09",
+          "block_type": "news_article",
+          "title": "朝阳区一咖啡馆发生盗窃案 警方介入调查",
+          "raw_content": "3月12日下午，北京市朝阳区星光咖啡馆发生一起盗窃案。据店主王先生介绍，一台存有重要财务数据的笔记本电脑及少量现金被盗。警方已提取现场指纹，案件正在进一步调查中。如有知情者请拨打110提供线索。",
+          "linked_clue_ids": [
+            "tut_clue_07"
+          ],
+          "metadata": {
+            "reporter": "张明",
+            "timestamp": "2024-03-13 08:30",
+            "source": "热点新闻",
+            "comments": "12",
+            "has_image": "true",
+            "image_description": "星光咖啡馆门面照片，门口停着一辆警车"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tut_site_05",
+      "site_type": "police_db",
+      "name": "市公安局案件管理系统",
+      "url_base": "police_db.example.com",
+      "description": "警方内部系统",
+      "content_blocks": [
+        {
+          "id": "tut_block_10",
+          "block_type": "scene_report",
+          "title": "星光咖啡馆盗窃案 - 现场勘查",
+          "raw_content": "勘查时间：2024年3月12日 15:30\n勘查地点：北京市朝阳区星光咖啡馆\n\n勘查发现：\n1. 收银台抽屉被撬开，撬痕粗糙，疑似使用螺丝刀类工具\n2. 后门有撬痕，痕迹方向由外向内，但未成功进入\n3. 笔记本电脑电源线被整齐拔下放置一旁\n4. 窗台灰尘完整，无踩踏痕迹\n5. 吧台上有一个喝了一半的咖啡杯\n\n结论：排除外部入侵可能，内部人员作案嫌疑较大。后门撬痕可能是伪装现场。",
+          "linked_clue_ids": [
+            "tut_clue_05"
+          ],
+          "metadata": {
+            "case_number": "CS-2024-0312",
+            "officer": "李警官",
+            "timestamp": "2024-03-12 18:00",
+            "department": "刑侦支队",
+            "status": "调查中",
+            "classification": "内部资料",
+            "has_photo": "true",
+            "image_description": "被撬开的抽屉特写，撬痕粗糙，周围有细小的金属碎屑"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tut_site_06",
+      "site_type": "bank",
+      "name": "商业银行网上银行",
+      "url_base": "bank.example.com",
+      "description": "银行交易记录",
+      "content_blocks": [
+        {
+          "id": "tut_block_11",
+          "block_type": "transaction_list",
+          "title": "张伟 - 交易明细",
+          "raw_content": "2024-03-10  转账收入  6222****7890  李明  +5,000.00  15,200.00  借款\n2024-03-11  转账支出  6235****1234  ××赌场  -8,000.00  7,200.00  转账\n2024-03-13  现金存入  -  -  +10,000.00  17,200.00  还款",
+          "linked_clue_ids": [
+            "tut_clue_06"
+          ],
+          "metadata": {
+            "account_name": "张伟",
+            "account_number": "6222 0000 1111 2222"
+          }
+        }
+      ]
+    }
+  ],
+  "solution": {
+    "perpetrator": "张伟",
+    "motive": "因半年前投资纠纷怀恨在心，同时急需用钱偿还赌博债务。知道王建国的电脑里存有重要财务数据和债务记录，想通过盗窃电脑来销毁对自己不利的证据并变卖换钱。",
+    "method": "案发当天以等朋友为借口在咖啡馆逗留，趁小李去后厨时撬开收银台抽屉偷走笔记本电脑，然后故意破坏后门制造外部入侵假象。案发后迅速将电脑变卖，次日存入10000元现金。",
+    "key_clue_ids": [
+      "tut_clue_03",
+      "tut_clue_04",
+      "tut_clue_05",
+      "tut_clue_06"
+    ],
+    "full_explanation": "本案为熟人作案。张伟与王建国半年前因投资纠纷结怨，近期又因赌博欠下大额债务。他在案发当天进入咖啡馆等待机会，趁店员小李去后厨的10分钟空档实施了盗窃。\n\n关键证据链：\n1. 微信聊天显示张伟知道电脑里有值钱的东西，且被人催债\n2. 朋友圈照片时间是2:42，正好是小李去药店的时间，照片中的电脑包与失窃物品吻合\n3. 现场勘查表明后门撬痕是从外部制造的假象，真正的作案者熟悉店内环境\n4. 案发次日张伟就存入10000元现金，与其平时财务状况不符\n\n小李虽然有借钱动机，但他在案发时有明确的不在场证明（去药店），而且后门撬痕方向排除了他的嫌疑（他在店内不需要撬后门制造假象）。"
+  },
+  "generated_at": "2024-01-01T00:00:00",
+  "status": "ready",
+  "is_tutorial": true
+}

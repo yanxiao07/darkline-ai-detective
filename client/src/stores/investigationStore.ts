@@ -1,0 +1,298 @@
+import { create } from 'zustand'
+import type { Case, Clue, InvestigationPhase, PlayerNote, SiteType, Theory } from '../types'
+import { api } from '../services/api'
+
+const WORKSPACE_PERSIST_DELAY_MS = 250
+export const bestScoreKey = (caseId: string) => `best_score_${caseId}`
+
+type BoardClue = { clueId: string; x: number; y: number }
+type BoardConnection = { id: string; from: string; to: string; label?: string }
+
+interface InvestigationStore {
+  investigationId: string | null
+  caseData: Case | null
+  characters: Array<{ id: string; name: string; occupation: string; role_in_case: string; personality: string }>
+  phase: InvestigationPhase
+  discoveredClueIds: string[]
+  totalClues: number
+  openSiteTypes: SiteType[]
+  activeSiteType: SiteType | null
+  loading: boolean
+  error: string | null
+  timelineUnlocked: boolean
+  theories: Theory[]
+  reasoningDeadline: number | null
+  boardClues: BoardClue[]
+  boardConnections: BoardConnection[]
+  startInvestigation: (caseId: string) => Promise<void>
+  loadInvestigation: (invId: string) => Promise<void>
+  discoverClue: (clueId: string) => Promise<{ clue: Clue; analysis: string } | null>
+  submitTheory: (content: string) => Promise<Theory | null>
+  requestHint: (area?: string) => Promise<string | null>
+  setActiveSite: (siteType: SiteType | null) => void
+  addOpenSite: (siteType: SiteType) => void
+  removeOpenSite: (siteType: SiteType) => void
+  setPhase: (phase: InvestigationPhase) => void
+  unlockTimeline: () => void
+  setReasoningDeadline: (deadline: number | null) => void
+  clearError: () => void
+  addClueToBoard: (clueId: string, x: number, y: number) => void
+  moveBoardClue: (clueId: string, x: number, y: number) => void
+  addConnection: (from: string, to: string, label?: string) => void
+  removeConnection: (id: string) => void
+  reset: () => void
+}
+
+function workspacePayload(state: InvestigationStore) {
+  return {
+    open_site_types: state.openSiteTypes,
+    active_site_type: state.activeSiteType,
+    board_clues: state.boardClues,
+    board_connections: state.boardConnections,
+    reasoning_deadline: state.reasoningDeadline,
+  }
+}
+
+let workspaceSaveTimer: number | null = null
+export function flushWorkspace() {
+  if (workspaceSaveTimer) window.clearTimeout(workspaceSaveTimer)
+  workspaceSaveTimer = null
+  const state = useInvestigationStore.getState()
+  if (!state.investigationId || state.phase === 'case_closed') return
+  void api.saveWorkspace(state.investigationId, workspacePayload(state))
+}
+
+function persistWorkspaceSnapshot(snapshot: InvestigationStore) {
+  if (!snapshot.investigationId || snapshot.phase === 'case_closed') return
+  if (workspaceSaveTimer) window.clearTimeout(workspaceSaveTimer)
+  workspaceSaveTimer = window.setTimeout(() => {
+    const latest = useInvestigationStore.getState()
+    if (!latest.investigationId || latest.phase === 'case_closed') return
+    void api.saveWorkspace(latest.investigationId, workspacePayload(latest)).catch(() => {
+      useInvestigationStore.setState({ error: '工作区同步失败，请稍后重试。' })
+    })
+  }, WORKSPACE_PERSIST_DELAY_MS)
+}
+
+const initialState = {
+  investigationId: null,
+  caseData: null,
+  characters: [],
+  phase: 'briefing' as InvestigationPhase,
+  discoveredClueIds: [],
+  totalClues: 0,
+  openSiteTypes: [],
+  activeSiteType: null,
+  loading: false,
+  error: null,
+  timelineUnlocked: false,
+  theories: [],
+  reasoningDeadline: null,
+  boardClues: [],
+  boardConnections: [],
+}
+
+export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
+  ...initialState,
+
+  startInvestigation: async (caseId) => {
+    set({ loading: true, error: null })
+    try {
+      const data = await api.startInvestigation(caseId)
+      const caseData = await api.getCase(caseId)
+      sessionStorage.setItem(`inv_${caseId}`, data.investigation_id)
+      set({
+        investigationId: data.investigation_id,
+        caseData,
+        characters: data.characters,
+        phase: 'briefing',
+        totalClues: data.total_clues,
+        loading: false,
+      })
+    } catch (e: unknown) {
+      set({ error: (e as Error).message, loading: false })
+    }
+  },
+
+  loadInvestigation: async (invId) => {
+    set({ loading: true, error: null })
+    try {
+      const inv = await api.getInvestigation(invId)
+      const caseData = await api.getCase(inv.case_id)
+      sessionStorage.setItem(`inv_${inv.case_id}`, inv.id)
+      set({
+        investigationId: inv.id,
+        caseData,
+        characters: caseData.characters.map(character => ({
+          id: character.id,
+          name: character.name,
+          occupation: character.occupation,
+          role_in_case: character.role_in_case,
+          personality: character.personality,
+        })),
+        phase: inv.phase,
+        discoveredClueIds: inv.discovered_clue_ids,
+        totalClues: caseData.clues.length,
+        openSiteTypes: inv.open_site_types || [],
+        activeSiteType: inv.active_site_type,
+        theories: inv.theories || [],
+        timelineUnlocked: inv.theories?.some(theory => (theory.score || 0) >= 7) || false,
+        boardClues: inv.board_clues || [],
+        boardConnections: inv.board_connections || [],
+        reasoningDeadline: inv.reasoning_deadline,
+        loading: false,
+      })
+    } catch (e: unknown) {
+      set({ error: (e as Error).message, loading: false })
+      throw e
+    }
+  },
+
+  discoverClue: async (clueId) => {
+    const { investigationId, discoveredClueIds, phase } = get()
+    if (!investigationId || discoveredClueIds.includes(clueId) || phase === 'case_closed') return null
+    try {
+      const data = await api.discoverClue(investigationId, clueId)
+      set({ discoveredClueIds: [...discoveredClueIds, clueId], error: null })
+      return { clue: data.clue as Clue, analysis: data.analysis }
+    } catch (e: unknown) {
+      set({ error: (e as Error).message })
+      return null
+    }
+  },
+
+  submitTheory: async (content) => {
+    const { investigationId, theories, reasoningDeadline, phase } = get()
+    if (!investigationId || phase === 'case_closed') return null
+    if (reasoningDeadline && Date.now() > reasoningDeadline) {
+      set({ error: '推理时限已过，请重新进行证据分析。', reasoningDeadline: null })
+      return null
+    }
+    try {
+      const result = await api.submitTheory(investigationId, content)
+      const theory = result as Theory & { case_solved?: boolean; autoSolved?: boolean }
+      const solved = theory.case_solved === true
+      set({
+        phase: solved ? 'case_closed' : 'theory_building',
+        theories: [...theories, theory],
+        timelineUnlocked: (theory.score || 0) >= 7 || get().timelineUnlocked,
+        reasoningDeadline: null,
+        error: null,
+      })
+      if (solved) {
+        const score = Math.round((theory.score || 0) * 10)
+        const key = bestScoreKey(get().caseData?.id || '')
+        if (score > Number(localStorage.getItem(key) || 0)) localStorage.setItem(key, String(score))
+      }
+      return theory
+    } catch (e: unknown) {
+      set({ error: (e as Error).message })
+      return null
+    }
+  },
+
+  requestHint: async (area) => {
+    const { investigationId, phase } = get()
+    if (!investigationId || phase === 'case_closed') return null
+    try {
+      const data = await api.requestHint(investigationId, area)
+      set({ error: null })
+      return data.hint
+    } catch (e: unknown) {
+      set({ error: (e as Error).message })
+      return null
+    }
+  },
+
+  setActiveSite: (activeSiteType) => { set({ activeSiteType }); persistWorkspaceSnapshot(get()) },
+  addOpenSite: (siteType) => {
+    if (get().phase === 'case_closed') return
+    const sites = get().openSiteTypes.includes(siteType) ? get().openSiteTypes : [...get().openSiteTypes, siteType]
+    set({ openSiteTypes: sites, activeSiteType: siteType })
+    persistWorkspaceSnapshot(get())
+  },
+  removeOpenSite: (siteType) => {
+    const sites = get().openSiteTypes.filter(item => item !== siteType)
+    set({ openSiteTypes: sites, activeSiteType: get().activeSiteType === siteType ? (sites[0] || null) : get().activeSiteType })
+    persistWorkspaceSnapshot(get())
+  },
+  setPhase: (phase) => set({ phase }),
+  unlockTimeline: () => set({ timelineUnlocked: true }),
+  setReasoningDeadline: (reasoningDeadline) => { set({ reasoningDeadline }); persistWorkspaceSnapshot(get()) },
+  clearError: () => set({ error: null }),
+  addClueToBoard: (clueId, x, y) => {
+    if (get().boardClues.some(clue => clue.clueId === clueId)) return
+    set({ boardClues: [...get().boardClues, { clueId, x, y }] })
+    persistWorkspaceSnapshot(get())
+  },
+  moveBoardClue: (clueId, x, y) => { set({ boardClues: get().boardClues.map(clue => clue.clueId === clueId ? { ...clue, x, y } : clue) }); persistWorkspaceSnapshot(get()) },
+  addConnection: (from, to, label) => { set({ boardConnections: [...get().boardConnections, { id: `${from}-${to}`, from, to, label }] }); persistWorkspaceSnapshot(get()) },
+  removeConnection: (id) => { set({ boardConnections: get().boardConnections.filter(connection => connection.id !== id) }); persistWorkspaceSnapshot(get()) },
+  reset: () => set(initialState),
+}))
+
+interface NotebookStore {
+  notes: PlayerNote[]
+  activeNoteId: string | null
+  setNotes: (notes: PlayerNote[]) => void
+  setActiveNote: (id: string | null) => void
+  addNote: (note: PlayerNote) => void
+  updateNote: (id: string, updates: Partial<PlayerNote>) => void
+  removeNote: (id: string) => void
+}
+
+export const useNotebookStore = create<NotebookStore>((set) => ({
+  notes: [],
+  activeNoteId: null,
+  setNotes: notes => set({ notes }),
+  setActiveNote: activeNoteId => set({ activeNoteId }),
+  addNote: note => set(state => ({ notes: [...state.notes, note] })),
+  updateNote: (id, updates) => set(state => ({ notes: state.notes.map(note => note.id === id ? { ...note, ...updates } : note) })),
+  removeNote: id => set(state => ({ notes: state.notes.filter(note => note.id !== id), activeNoteId: state.activeNoteId === id ? null : state.activeNoteId })),
+}))
+
+interface UIStore {
+  sidebarOpen: boolean
+  activeSidebarTab: 'clues' | 'characters' | 'timeline' | 'theories' | 'assist'
+  clueDiscoveryModal: { open: boolean; clue: Clue | null; analysis: string }
+  toggleSidebar: () => void
+  setActiveTab: (tab: UIStore['activeSidebarTab']) => void
+  showClueDiscovery: (clue: Clue, analysis: string) => void
+  closeClueDiscovery: () => void
+}
+
+export const useUIStore = create<UIStore>((set) => ({
+  sidebarOpen: true,
+  activeSidebarTab: 'clues',
+  clueDiscoveryModal: { open: false, clue: null, analysis: '' },
+  toggleSidebar: () => set(state => ({ sidebarOpen: !state.sidebarOpen })),
+  setActiveTab: activeSidebarTab => set({ activeSidebarTab }),
+  showClueDiscovery: (clue, analysis) => set({ clueDiscoveryModal: { open: true, clue, analysis } }),
+  closeClueDiscovery: () => set({ clueDiscoveryModal: { open: false, clue: null, analysis: '' } }),
+}))
+
+interface TimerStore {
+  elapsed: number
+  isRunning: boolean
+  intervalId: number | null
+  start: (initialElapsed?: number) => void
+  stop: () => number
+  reset: () => void
+}
+
+export const useTimerStore = create<TimerStore>((set, get) => ({
+  elapsed: 0,
+  isRunning: false,
+  intervalId: null,
+  start: (initialElapsed = 0) => {
+    if (get().intervalId) window.clearInterval(get().intervalId as number)
+    set({ elapsed: initialElapsed, isRunning: true, intervalId: window.setInterval(() => set(state => ({ elapsed: state.elapsed + 1 })), 1000) })
+  },
+  stop: () => {
+    const { intervalId, elapsed } = get()
+    if (intervalId) window.clearInterval(intervalId)
+    set({ isRunning: false, intervalId: null })
+    return elapsed
+  },
+  reset: () => { get().stop(); set({ elapsed: 0 }) },
+}))

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#33558f"/>
+      <stop offset="100%" stop-color="#1d3358"/>
+    </linearGradient>
+  </defs>
+  <!-- 纸色档案圆章 + 双圈 -->
+  <circle cx="32" cy="32" r="30" fill="#f7f1e3"/>
+  <circle cx="32" cy="32" r="29.4" fill="none" stroke="#2e4d83" stroke-width="2.2"/>
+  <circle cx="32" cy="32" r="25" fill="none" stroke="#2e4d83" stroke-width="0.8" opacity="0.5"/>
+  <!-- 暗线：从谜面蜿蜒至真相 -->
+  <path d="M14 43 C 20 31, 26 41, 33 32 S 44 21, 50 17.5" fill="none" stroke="url(#ink)" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- 节点：空心谜面 → 实心中继 → 黄铜真相 -->
+  <circle cx="14" cy="43" r="2.7" fill="none" stroke="#2e4d83" stroke-width="1.7"/>
+  <circle cx="33" cy="32" r="2.7" fill="#2e4d83"/>
+  <circle cx="50" cy="17.5" r="3.5" fill="#b28b44" stroke="#8a6a34" stroke-width="1"/>
+  <!-- 暗线延伸虚线 -->
+  <path d="M53.5 15.5 L 59 12" fill="none" stroke="#b28b44" stroke-width="1.3" stroke-dasharray="2 2.6" stroke-linecap="round"/>
+</svg>

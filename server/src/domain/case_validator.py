@@ -1,0 +1,111 @@
+"""Deterministic validation for generated detective cases.
+
+LLM output is treated as untrusted input. A case must pass these rules before
+it is exposed as playable content.
+"""
+from src.models.case import Case
+
+
+class CaseValidationError(ValueError):
+    """Raised when a case cannot safely enter the playable case library."""
+
+    def __init__(self, issues: list[str]):
+        self.issues = issues
+        super().__init__("Case validation failed: " + "; ".join(issues))
+
+
+def validate_case(case: Case) -> list[str]:
+    """Return validation issues, raising ``CaseValidationError`` when invalid."""
+    issues: list[str] = []
+    character_ids = {character.id for character in case.characters}
+    character_names = {character.name for character in case.characters}
+    clue_ids = {clue.id for clue in case.clues}
+    site_types = {site.site_type for site in case.sites}
+
+    # 数量底线：低于目标难度的 60% 视为 LLM 输出退化（如只生成 1 条线索），
+    # 这样的案件无法支撑"多线索交叉推理"的核心玩法，直接拒绝发布。
+    min_clues = {"easy": 6, "medium": 10, "hard": 13}
+    required = min_clues.get(case.difficulty.value, 8)
+    if len(case.clues) < required:
+        issues.append(
+            f"difficulty {case.difficulty.value} requires at least {required} clues, got {len(case.clues)}"
+        )
+    sites_with_clues = {clue.site_type for clue in case.clues} & site_types
+    if len(case.sites) >= 2 and len(sites_with_clues) < 2:
+        issues.append("at least two sites must contain clues")
+
+    if len(character_ids) != len(case.characters):
+        issues.append("character ids must be unique")
+    if len(clue_ids) != len(case.clues):
+        issues.append("clue ids must be unique")
+    if not case.solution.perpetrator.strip():
+        issues.append("solution.perpetrator is required")
+    elif case.solution.perpetrator not in character_ids | character_names:
+        issues.append("solution.perpetrator must reference a character")
+    if not case.solution.motive.strip():
+        issues.append("solution.motive is required")
+    if not case.solution.method.strip():
+        issues.append("solution.method is required")
+
+    key_ids = set(case.solution.key_clue_ids)
+    if not key_ids:
+        issues.append("solution.key_clue_ids must contain at least one clue")
+    for clue_id in key_ids:
+        if clue_id not in clue_ids:
+            issues.append(f"key clue {clue_id} does not exist")
+        elif next(clue for clue in case.clues if clue.id == clue_id).is_red_herring:
+            issues.append(f"key clue {clue_id} cannot be a red herring")
+
+    for clue in case.clues:
+        if clue.site_type not in site_types:
+            issues.append(f"clue {clue.id} has no matching site")
+        for referenced_id in clue.connects_to_clue_ids + clue.prerequisite_clue_ids:
+            if referenced_id not in clue_ids:
+                issues.append(f"clue {clue.id} references missing clue {referenced_id}")
+
+    # 线索嵌入闭环：每条线索必须被对应站点的内容块引用，否则玩家永远无法发现它
+    embedded: set[str] = set()
+    seen_chat_pairs: set[tuple[str, str]] = set()
+    for site in case.sites:
+        for block in site.content_blocks:
+            embedded.update(block.linked_clue_ids)
+            if site.site_type.value == "chat" and block.metadata and block.metadata.get("has_moments") != "true":
+                owner = str(block.metadata.get("account_owner") or "?")
+                participants = str(block.metadata.get("participants") or "?")
+                pair = tuple(sorted((owner, participants)))
+                if pair in seen_chat_pairs:
+                    issues.append(f"duplicate chat conversation {pair[0]}x{pair[1]}")
+                seen_chat_pairs.add(pair)
+    # tier>=2 的推理线索由联想产生，天然不嵌入站点内容
+    for clue in case.clues:
+        if clue.id not in embedded and clue.tier < 2:
+            issues.append(f"clue {clue.id} is not embedded in any site content block")
+
+    # 联想链完整性：requires/result 引用必须存在，结果线索等级必须 >= 2
+    for chain in case.deductions:
+        if len(chain.requires) < 2:
+            issues.append(f"deduction {chain.id} requires at least 2 clues")
+        for required_id in chain.requires:
+            if required_id not in clue_ids:
+                issues.append(f"deduction {chain.id} references missing clue {required_id}")
+        if chain.result_clue_id not in clue_ids:
+            issues.append(f"deduction {chain.id} references missing result clue")
+        else:
+            result_clue = next(c for c in case.clues if c.id == chain.result_clue_id)
+            if result_clue.tier < 2:
+                issues.append(f"deduction {chain.id} result clue must have tier >= 2")
+
+    for relation in (case.solution.truth_graph.supporting_edges
+                     if case.solution.truth_graph else []):
+        if relation.from_clue_id not in clue_ids or relation.to_clue_id not in clue_ids:
+            issues.append("truth graph contains a missing clue reference")
+
+    for site in case.sites:
+        for block in site.content_blocks:
+            for clue_id in block.linked_clue_ids:
+                if clue_id not in clue_ids:
+                    issues.append(f"site block {block.id} references missing clue {clue_id}")
+
+    if issues:
+        raise CaseValidationError(issues)
+    return []

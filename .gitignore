@@ -1,0 +1,46 @@
+# Local secrets and user-owned runtime state
+server/.env
+server/data/*
+!server/data/cases/
+server/data/cases/*
+!server/data/cases/tutorial_001.json
+server/data/images/
+server/data/investigations/
+*.db
+*.sqlite
+*.sqlite3
+
+# Python and Node build artifacts
+server/.venv/
+server/**/__pycache__/
+server/.pytest_cache/
+server/.vite/
+client/node_modules/
+client/dist/
+client/.vite/
+*.py[cod]
+
+# Local logs, temporary captures, and release output
+*.log
+.pytest_cache/
+.scratch-*
+client/.scratch-*
+client/.codex-*.png
+docs/screenshots/archive.png
+docs/screenshots/history.png
+docs/screenshots/investigation.png
+docs/screenshots/settings.png
+release/
+.release-build/
+.release-smoke-data/
+.edge-*/
+
+# User-supplied music must not be redistributed
+client/public/audio/custom/*
+!client/public/audio/custom/.gitkeep
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

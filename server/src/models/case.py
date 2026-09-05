@@ -1,0 +1,208 @@
+"""Case-related Pydantic models."""
+from datetime import datetime
+from enum import StrEnum
+from pydantic import BaseModel, Field, model_validator
+import uuid
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def now() -> str:
+    return datetime.now().isoformat()
+
+
+class CrimeType(StrEnum):
+    MURDER = "murder"
+    THEFT = "theft"
+    KIDNAPPING = "kidnapping"
+    FRAUD = "fraud"
+    CONSPIRACY = "conspiracy"
+    MISSING_PERSON = "missing_person"
+    ARSON = "arson"
+    ACCIDENT = "accident"
+    BLACKMAIL = "blackmail"
+
+
+class Difficulty(StrEnum):
+    EASY = "easy"
+    MEDIUM = "medium"
+    HARD = "hard"
+
+
+class SiteType(StrEnum):
+    EMAIL = "email"
+    CHAT = "chat"
+    SOCIAL = "social"
+    NEWS = "news"
+    POLICE_DB = "police_db"
+    BANK = "bank"
+    MAP = "map"
+    GENERIC = "generic"
+
+
+class CharacterRole(StrEnum):
+    VICTIM = "victim"
+    SUSPECT = "suspect"
+    WITNESS = "witness"
+    PERPETRATOR = "perpetrator"
+    BYSTANDER = "bystander"
+
+
+class ClueRelationType(StrEnum):
+    SUPPORTS = "supports"
+    CONTRADICTS = "contradicts"
+    EXPLAINS = "explains"
+    DEPENDS_ON = "depends_on"
+    LOCATED_AT = "located_at"
+    RED_HERRING_FOR = "red_herring_for"
+
+
+class ClueRelation(BaseModel):
+    from_clue_id: str
+    to_clue_id: str
+    relation_type: ClueRelationType
+    rationale: str = ""
+
+
+class TruthGraph(BaseModel):
+    perpetrator: str
+    motive: str
+    method: str
+    timeline_constraints: list[str] = []
+    key_clue_ids: list[str] = []
+    supporting_edges: list[ClueRelation] = []
+    contradictions: list[str] = []
+
+
+class CharacterRelationship(BaseModel):
+    target_character_id: str
+    relationship_type: str
+    description: str
+    known_to_player: bool = False
+
+
+class Character(BaseModel):
+    id: str = Field(default_factory=new_id)
+    name: str
+    age: int
+    occupation: str
+    role_in_case: CharacterRole
+    personality: str = ""
+    background: str = ""
+    secrets: list[str] = []
+    alibi: str | None = None
+    relationships: list[CharacterRelationship] = []
+    avatar_prompt: str = ""
+    portrait_url: str = ""  # 生图模型绘制的人物肖像（/media/...）
+
+
+class TimelineEvent(BaseModel):
+    id: str = Field(default_factory=new_id)
+    timestamp: str
+    description: str
+    confirmed: bool = False
+    source_clue_id: str | None = None
+
+
+class Clue(BaseModel):
+    id: str = Field(default_factory=new_id)
+    site_type: SiteType
+    site_url_path: str = ""
+    content_type: str = ""
+    title: str
+    description: str
+    analysis: str = ""
+    tags: list[str] = []
+    connects_to_clue_ids: list[str] = []
+    is_red_herring: bool = False
+    difficulty_to_find: str = "medium"  # easy, medium, hard, hidden
+    prerequisite_clue_ids: list[str] = []
+    supports_truth: list[str] = []
+    discovered: bool = False
+    # 线索等级（孙美琪式联想玩法）：1=基础线索（站点中发现），2=推理线索，3=核心线索
+    tier: int = 1
+
+
+class Deduction(BaseModel):
+    """线索联想规则：集齐 requires 中的低级线索，可联想出 result 高级线索。"""
+    id: str = Field(default_factory=new_id)
+    requires: list[str] = []       # 2-3 条基础/低级线索 id
+    result_clue_id: str = ""       # 联想产出的高等级线索 id（tier >= 2）
+    insight: str = ""              # 联想引导语（未命中时的提示性描述）
+
+
+class SiteContentBlock(BaseModel):
+    id: str = Field(default_factory=new_id)
+    block_type: str = ""
+    title: str = ""
+    raw_content: str = ""
+    rendered_html: str = ""
+    linked_clue_ids: list[str] = []
+    metadata: dict = {}
+    portrait_url: str = ""
+
+    @model_validator(mode="after")
+    def promote_legacy_image_url(self):
+        if self.portrait_url and not self.metadata.get("image_url"):
+            self.metadata["image_url"] = self.portrait_url
+        return self
+
+
+class SimulatedSite(BaseModel):
+    id: str = Field(default_factory=new_id)
+    site_type: SiteType
+    name: str
+    url_base: str = ""
+    description: str = ""
+    content_blocks: list[SiteContentBlock] = []
+
+
+class CaseSolution(BaseModel):
+    perpetrator: str
+    motive: str
+    method: str
+    key_clue_ids: list[str] = []
+    full_explanation: str = ""
+    truth_graph: TruthGraph | None = None
+
+
+class Case(BaseModel):
+    id: str = Field(default_factory=new_id)
+    title: str
+    crime_type: CrimeType
+    difficulty: Difficulty
+    location: str = ""
+    time_period: str = ""
+    briefing: str = ""
+    victim: str = ""
+    characters: list[Character] = []
+    timeline: list[TimelineEvent] = []
+    clues: list[Clue] = []
+    sites: list[SimulatedSite] = []
+    solution: CaseSolution = Field(default_factory=CaseSolution)
+    generated_at: str = Field(default_factory=now)
+    status: str = "generating"  # generating, ready, archived
+    is_tutorial: bool = False
+    # 生图模型绘制的场景插图 [{url, caption}]
+    scene_images: list[dict] = []
+    # 线索联想链：低级线索组合 → 高级推理线索（趋近真相）
+    deductions: list[Deduction] = []
+    # 生成成本记录：{stages: [{stage, input_tokens, output_tokens, total_tokens, duration_ms}], totals: {...}}
+    generation_usage: dict | None = None
+
+
+class CaseListItem(BaseModel):
+    id: str
+    title: str
+    crime_type: CrimeType
+    difficulty: Difficulty
+    clue_count: int
+    character_count: int
+    generated_at: str
+    status: str
+    is_tutorial: bool = False
+    generation_tokens: int = 0
+    solved: bool = False
+    best_score: int | None = None

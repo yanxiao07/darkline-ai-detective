@@ -1,0 +1,318 @@
+import asyncio
+
+from src.agent.case_generator import CaseGenerator
+from src.models.case import CharacterRole, Difficulty
+from src.services.case_memory_service import CaseMemoryService
+from src.services.world_echo_service import WorldEcho
+from tests.test_case_validator import make_case
+
+
+def build_clues(data: list[dict]):
+    generator = CaseGenerator.__new__(CaseGenerator)
+    return generator._build_clues(data)
+
+
+def test_normalizes_truth_targets_from_model_output():
+    clues = build_clues([
+        {
+            "title": "Transfer record",
+            "description": "Links the suspect to the payment.",
+            "site_type": "bank",
+            "supports_truth": [" Perpetrator / MOTIVE ", "unknown-target"],
+        }
+    ])
+
+    assert clues[0].supports_truth == ["perpetrator", "motive"]
+
+
+def test_uses_controlled_tag_fallback_when_truth_targets_are_missing():
+    clues = build_clues([
+        {
+            "title": "Camera timestamp",
+            "description": "Places a person at the scene.",
+            "site_type": "police_db",
+            "tags": ["alibi", "unrelated-free-text"],
+        },
+        {
+            "title": "False lead",
+            "description": "Looks relevant but is not.",
+            "site_type": "news",
+            "tags": ["motive"],
+            "is_red_herring": True,
+        },
+    ])
+
+    assert clues[0].supports_truth == ["timeline"]
+    assert clues[1].supports_truth == []
+
+
+def test_uses_prompt_defined_chinese_tags_as_controlled_fallback():
+    clues = build_clues([
+        {
+            "title": "Account relationship",
+            "description": "Connects the suspect to the transfer.",
+            "site_type": "bank",
+            "tags": ["身份", "作案动机", "作案手法", "时间线"],
+        }
+    ])
+
+    assert clues[0].supports_truth == [
+        "perpetrator",
+        "motive",
+        "method",
+        "timeline",
+    ]
+
+
+def test_derives_key_clues_after_truth_target_normalization():
+    clues = build_clues([
+        {
+            "title": "Identity",
+            "description": "Identifies the culprit.",
+            "site_type": "email",
+            "supports_truth": ["culprit"],
+        },
+        {
+            "title": "Payment",
+            "description": "Explains the incentive.",
+            "site_type": "bank",
+            "tags": ["motivation"],
+        },
+        {
+            "title": "Tool marks",
+            "description": "Establishes how it was done.",
+            "site_type": "police_db",
+            "supports_truth": "method",
+        },
+    ])
+
+    assert CaseGenerator._derive_key_clue_ids(clues) == [
+        clues[0].id,
+        clues[1].id,
+        clues[2].id,
+    ]
+
+
+def test_canonicalizes_perpetrator_reference_to_character_name():
+    generator = CaseGenerator.__new__(CaseGenerator)
+    characters = generator._build_characters([
+        {
+            "name": "张伟",
+            "age": 35,
+            "occupation": "自由职业者",
+            "role_in_case": "perpetrator",
+        },
+        {
+            "name": "林晓",
+            "age": 28,
+            "occupation": "画室助理",
+            "role_in_case": "suspect",
+        },
+    ])
+
+    assert generator._canonical_character_reference(
+        "张伟（最终真凶）",
+        characters,
+    ) == "张伟"
+
+
+def test_normalizes_investigator_role_from_model_output_to_witness():
+    generator = CaseGenerator.__new__(CaseGenerator)
+
+    characters = generator._build_characters([{
+        "name": "陈警官",
+        "age": 42,
+        "occupation": "刑警",
+        "role_in_case": "investigator",
+    }])
+
+    assert characters[0].role_in_case == CharacterRole.WITNESS
+
+
+def test_loads_bounded_avoidance_context_from_compact_case_memory(tmp_path):
+    memory_service = CaseMemoryService(tmp_path)
+    previous = make_case()
+    previous.id = "previous-case"
+    previous.title = "雾港的账本"
+    previous.characters[0].name = "林婉"
+    previous.characters[0].occupation = "策展人"
+    memory_service.cases_dir.mkdir(parents=True)
+    memory_service._case_path(previous.id).write_text(previous.model_dump_json(), encoding="utf-8")
+    memory_service.rebuild()
+    generator = CaseGenerator.__new__(CaseGenerator)
+    generator.memory_service = memory_service
+
+    context, titles = generator._load_avoidance_memory()
+
+    assert "雾港的账本" in context
+    assert "林婉" in context
+    assert "策展人" in context
+    assert titles == {"雾港的账本"}
+
+
+def test_refines_title_from_completed_case_and_retries_exact_duplicate():
+    generator = CaseGenerator.__new__(CaseGenerator)
+    generator.stage_usage = []
+    case = make_case()
+    case.title = "工作标题"
+    case.location = "临港旧仓库"
+    case.solution.motive = "掩盖一笔伪造的保险理赔"
+    case.solution.method = "伪造仓库火灾的电路故障"
+    calls = []
+    responses = iter(["雾港的账本", "火场余温"])
+
+    async def fake_generate(system, user, *, max_tokens=None, stage=""):
+        calls.append({"system": system, "user": user, "max_tokens": max_tokens, "stage": stage})
+        return next(responses)
+
+    generator._agenerate = fake_generate
+
+    title = asyncio.run(generator._refine_case_title(
+        case,
+        existing_titles={"雾港的账本"},
+        memory_context="历史案件：雾港的账本",
+    ))
+
+    assert title == "火场余温"
+    assert len(calls) == 2
+    assert calls[0]["stage"] == "title"
+    assert "掩盖一笔伪造的保险理赔" in calls[0]["user"]
+    assert "伪造仓库火灾的电路故障" in calls[0]["user"]
+    assert "Lin Mei" in calls[0]["user"]
+
+
+def test_normalizes_unknown_site_clue_reference_to_site_clue_id():
+    clues = build_clues([
+        {
+            "title": "异常转账",
+            "description": "案发前出现一笔异常资金流动。",
+            "site_type": "bank",
+        },
+        {
+            "title": "门禁记录",
+            "description": "门禁记录显示有人在案发时段进入。",
+            "site_type": "bank",
+        },
+    ])
+
+    normalized = CaseGenerator._normalize_site_linked_clues(
+        ["clue_scene_02"],
+        site_clues=clues,
+        all_clues=clues,
+    )
+
+    assert normalized == [clues[1].id]
+
+
+def test_build_sites_uses_requested_difficulty_for_stage_budget():
+    generator = CaseGenerator.__new__(CaseGenerator)
+    calls = []
+
+    async def fake_generate(system, user, *, max_tokens=None, stage=""):
+        calls.append(max_tokens)
+        return '[{"block_type":"noise","title":"日常记录","raw_content":"无关内容","linked_clue_ids":[]}]'
+
+    generator._agenerate = fake_generate
+    clues = build_clues([
+        {
+            "title": "异常转账",
+            "description": "案发前出现一笔异常资金流动。",
+            "site_type": "bank",
+        },
+    ])
+
+    sites = asyncio.run(generator._build_sites_parallel(
+        {"relevant_sites": ["bank"]},
+        [],
+        clues,
+        relevant_sites=["bank"],
+        difficulty=Difficulty.EASY,
+    ))
+
+    assert len(sites) == 1
+    assert calls == [CaseGenerator._stage_budget("site", Difficulty.EASY)]
+
+
+def test_build_sites_injects_world_echoes_into_public_feeds_and_not_private_records():
+    generator = CaseGenerator.__new__(CaseGenerator)
+    calls = []
+    echo = WorldEcho(
+        case_id="previous-case",
+        title="雾港的账本",
+        crime_type="murder",
+        location="临港区",
+        briefing="警方正在核查公开报案信息。",
+        source_time_period="2026年9月1日",
+        source_date="2026-09-01",
+        state="ongoing",
+        public_question="案件仍在调查中，公众正围绕已公开信息讨论。",
+    )
+
+    async def fake_generate(system, user, *, max_tokens=None, stage=""):
+        calls.append({"stage": stage, "user": user})
+        return '[{"block_type":"noise","title":"日常记录","raw_content":"无关内容","linked_clue_ids":[]}]'
+
+    generator._agenerate = fake_generate
+    clues = build_clues([
+        {"title": "新闻线索", "description": "公开报道", "site_type": "news"},
+        {"title": "微博线索", "description": "公开讨论", "site_type": "social"},
+        {"title": "朋友圈线索", "description": "公开动态", "site_type": "chat"},
+        {"title": "转账线索", "description": "异常转账", "site_type": "bank"},
+    ])
+
+    asyncio.run(generator._build_sites_parallel(
+        {"relevant_sites": ["news", "social", "chat", "bank"]},
+        [],
+        clues,
+        world_echoes=[echo],
+        relevant_sites=["news", "social", "chat", "bank"],
+        difficulty=Difficulty.EASY,
+    ))
+
+    prompts = {call["stage"]: call["user"] for call in calls}
+    assert "雾港的账本" in prompts["site:news"]
+    assert "world_echo" in prompts["site:news"]
+    assert "雾港的账本" in prompts["site:social"]
+    assert "world_echo" in prompts["site:social"]
+    assert "雾港的账本" in prompts["site:chat"]
+    assert "has_moments=true" in prompts["site:chat"]
+    assert "雾港的账本" not in prompts["site:bank"]
+
+
+def test_build_sites_forces_marked_world_echoes_to_unlinked_noise():
+    generator = CaseGenerator.__new__(CaseGenerator)
+    echo = WorldEcho(
+        case_id="previous-case",
+        title="雾港的账本",
+        crime_type="murder",
+        location="临港区",
+        briefing="警方正在核查公开报案信息。",
+        source_time_period="2026年9月1日",
+        source_date="2026-09-01",
+        state="ongoing",
+        public_question="案件仍在调查中，公众正围绕已公开信息讨论。",
+    )
+    clues = build_clues([
+        {"title": "微博线索", "description": "公开讨论", "site_type": "social"},
+    ])
+
+    async def fake_generate(system, user, *, max_tokens=None, stage=""):
+        return '[{"block_type":"post","title":"旧案讨论","raw_content":"网友在讨论旧案",' \
+               '"linked_clue_ids":["' + clues[0].id + '"],"metadata":{' \
+               '"world_echo":true,"referenced_case_id":"previous-case","echo_state":"ongoing"}}]'
+
+    generator._agenerate = fake_generate
+    sites = asyncio.run(generator._build_sites_parallel(
+        {"relevant_sites": ["social"]},
+        [],
+        clues,
+        world_echoes=[echo],
+        relevant_sites=["social"],
+        difficulty=Difficulty.EASY,
+    ))
+
+    block = sites[0].content_blocks[0]
+    assert block.block_type == "noise"
+    assert block.linked_clue_ids == []
+    assert block.metadata["referenced_case_id"] == "previous-case"
+    assert block.metadata["echo_state"] == "ongoing"

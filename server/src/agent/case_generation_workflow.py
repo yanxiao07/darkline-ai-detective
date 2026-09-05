@@ -1,0 +1,142 @@
+"""Observable LangGraph wrapper around the playable-case generation path."""
+from collections.abc import Awaitable, Callable
+from enum import StrEnum
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from src.domain.case_validator import validate_case
+from src.models.case import Case, CrimeType, Difficulty
+
+
+class GenerationStage(StrEnum):
+    GENERATING = "generating"
+    VALIDATING = "validating"
+    PUBLISHING = "publishing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class GenerationState(TypedDict, total=False):
+    difficulty: Difficulty
+    crime_type: CrimeType | None
+    db: Any
+    case: Case
+    stage: GenerationStage
+    stage_history: list[GenerationStage]
+    failed_stage: GenerationStage
+    error: str | None
+    usage: dict | None
+
+
+Publisher = Callable[..., Awaitable[Case]]
+
+
+class CaseGenerationWorkflow:
+    """Run generation, deterministic validation, and publication as explicit stages."""
+
+    def __init__(self, generator: Any, publisher: Publisher):
+        self.generator = generator
+        self.publisher = publisher
+        self.graph = self._build_graph()
+
+    @staticmethod
+    def _record_stage(
+        state: GenerationState,
+        stage: GenerationStage,
+    ) -> dict[str, object]:
+        return {
+            "stage": stage,
+            "stage_history": [*state.get("stage_history", []), stage],
+        }
+
+    @staticmethod
+    def _record_failure(
+        state: GenerationState,
+        failed_stage: GenerationStage,
+        error: Exception,
+    ) -> dict[str, object]:
+        return {
+            "stage": GenerationStage.FAILED,
+            "stage_history": [
+                *state.get("stage_history", []),
+                failed_stage,
+                GenerationStage.FAILED,
+            ],
+            "failed_stage": failed_stage,
+            "error": str(error),
+        }
+
+    async def _generate(self, state: GenerationState) -> dict[str, object]:
+        try:
+            case = await self.generator.generate_case(
+                difficulty=state["difficulty"],
+                crime_type=state.get("crime_type"),
+                db=state.get("db"),
+            )
+        except Exception as error:
+            return self._record_failure(state, GenerationStage.GENERATING, error)
+        return {
+            **self._record_stage(state, GenerationStage.GENERATING),
+            "case": case,
+            "usage": getattr(self.generator, "stage_usage", None) and case.generation_usage,
+            "error": None,
+        }
+
+    async def _validate(self, state: GenerationState) -> dict[str, object]:
+        try:
+            validate_case(state["case"])
+        except Exception as error:
+            return self._record_failure(state, GenerationStage.VALIDATING, error)
+        return self._record_stage(state, GenerationStage.VALIDATING)
+
+    async def _publish(self, state: GenerationState) -> dict[str, object]:
+        try:
+            case = await self.publisher(db=state["db"], case=state["case"])
+        except Exception as error:
+            return self._record_failure(state, GenerationStage.PUBLISHING, error)
+        return {
+            **self._record_stage(state, GenerationStage.PUBLISHING),
+            "case": case,
+        }
+
+    async def _complete(self, state: GenerationState) -> dict[str, object]:
+        return self._record_stage(state, GenerationStage.COMPLETED)
+
+    async def _fail(self, state: GenerationState) -> dict[str, object]:
+        return {}
+
+    @staticmethod
+    def _after_stage(state: GenerationState) -> str:
+        return "fail" if state.get("stage") == GenerationStage.FAILED else "next"
+
+    def _build_graph(self):
+        graph = StateGraph(GenerationState)
+        graph.add_node("generate", self._generate)
+        graph.add_node("validate", self._validate)
+        graph.add_node("publish", self._publish)
+        graph.add_node("complete", self._complete)
+        graph.add_node("fail", self._fail)
+        graph.add_edge(START, "generate")
+        graph.add_conditional_edges("generate", self._after_stage, {"next": "validate", "fail": "fail"})
+        graph.add_conditional_edges("validate", self._after_stage, {"next": "publish", "fail": "fail"})
+        graph.add_conditional_edges("publish", self._after_stage, {"next": "complete", "fail": "fail"})
+        graph.add_edge("complete", END)
+        graph.add_edge("fail", END)
+        return graph.compile()
+
+    async def run(
+        self,
+        *,
+        difficulty: Difficulty,
+        crime_type: CrimeType | None = None,
+        db: Any = None,
+    ) -> GenerationState:
+        result = await self.graph.ainvoke({
+            "difficulty": difficulty,
+            "crime_type": crime_type,
+            "db": db,
+            "stage_history": [],
+            "error": None,
+        })
+        return result

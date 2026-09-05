@@ -1,0 +1,186 @@
+from langchain_core.messages import HumanMessage
+
+from src.agent import llm_client
+
+
+class StubChatOpenAI:
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+
+
+def test_build_llm_disables_qwen_thinking_for_dashscope(monkeypatch):
+    captured = {}
+
+    def build_stub(**kwargs):
+        captured.update(kwargs)
+        return StubChatOpenAI(**kwargs)
+
+    monkeypatch.setattr(llm_client, "ChatOpenAI", build_stub)
+    monkeypatch.setattr(
+        llm_client,
+        "get_llm_config",
+        lambda: {
+            "model": "qwen3.7-flash-2026-07-15",
+            "api_key": "test-key",
+            "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "temperature": 0.5,
+            "max_tokens": 1024,
+        },
+    )
+
+    llm_client.build_llm()
+
+    assert captured["extra_body"] == {"enable_thinking": False}
+
+
+def test_build_llm_keeps_other_openai_compatible_models_unchanged(monkeypatch):
+    captured = {}
+
+    def build_stub(**kwargs):
+        captured.update(kwargs)
+        return StubChatOpenAI(**kwargs)
+
+    monkeypatch.setattr(llm_client, "ChatOpenAI", build_stub)
+    monkeypatch.setattr(
+        llm_client,
+        "get_llm_config",
+        lambda: {
+            "model": "deepseek-chat",
+            "api_key": "test-key",
+            "base_url": "https://api.deepseek.com/v1",
+            "temperature": 0.5,
+            "max_tokens": 4096,
+        },
+    )
+
+    llm_client.build_llm()
+
+    assert "extra_body" not in captured
+
+
+def test_build_llm_does_not_send_dashscope_options_to_qwen_relay(monkeypatch):
+    captured = {}
+
+    def build_stub(**kwargs):
+        captured.update(kwargs)
+        return StubChatOpenAI(**kwargs)
+
+    monkeypatch.setattr(llm_client, "ChatOpenAI", build_stub)
+    monkeypatch.setattr(
+        llm_client,
+        "get_llm_config",
+        lambda: {
+            "model": "qwen-plus",
+            "api_key": "test-key",
+            "base_url": "https://relay.example.com/v1",
+            "temperature": 0.5,
+            "max_tokens": 4096,
+        },
+    )
+
+    llm_client.build_llm()
+
+    assert "extra_body" not in captured
+
+
+def test_auto_mode_keeps_legacy_token_name_for_non_openai_endpoint():
+    model = llm_client.build_llm_from_config({
+        "model": "deepseek-chat",
+        "api_key": "test-key",
+        "base_url": "https://relay.example.com/v1",
+        "temperature": 0.5,
+        "max_tokens": 4096,
+        "compatibility_mode": "auto",
+    })
+
+    payload = model._get_request_payload([HumanMessage(content="ping")])
+
+    assert payload["max_tokens"] == 4096
+    assert "max_completion_tokens" not in payload
+
+    bound_payload = model._get_request_payload(
+        [HumanMessage(content="ping")], max_tokens=27
+    )
+    assert bound_payload["max_tokens"] == 27
+
+
+def test_reasoning_models_use_modern_tokens_and_omit_temperature(monkeypatch):
+    captured = {}
+
+    def build_stub(**kwargs):
+        captured.update(kwargs)
+        return StubChatOpenAI(**kwargs)
+
+    monkeypatch.setattr(llm_client, "ChatOpenAI", build_stub)
+    monkeypatch.setattr(
+        llm_client,
+        "get_llm_config",
+        lambda: {
+            "model": "o3-mini",
+            "api_key": "test-key",
+            "base_url": "https://relay.example.com/v1",
+            "temperature": 0.5,
+            "max_tokens": 4096,
+            "compatibility_mode": "auto",
+        },
+    )
+
+    llm_client.build_llm()
+
+    assert captured["temperature"] is None
+    assert captured["max_tokens"] == 4096
+
+
+def test_explicit_modern_mode_can_be_used_by_a_relay():
+    model = llm_client.build_llm_from_config({
+        "model": "deepseek-chat",
+        "api_key": "test-key",
+        "base_url": "https://relay.example.com/v1",
+        "temperature": 0.5,
+        "max_tokens": 4096,
+        "compatibility_mode": "modern",
+    })
+
+    payload = model._get_request_payload([HumanMessage(content="ping")])
+
+    assert payload["max_completion_tokens"] == 4096
+    assert "max_tokens" not in payload
+
+
+def test_custom_extra_body_is_preserved_and_dashscope_default_is_non_thinking():
+    model = llm_client.build_llm_from_config({
+        "model": "qwen-plus",
+        "api_key": "test-key",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "temperature": 0.5,
+        "max_tokens": 4096,
+        "extra_body": {"custom_option": "on"},
+    })
+
+    payload = model._get_request_payload([HumanMessage(content="ping")])
+
+    assert payload["extra_body"] == {
+        "custom_option": "on",
+        "enable_thinking": False,
+    }
+
+
+def test_dashscope_option_is_detected_for_vendor_prefixed_qwen_model():
+    model = llm_client.build_llm_from_config({
+        "model": "Qwen/Qwen3-235B-A22B",
+        "api_key": "test-key",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "temperature": 0.5,
+        "max_tokens": 4096,
+    })
+
+    payload = model._get_request_payload([HumanMessage(content="ping")])
+
+    assert payload["extra_body"] == {"enable_thinking": False}
+
+
+def test_content_to_text_supports_openai_content_blocks():
+    assert llm_client.content_to_text([
+        {"type": "text", "text": "first"},
+        {"type": "text", "text": "second"},
+    ]) == "firstsecond"
