@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import json
 from pathlib import Path
 
 from src.agent import image_generator
@@ -109,6 +110,82 @@ def test_generate_case_images_covers_all_declared_targets_and_persists_progress(
     assert case["image_generation"]["status"] == "completed"
     assert case["image_generation"]["completed"] == 8
     assert case["image_generation"]["failed"] == 0
+
+
+def test_generate_case_images_does_not_mark_partial_batches_completed(monkeypatch, tmp_path):
+    snapshots = []
+    original_write_text = Path.write_text
+
+    async def fake_generate_image(image_cfg, prompt, save_path, size=None):
+        return f"/media/case-1/{save_path.name}"
+
+    def capture_write_text(path, data, *args, **kwargs):
+        if path.name == "case-1.json":
+            snapshots.append(json.loads(data))
+        return original_write_text(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(image_generator, "generate_image", fake_generate_image)
+    case_path = tmp_path / "cases" / "case-1.json"
+    case_path.parent.mkdir(parents=True)
+    original_write_text(case_path, "{}", encoding="utf-8")
+    monkeypatch.setattr(Path, "write_text", capture_write_text)
+    case = {
+        "id": "case-1",
+        "briefing": "A locked cafe was found at dawn.",
+        "characters": [
+            {"name": f"Character {index}", "age": 30, "occupation": "witness", "personality": "calm"}
+            for index in range(4)
+        ],
+        "sites": [],
+    }
+
+    asyncio.run(image_generator.generate_case_images(
+        case,
+        {"enabled": True, "api_key": "key", "base_url": "https://images.example/v1", "model": "test"},
+        tmp_path / "images",
+    ))
+
+    partial_snapshots = [
+        snapshot for snapshot in snapshots
+        if any(task["status"] == "pending" for task in snapshot["image_generation"]["tasks"])
+    ]
+    assert partial_snapshots
+    assert all(snapshot["image_generation"]["status"] == "running" for snapshot in partial_snapshots)
+
+
+def test_generate_case_images_preserves_completed_progress_when_no_targets_remain(monkeypatch, tmp_path):
+    async def image_generation_must_not_run(*args, **kwargs):
+        raise AssertionError("no image generation should run when all assets already exist")
+
+    monkeypatch.setattr(image_generator, "generate_image", image_generation_must_not_run)
+    case = {
+        "id": "case-1",
+        "briefing": "A locked cafe was found at dawn.",
+        "characters": [{"name": "Character 1", "portrait_url": "/media/case-1/character_Character 1.png"}],
+        "scene_images": [{"url": "/media/case-1/scene_main.png"}],
+        "sites": [],
+        "image_generation": {
+            "status": "completed",
+            "total": 2,
+            "completed": 2,
+            "failed": 0,
+            "tasks": [
+                {"id": "character_Character 1", "kind": "portrait", "status": "completed", "attempts": 1, "error": None},
+                {"id": "scene_main", "kind": "scene", "status": "completed", "attempts": 1, "error": None},
+            ],
+        },
+    }
+
+    asyncio.run(image_generator.generate_case_images(
+        case,
+        {"enabled": True, "api_key": "key", "base_url": "https://images.example/v1", "model": "test"},
+        tmp_path / "images",
+    ))
+
+    assert case["image_generation"]["status"] == "completed"
+    assert case["image_generation"]["total"] == 2
+    assert case["image_generation"]["completed"] == 2
+    assert len(case["image_generation"]["tasks"]) == 2
 
 
 class PexelsResponse:

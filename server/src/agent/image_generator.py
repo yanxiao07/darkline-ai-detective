@@ -283,7 +283,7 @@ async def generate_case_images(
 ) -> int:
     """
     为已发布的案件后台生成插图（渐进增强，发布后不阻塞游玩）：
-    1. 主要人物肖像（<=5）
+    1. 所有人物肖像
     2. 案发现场（1）
     3. 站点内容配图：朋友圈/微博/新闻等块自带的 image_description 全部绘制，
        生成后写回块的 metadata.image_url，前端优先展示真实配图。
@@ -299,7 +299,19 @@ async def generate_case_images(
         return 0
     case_id = case.get("id") or "unknown"
     case_dir = images_dir / case_id
-    tasks: list[tuple[Path, str, dict]] = []
+    tasks: list[tuple[Path, str, dict, str]] = []
+    target_specs: list[tuple[Path, str, dict | None, str, bool]] = []
+
+    def register_target(
+        path: Path,
+        prompt: str,
+        target: dict | None,
+        site_label: str,
+        has_asset: bool,
+    ) -> None:
+        target_specs.append((path, prompt, target, site_label, has_asset))
+        if force_generate or not has_asset:
+            tasks.append((path, prompt, target, site_label))
 
     visual_bible = case.get("visual_bible") or {}
     if isinstance(visual_bible, dict):
@@ -322,14 +334,20 @@ async def generate_case_images(
     # 1) 人物肖像：所有出现在人物档案中的角色都需要可用肖像。
     for character in case.get("characters") or []:
         name = character.get("name", "")
-        if not name or (character.get("portrait_url") and not force_generate):
+        if not name:
             continue
         prompt = character.get("avatar_prompt") or (
             f"写实人物肖像摄影，{name}，{character.get('age', '')}岁，"
             f"{character.get('occupation', '')}，气质：{character.get('personality', '')[:60]}，"
             "中性深色背景，胶片质感，悬疑剧剧照风格"
         )
-        tasks.append((case_dir / f"character_{name}.png", f"{visual_prefix}{prompt}", character, ""))
+        register_target(
+            case_dir / f"character_{name}.png",
+            f"{visual_prefix}{prompt}",
+            character,
+            "",
+            bool(character.get("portrait_url")),
+        )
 
     # 2) 案发现场（来自简报，1 张）
     scene_images = case.setdefault("scene_images", [])
@@ -338,21 +356,20 @@ async def generate_case_images(
         isinstance(scene, dict) and str(scene.get("url") or "").strip()
         for scene in scene_images
     )
-    if briefing and (force_generate or not has_scene_asset):
-        tasks.append((
+    if briefing:
+        register_target(
             case_dir / "scene_main.png",
             f"{visual_prefix}悬疑电影风格的案发现场照片：{case.get('location', '')}。{briefing}。阴雨天气，冷色调，胶片颗粒感，无人物正脸特写",
             None,
             "",
-        ))
+            has_scene_asset,
+        )
 
     # 3) 站点内容配图：朋友圈/微博/新闻等块自带的 image_description（符合剧情场景）
     for site in case.get("sites") or []:
         site_label = str(site.get("site_type") or "site")
         for idx, block in enumerate(site.get("content_blocks") or []):
-            metadata = block.get("metadata") or {}
-            if metadata.get("image_url") and not force_generate:
-                continue
+            metadata = block.setdefault("metadata", {})
             description = (metadata.get("image_description") or "").strip()
             needs_image = str(metadata.get("has_image") or metadata.get("has_photo") or "").lower() == "true"
             if needs_image and not description:
@@ -360,38 +377,41 @@ async def generate_case_images(
                 metadata["image_description"] = description
             if not description:
                 continue
-            tasks.append((
+            register_target(
                 case_dir / f"{site_label}_{block.get('id', idx)}.png",
                 f"{visual_prefix}写实的新闻/社交媒体配图照片：{description[:300]}。真实感抓拍风格，自然的构图与光线",
                 block,
                 site_label,
-            ))
+                bool(metadata.get("image_url")),
+            )
 
     # 可选上限只用于明确要求限制成本的调用；默认所有声明需要图片的内容都要生成。
     if max_images is not None:
-        tasks = tasks[:max_images]
+        target_specs = target_specs[:max_images]
+        allowed_ids = {path.stem for path, _, _, _, _ in target_specs}
+        tasks = [task for task in tasks if task[0].stem in allowed_ids]
     done = 0
     changed = False
 
-    previous_task_attempts = {
-        str(task.get("id")): int(task.get("attempts") or 0)
+    previous_tasks = {
+        str(task.get("id")): task
         for task in (case.get("image_generation") or {}).get("tasks", [])
-        if isinstance(task, dict)
+        if isinstance(task, dict) and task.get("id")
     }
-    job_tasks = [
-        {
+    job_tasks = []
+    for path, _, _, site_label, has_asset in target_specs:
+        previous = previous_tasks.get(path.stem) or {}
+        job_tasks.append({
             "id": path.stem,
             "kind": "site" if site_label else ("scene" if path.stem == "scene_main" else "portrait"),
-            "status": "pending",
-            "attempts": previous_task_attempts.get(path.stem, 0),
+            "status": "completed" if has_asset and not force_generate else "pending",
+            "attempts": int(previous.get("attempts") or 0),
             "error": None,
-        }
-        for path, _, _, site_label in tasks
-    ]
+        })
     job = {
-        "status": "running" if job_tasks else "completed",
+        "status": "running" if tasks else "completed",
         "total": len(job_tasks),
-        "completed": 0,
+        "completed": sum(task["status"] == "completed" for task in job_tasks),
         "failed": 0,
         "tasks": job_tasks,
     }
@@ -402,12 +422,23 @@ async def generate_case_images(
         if out.exists():
             out.write_text(json.dumps(case, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    def refresh_job_status() -> None:
+        job["completed"] = sum(task["status"] == "completed" for task in job_tasks)
+        job["failed"] = sum(task["status"] == "failed" for task in job_tasks)
+        has_pending = any(task["status"] in {"pending", "running"} for task in job_tasks)
+        job["status"] = (
+            "running"
+            if has_pending
+            else ("completed_with_failures" if job["failed"] else "completed")
+        )
+
     persist_progress()
 
     # 分批并发（每批 3 张，控制生图服务压力）
     import asyncio as _asyncio
 
-    valid = [t for t in tasks if len(t) == 4]
+    valid = tasks
+    job_tasks_by_id = {task["id"]: task for task in job_tasks}
     for batch_start in range(0, len(valid), 3):
         batch = valid[batch_start:batch_start + 3]
         async def find_or_generate(prompt: str, path: Path) -> ImageResult | None:
@@ -439,8 +470,8 @@ async def generate_case_images(
         results = await _asyncio.gather(*[
             find_or_generate(prompt, path) for path, prompt, _, _ in batch
         ])
-        for offset, ((path, prompt, target, site_label), result) in enumerate(zip(batch, results)):
-            task = job_tasks[batch_start + offset]
+        for (path, prompt, target, site_label), result in zip(batch, results):
+            task = job_tasks_by_id[path.stem]
             task["attempts"] += 1
             if not result:
                 task["status"] = "failed"
@@ -471,9 +502,7 @@ async def generate_case_images(
                 else:
                     scene_images.append(scene)
 
-        job["completed"] = sum(task["status"] == "completed" for task in job_tasks)
-        job["failed"] = sum(task["status"] == "failed" for task in job_tasks)
-        job["status"] = "completed" if job["failed"] == 0 else "completed_with_failures"
+        refresh_job_status()
         persist_progress()
 
     if changed:
