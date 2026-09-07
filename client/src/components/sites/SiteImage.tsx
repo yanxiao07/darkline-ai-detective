@@ -16,6 +16,8 @@
  * - loading="lazy" 延迟加载
  */
 import { useState, useEffect } from 'react'
+import type { CSSProperties } from 'react'
+import ImagePreviewDialog from './ImagePreviewDialog'
 
 interface SiteImageProps {
   description: string
@@ -83,6 +85,7 @@ function SiteImageContent({
   const [imgError, setImgError] = useState(false)
   const [loadingTimedOut, setLoadingTimedOut] = useState(false)
   const [imgLoaded, setImgLoaded] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
   const imgSeed = seed || description.slice(0, 20)
   const w = typeof width === 'number' ? width : variant === 'news-hero' ? 800 : variant === 'news-thumb' ? 260 : variant === 'social-grid' ? 300 : variant === 'moments-cover' ? 900 : 600
   const h = typeof height === 'number' ? height : variant === 'news-hero' ? 400 : variant === 'news-thumb' ? 180 : variant === 'social-grid' ? 300 : variant === 'moments-cover' ? 500 : 400
@@ -195,31 +198,48 @@ function SiteImageContent({
     setImgError(true)
   }
 
+  const previewableImage = (src: string, alt: string, style: CSSProperties) => (
+    <>
+      <button
+        type="button"
+        className="site-image-trigger"
+        style={{ width: style.width, height: style.height, borderRadius: style.borderRadius, border: style.border }}
+        onClick={() => setPreviewOpen(true)}
+        aria-label={`放大查看图片：${alt}`}
+        title="点击放大查看"
+      >
+        <img
+          src={src}
+          alt={alt}
+          loading="lazy"
+          onLoad={() => setImgLoaded(true)}
+          onError={handleImgError}
+          style={{ ...style, width: '100%', height: '100%', border: 'none' }}
+        />
+      </button>
+      {previewOpen && <ImagePreviewDialog src={src} description={description} onClose={() => setPreviewOpen(false)} />}
+    </>
+  )
+
   // 超时或加载失败 → 直接显示渐变占位图
   if ((loadingTimedOut && !srcUrl) || imgError) return GradientFallback
 
   // 生图模型绘制的真实配图：优先于 picsum 随机图
   if (srcUrl) {
+    const imageStyle: CSSProperties = {
+      width: width || '100%',
+      height: height || (variant === 'news-hero' ? 200 : variant === 'news-thumb' ? 88 : variant === 'moments-cover' ? '100%' : 180),
+      objectFit: 'cover',
+      borderRadius: variant === 'moments-cover' ? 0 : variant === 'social-grid' || variant === 'news-thumb' ? 4 : 8,
+      border: variant === 'moments-cover' || variant === 'social-grid' ? (variant === 'moments-cover' ? 'none' : '1px solid #eee') : '1px solid rgba(0,0,0,0.06)',
+      display: 'block',
+    }
     return (
       <div style={{
         position: 'relative',
         marginBottom: variant === 'news-hero' ? 14 : 0,
       }}>
-        <img
-          src={srcUrl}
-          alt={shortTitle(description, 40)}
-          loading="lazy"
-          onLoad={() => setImgLoaded(true)}
-          onError={handleImgError}
-          style={{
-            width: width || '100%',
-            height: height || (variant === 'news-hero' ? 200 : variant === 'news-thumb' ? 88 : variant === 'moments-cover' ? '100%' : 180),
-            objectFit: 'cover',
-            borderRadius: variant === 'moments-cover' ? 0 : variant === 'social-grid' || variant === 'news-thumb' ? 4 : 8,
-            border: variant === 'moments-cover' || variant === 'social-grid' ? (variant === 'moments-cover' ? 'none' : '1px solid #eee') : '1px solid rgba(0,0,0,0.06)',
-            display: 'block',
-          }}
-        />
+        {previewableImage(srcUrl, shortTitle(description, 40), imageStyle)}
         {credit && variant === 'news-hero' && (
           <div style={{ position: 'absolute', bottom: 8, right: 12, fontSize: 10, color: 'rgba(255,255,255,0.8)' }}>
             {credit}
@@ -229,26 +249,21 @@ function SiteImageContent({
     )
   }
 
+  const imageStyle: CSSProperties = {
+    width: width || '100%',
+    height: height || (variant === 'moments-cover' ? '100%' : variant === 'news-hero' ? 200 : variant === 'news-thumb' ? 88 : 180),
+    objectFit: 'cover',
+    borderRadius: variant === 'moments-cover' ? 0 : variant === 'social-grid' || variant === 'news-thumb' ? 4 : 8,
+    border: variant === 'moments-cover' ? 'none' : variant === 'social-grid' ? '1px solid #eee' : '1px solid rgba(0,0,0,0.06)',
+    display: 'block',
+  }
+
   return (
     <div style={{
       position: 'relative',
       marginBottom: variant === 'news-hero' ? 14 : variant === 'social-single' ? 0 : 0,
     }}>
-      <img
-        src={imgSrc}
-        alt={shortTitle(description, 40)}
-        loading="lazy"
-        onLoad={() => setImgLoaded(true)}
-        onError={handleImgError}
-        style={{
-          width: width || '100%',
-          height: height || (variant === 'moments-cover' ? '100%' : variant === 'news-hero' ? 200 : variant === 'news-thumb' ? 88 : 180),
-          objectFit: 'cover',
-          borderRadius: variant === 'moments-cover' ? 0 : variant === 'social-grid' || variant === 'news-thumb' ? 4 : 8,
-          border: variant === 'moments-cover' ? 'none' : variant === 'social-grid' ? '1px solid #eee' : '1px solid rgba(0,0,0,0.06)',
-          display: 'block',
-        }}
-      />
+      {previewableImage(imgSrc, shortTitle(description, 40), imageStyle)}
       {/* 图片底部叠层：显示描述文字 */}
       {variant === 'news-thumb' && (
         <div style={{

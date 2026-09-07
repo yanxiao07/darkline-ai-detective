@@ -25,6 +25,97 @@ body {
   width: 100vw;
 }
 
+/* ── 案件图片查看器 ── */
+.site-image-trigger {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.site-image-trigger:focus-visible {
+  outline: 3px solid #d6ad55;
+  outline-offset: 3px;
+}
+.image-preview-layer {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(5, 9, 14, 0.82);
+  backdrop-filter: blur(5px);
+}
+.image-preview-dialog {
+  width: min(960px, 100%);
+  max-height: min(88vh, 920px);
+  overflow: auto;
+  border: 1px solid rgba(214, 173, 85, 0.52);
+  border-radius: 4px;
+  color: #e9dfc9;
+  background: #171713;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.62);
+}
+.image-preview-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px 14px;
+  border-bottom: 1px solid rgba(214, 173, 85, 0.22);
+}
+.image-preview-kicker {
+  display: block;
+  margin-bottom: 4px;
+  color: #d6ad55;
+  font: 700 10px/1.4 "Courier New", monospace;
+  letter-spacing: 0.1em;
+}
+.image-preview-header h2 {
+  margin: 0;
+  color: #f3ead8;
+  font: 600 16px/1.5 "Microsoft YaHei", sans-serif;
+}
+.image-preview-close {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgba(214, 173, 85, 0.32);
+  border-radius: 2px;
+  color: #e9dfc9;
+  background: transparent;
+  cursor: pointer;
+}
+.image-preview-close:hover { background: rgba(214, 173, 85, 0.14); }
+.image-preview-close:focus-visible { outline: 3px solid #d6ad55; outline-offset: 2px; }
+.image-preview-figure {
+  display: grid;
+  min-height: 220px;
+  margin: 0;
+  place-items: center;
+  background: #0b0d10;
+}
+.image-preview-figure img {
+  display: block;
+  max-width: 100%;
+  max-height: 68vh;
+  object-fit: contain;
+}
+.image-preview-dialog > p {
+  margin: 0;
+  padding: 10px 18px 14px;
+  color: #a9a295;
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .image-preview-layer { padding: 12px; }
+  .image-preview-figure img { max-height: 62vh; }
+}
+
 /* ── Site color schemes ── */
 :root {
   /* QQ邮箱 */

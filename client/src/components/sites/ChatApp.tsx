@@ -134,13 +134,12 @@ function MomentsCard({ block }: { block: SiteContentBlock }) {
           {block.metadata?.has_image === 'true' && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
               {block.metadata?.image_url ? (
-                <img
-                  src={block.metadata.image_url}
-                  alt={block.metadata?.image_description || '朋友圈配图'}
-                  style={{
-                    width: 160, height: 160, borderRadius: 4,
-                    objectFit: 'cover', border: '1px solid #f0f0f0', display: 'block',
-                  }}
+                <SiteImage
+                  srcUrl={block.metadata.image_url}
+                  description={block.metadata?.image_description || '朋友圈配图'}
+                  variant="social-grid"
+                  width={160}
+                  height={160}
                 />
               ) : (
               <div style={{
