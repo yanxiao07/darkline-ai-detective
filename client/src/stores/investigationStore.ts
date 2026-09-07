@@ -50,6 +50,7 @@ function workspacePayload(state: InvestigationStore) {
     board_clues: state.boardClues,
     board_connections: state.boardConnections,
     reasoning_deadline: state.reasoningDeadline,
+    elapsed_seconds: useTimerStore.getState().elapsed,
   }
 }
 
@@ -119,6 +120,11 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     try {
       const inv = await api.getInvestigation(invId)
       const caseData = await api.getCase(inv.case_id)
+      const validSiteTypes = new Set(caseData.sites.map(site => site.site_type))
+      const openSiteTypes = (inv.open_site_types || []).filter(siteType => validSiteTypes.has(siteType))
+      const activeSiteType = inv.active_site_type && openSiteTypes.includes(inv.active_site_type)
+        ? inv.active_site_type
+        : null
       sessionStorage.setItem(`inv_${inv.case_id}`, inv.id)
       set({
         investigationId: inv.id,
@@ -133,8 +139,8 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
         phase: inv.phase,
         discoveredClueIds: inv.discovered_clue_ids,
         totalClues: caseData.clues.length,
-        openSiteTypes: inv.open_site_types || [],
-        activeSiteType: inv.active_site_type,
+        openSiteTypes,
+        activeSiteType,
         theories: inv.theories || [],
         timelineUnlocked: inv.theories?.some(theory => (theory.score || 0) >= 7) || false,
         boardClues: inv.board_clues || [],
@@ -169,7 +175,7 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
       return null
     }
     try {
-      const result = await api.submitTheory(investigationId, content)
+      const result = await api.submitTheory(investigationId, content, useTimerStore.getState().elapsed)
       const theory = result as Theory & { case_solved?: boolean; autoSolved?: boolean }
       const solved = theory.case_solved === true
       set({
@@ -204,7 +210,13 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     }
   },
 
-  setActiveSite: (activeSiteType) => { set({ activeSiteType }); persistWorkspaceSnapshot(get()) },
+  setActiveSite: (activeSiteType) => {
+    const nextActiveSite = activeSiteType && get().openSiteTypes.includes(activeSiteType)
+      ? activeSiteType
+      : null
+    set({ activeSiteType: nextActiveSite })
+    persistWorkspaceSnapshot(get())
+  },
   addOpenSite: (siteType) => {
     if (get().phase === 'case_closed') return
     const sites = get().openSiteTypes.includes(siteType) ? get().openSiteTypes : [...get().openSiteTypes, siteType]
@@ -212,8 +224,13 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     persistWorkspaceSnapshot(get())
   },
   removeOpenSite: (siteType) => {
-    const sites = get().openSiteTypes.filter(item => item !== siteType)
-    set({ openSiteTypes: sites, activeSiteType: get().activeSiteType === siteType ? (sites[0] || null) : get().activeSiteType })
+    const { openSiteTypes, activeSiteType } = get()
+    const closedIndex = openSiteTypes.indexOf(siteType)
+    const sites = openSiteTypes.filter(item => item !== siteType)
+    const nextActiveSite = activeSiteType !== siteType
+      ? (activeSiteType && sites.includes(activeSiteType) ? activeSiteType : null)
+      : sites[Math.min(Math.max(closedIndex, 0), sites.length - 1)] || null
+    set({ openSiteTypes: sites, activeSiteType: nextActiveSite })
     persistWorkspaceSnapshot(get())
   },
   setPhase: (phase) => set({ phase }),
@@ -276,6 +293,7 @@ interface TimerStore {
   isRunning: boolean
   intervalId: number | null
   start: (initialElapsed?: number) => void
+  setElapsed: (elapsed: number) => void
   stop: () => number
   reset: () => void
 }
@@ -287,6 +305,10 @@ export const useTimerStore = create<TimerStore>((set, get) => ({
   start: (initialElapsed = 0) => {
     if (get().intervalId) window.clearInterval(get().intervalId as number)
     set({ elapsed: initialElapsed, isRunning: true, intervalId: window.setInterval(() => set(state => ({ elapsed: state.elapsed + 1 })), 1000) })
+  },
+  setElapsed: (elapsed) => {
+    if (get().intervalId) window.clearInterval(get().intervalId as number)
+    set({ elapsed: Math.max(0, elapsed), isRunning: false, intervalId: null })
   },
   stop: () => {
     const { intervalId, elapsed } = get()

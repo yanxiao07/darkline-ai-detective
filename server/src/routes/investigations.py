@@ -27,6 +27,12 @@ class DeduceRequest(BaseModel):
 router = APIRouter(prefix="/api/investigations", tags=["investigations"])
 
 
+def _player_clue_data(clue):
+    data = clue.model_dump()
+    data.pop("is_red_herring", None)
+    return data
+
+
 async def _get_open_investigation_or_404(db: AsyncSession, inv_id: str):
     try:
         return await investigation_service.require_open_investigation(db, inv_id)
@@ -58,9 +64,11 @@ async def save_workspace(inv_id: str, req: SaveWorkspaceRequest,
         inv_id,
         open_site_types=req.open_site_types,
         active_site_type=req.active_site_type,
+        active_site_type_provided="active_site_type" in req.model_fields_set,
         board_clues=req.board_clues,
         board_connections=req.board_connections,
         reasoning_deadline=req.reasoning_deadline,
+        elapsed_seconds=req.elapsed_seconds,
     )
     return {"success": True}
 
@@ -85,7 +93,7 @@ async def discover_clue(inv_id: str, clue_id: str,
     analysis = await InvestigationAgent().analyze_clue(case, clue, discovered_clues)
     await investigation_service.update_phase(db, inv_id, InvestigationPhase.EXPLORATION)
     return {
-        "clue": clue.model_dump(),
+        "clue": _player_clue_data(clue),
         "analysis": analysis,
         "discovered_count": len(discovered_ids),
         "total_clues": len(case.clues),
@@ -113,6 +121,7 @@ async def submit_theory(inv_id: str, req: SubmitTheoryRequest,
             db,
             inv_id,
             outcome=None,
+            time_seconds=req.elapsed_seconds,
             score=int(theory.score * 10),
             solved=True,
         )
@@ -182,7 +191,7 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
             ]
             return {
                 "hit": True,
-                "clue": result_clue.model_dump(),
+                "clue": _player_clue_data(result_clue),
                 "insight": chain.insight,
                 "deduction_id": chain.id,
                 "remaining": len(remaining),

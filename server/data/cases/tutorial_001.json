@@ -1,11 +1,17 @@
 {
   "id": "tutorial_001",
-  "title": "咖啡馆失窃案",
+  "title": "星光咖啡馆失窃案",
   "crime_type": "theft",
   "difficulty": "easy",
   "location": "北京市朝阳区，星光咖啡馆",
   "time_period": "2024年3月12日 下午2:00-4:00",
-  "briefing": "3月12日下午，星光咖啡馆老板王建国发现收银台抽屉被撬开，一台存有重要账目的笔记本电脑不翼而飞。咖啡馆当天仅有店员小李和一位自称等人的顾客张伟在场。窗户完好，后门有被撬痕迹但未成功进入——初步判断为内贼或熟人作案。警方需要你的协助来还原真相。",
+  "briefing": "3月12日下午，星光咖啡馆老板王建国发现收银台抽屉被撬开，一台存有重要账目的笔记本电脑不翼而飞。案发时店内只有急着筹钱的店员小李，以及声称来等朋友的顾客张伟。后门有从外向内的撬痕，窗台灰尘却完整。不要先凭动机定罪：请把不同来源的记录放在一起，找出谁有机会、谁留下了无法解释的痕迹。",
+  "visual_bible": {
+    "style": "写实纪实摄影，悬疑剧资料照片质感，冷静克制的蓝灰阴影，暖色木质高光，35mm镜头，轻微胶片颗粒，避免商业广告感",
+    "location": "同一间北京老城区星光咖啡馆：深绿色窄门头，浅灰砖墙，深色胡桃木吧台，黄铜吊灯，靠街的整面玻璃窗，收银台在吧台右侧，后门通向狭窄的砖墙小巷",
+    "continuity": "所有咖啡馆内外照片必须是同一家店、同一套建筑和家具；保持下午两点到三点的自然光、阴天后的湿润街面和低饱和色彩，不要改变门头、吧台或后门位置",
+    "people": "王建国为45岁偏瘦的中国男性，短发，深色针织衫；小李为22岁清瘦的中国女性，低马尾，浅灰工作围裙；张伟为35岁中国男性，短黑发，深色夹克，神情克制"
+  },
   "victim": "王建国",
   "characters": [
     {
@@ -32,7 +38,8 @@
           "description": "自称等朋友的顾客",
           "target_character_id": "tut_char_03"
         }
-      ]
+      ],
+      "portrait_url": "/media/tutorial_001/character_王建国.png"
     },
     {
       "id": "tut_char_02",
@@ -58,14 +65,15 @@
           "description": "当天才认识的顾客",
           "target_character_id": "tut_char_03"
         }
-      ]
+      ],
+      "portrait_url": "/media/tutorial_001/character_小李.png"
     },
     {
       "id": "tut_char_03",
       "name": "张伟",
       "age": 35,
       "occupation": "自由职业者",
-      "role_in_case": "perpetrator",
+      "role_in_case": "suspect",
       "personality": "表面热情健谈，实则精明算计，善于伪装",
       "background": "自称自由职业者，实际上没有稳定收入。与王建国曾有过节。",
       "secrets": [
@@ -84,7 +92,8 @@
           "description": "当天才认识的店员",
           "target_character_id": "tut_char_02"
         }
-      ]
+      ],
+      "portrait_url": "/media/tutorial_001/character_张伟.png"
     }
   ],
   "timeline": [
@@ -146,7 +155,7 @@
       "content_type": "chat_log",
       "title": "小李与朋友的聊天",
       "description": "小李在微信上向朋友借钱：'兄弟，我妈手术还差3万，能借我点吗？实在没办法了。' 朋友回复：'上次那事还没搞清楚，这次又借？'",
-      "analysis": "小李确实急需用钱，说明他有作案动机。但朋友提到的'上次那事'值得进一步了解。不过仅凭动机不能定罪。",
+      "analysis": "这是一个合理的嫌疑方向，但目前只有动机，没有机会和现场证据。先把它记为待验证假设，再去找能确认时间与位置的独立记录。",
       "tags": [
         "动机",
         "嫌疑人"
@@ -174,7 +183,7 @@
       "content_type": "chat_log",
       "title": "张伟与赌友的聊天",
       "description": "张伟在微信上对某人说：'再宽限两天，我马上就有钱了。老王那个咖啡馆，嘿嘿，我知道他电脑里有什么。' 对方回复：'你最好说到做到，不然你知道后果。'",
-      "analysis": "这条线索非常重要！张伟明确提到了王建国的电脑，而且有赌博债务的催逼。这说明张伟有强烈的作案动机，而且事先知道电脑的价值。",
+      "analysis": "张伟知道电脑的存在，也承受着还债压力，但聊天只能证明动机和先验信息，不能单独证明他实施了盗窃。下一步要验证他在案发窗口是否真的有机会。",
       "tags": [
         "动机",
         "嫌疑人",
@@ -189,7 +198,7 @@
       "content_type": "chat_log",
       "title": "张伟的朋友圈",
       "description": "张伟在下午2:42发了一条微信朋友圈：\"在星光咖啡馆享受悠闲午后☕\"，定位在咖啡馆。配图中一杯咖啡旁隐约可见一个深色电脑包。\n\n朋友圈是微信内置的社交功能，只有微信好友可见，不同于微博的公开发布。",
-      "analysis": "微信朋友圈的定位和时间戳是关键证据！2:42正是小李去药店的时间窗口，照片中出现的电脑包与失窃物品吻合。朋友圈的\"好友可见\"特性说明张伟并不担心被王建国看到——因为他们早已不是微信好友。",
+      "analysis": "先区分观察和推断：记录显示张伟在14:42仍在店内，定位也在星光咖啡馆，照片边缘出现了深色电脑包。它暂时证明的是‘人在场’，还需要现场报告确认这段时间是否提供了作案机会。",
       "tags": [
         "时间线",
         "嫌疑人",
@@ -204,7 +213,7 @@
       "content_type": "scene_report",
       "title": "现场勘查报告",
       "description": "现场勘查记录：收银台抽屉被撬开，手法粗糙。后门有撬痕但未成功——撬痕方向表明是从外部尝试。电脑电源线被整齐拔下，说明作案者不慌不忙。窗台灰尘完整，无入侵痕迹。",
-      "analysis": "关键发现：后门撬痕是从外部撬的，说明是有人故意制造外部入侵的假象。电脑电源线被整齐拔下——不是匆忙作案。真正的作案者很可能是店内人员，而且对店内环境熟悉。",
+      "analysis": "现场报告提供了第二个观察角度：后门撬痕由外向内，像是事后伪造；电源线被整齐拔下，说明作案者有短暂而从容的窗口。把它与14:42的在场记录放在一起，才能判断谁的说法出现矛盾。",
       "tags": [
         "证据",
         "作案手法"
@@ -218,7 +227,7 @@
       "content_type": "transaction_list",
       "title": "张伟的银行流水",
       "description": "张伟的银行账户显示：3月10日收到一笔5000元转账，备注'借款'。3月11日向'××赌场'转账8000元。3月13日（案发次日）存入现金10000元，备注'还款'。",
-      "analysis": "案发次日张伟就存入了10000元现金！这个时间点太巧合了。结合他的赌博债务，这很可能是销赃所得。",
+      "analysis": "这是一条事后财务记录：张伟在案发次日出现一笔与平时不同的现金存入。它不能单独证明现金来自电脑，但如果前面的作案窗口成立，就能补上动机到结果的最后一环。",
       "tags": [
         "财务",
         "证据"
@@ -252,6 +261,44 @@
       ],
       "is_red_herring": false,
       "difficulty_to_find": "hard"
+    },
+    {
+      "id": "tut_clue_09",
+      "site_type": "police_db",
+      "content_type": "deduction",
+      "title": "十分钟的作案窗口",
+      "description": "联想结论：14:42，张伟的朋友圈把他定位在咖啡馆；现场报告又显示后门撬痕是事后伪装、电源线被整齐拔下。两条独立记录共同指向一个短暂的店内作案窗口。",
+      "analysis": "这不是一条凭空出现的新证据，而是把‘人在现场’与‘现场手法’放进同一条时间线上。推理的关键是：先确认事实，再用第二个来源检验它能否解释现场。",
+      "tags": [
+        "时间线",
+        "作案手法"
+      ],
+      "difficulty_to_find": "hidden",
+      "supports_truth": [
+        "timeline",
+        "method"
+      ],
+      "tier": 2
+    },
+    {
+      "id": "tut_clue_10",
+      "site_type": "bank",
+      "content_type": "deduction",
+      "title": "销赃时间闭环",
+      "description": "联想结论：张伟在案发时有可解释的作案窗口，案发次日又存入一笔10000元现金。动机、机会和事后异常行为终于连成一条可检验的证据链。",
+      "analysis": "现在可以形成完整假设，但仍要把它写成可被反驳的推理：张伟为什么在场、他如何利用窗口、现金记录如何支持结果。不要只写‘他很可疑’，要写出三段事实之间的因果关系。",
+      "tags": [
+        "财务",
+        "时间线",
+        "证据"
+      ],
+      "difficulty_to_find": "hidden",
+      "supports_truth": [
+        "perpetrator",
+        "motive",
+        "method"
+      ],
+      "tier": 3
     }
   ],
   "sites": [
@@ -324,7 +371,7 @@
           "id": "tut_block_moments",
           "block_type": "chat_log",
           "title": "张伟的朋友圈",
-          "raw_content": "张伟\n在星光咖啡馆享受悠闲午后☕ 老板不在，独享整个空间\n📍 星光咖啡馆",
+          "raw_content": "张伟\n在星光咖啡馆享受悠闲午后☕ 老板不在，独享整个空间。今天店里比想象中安静，适合处理点私事。\n📍 星光咖啡馆\n\n拍照时我特意避开了收银台，免得打扰店员。\n---\n[陈晨]: 你不是说来等朋友吗？\n[张伟]: 他临时改时间了，我再坐一会儿。\n[小周]: 这家店下午人少，确实适合办公。",
           "linked_clue_ids": [
             "tut_clue_04"
           ],
@@ -336,7 +383,68 @@
             "has_moments": "true",
             "has_image": "true",
             "image_description": "一杯拿铁咖啡特写，旁边隐约可见深色笔记本电脑包",
-            "likes": "3"
+            "likes": "3",
+            "image_url": "/media/tutorial_001/chat_tut_block_moments.png",
+            "image_source": {
+              "provider": "image_llm",
+              "model": "grok-imagine-image-quality"
+            }
+          }
+        },
+        {
+          "id": "tut_block_12",
+          "block_type": "chat_log",
+          "title": "王建国",
+          "raw_content": "张伟：老王，我下午两点左右到店里，想把上次投资的事再聊聊。\n王建国：我两点要去银行，三点左右回来。你先坐着，别动柜台里的东西。\n张伟：放心，我只是等人。\n王建国：店里电脑最近在整理账目，别碰电源和抽屉，里面东西很乱。\n张伟：知道了。",
+          "linked_clue_ids": [],
+          "metadata": {
+            "account_owner": "张伟",
+            "participants": "王建国",
+            "last_time": "3月12日 13:42",
+            "start_date": "2024年3月12日",
+            "sender_0": "张伟",
+            "sender_1": "王建国",
+            "sender_2": "张伟",
+            "sender_3": "王建国",
+            "sender_4": "张伟",
+            "has_transaction": "false"
+          }
+        },
+        {
+          "id": "tut_block_13",
+          "block_type": "chat_log",
+          "title": "朝阳安康药店",
+          "raw_content": "小李：你好，我来取今天的处方药。\n药店前台：姓名是李梅的家属，对吗？稍等，我查一下。\n小李：对，麻烦快一点，我还要回店里。\n药店前台：14:47已完成付款和取药，请收好票据。\n小李：谢谢。",
+          "linked_clue_ids": [],
+          "metadata": {
+            "account_owner": "小李",
+            "participants": "朝阳安康药店",
+            "last_time": "3月12日 14:47",
+            "start_date": "2024年3月12日",
+            "sender_0": "小李",
+            "sender_1": "药店前台",
+            "sender_2": "小李",
+            "sender_3": "药店前台",
+            "sender_4": "小李",
+            "has_transaction": "false"
+          }
+        },
+        {
+          "id": "tut_block_14",
+          "block_type": "chat_log",
+          "title": "咖啡爱好者群",
+          "raw_content": "群友1：星光咖啡馆今天还有靠窗的位置吗？\n群友2：下午两点以后应该有，老板不在的时候更安静。\n群友3：后门小巷平时锁着吗？\n群友2：不清楚，我一般从正门进。",
+          "linked_clue_ids": [],
+          "metadata": {
+            "account_owner": "群管理员",
+            "participants": "咖啡爱好者群",
+            "last_time": "3月12日 13:18",
+            "start_date": "2024年3月12日",
+            "sender_0": "群友1",
+            "sender_1": "群友2",
+            "sender_2": "群友3",
+            "sender_3": "群友2",
+            "has_transaction": "false"
           }
         }
       ]
@@ -408,10 +516,98 @@
           "linked_clue_ids": [],
           "metadata": {
             "author": "咖啡爱好者小王",
-            "timestamp": "3月12日 10:00",
+            "author_bio": "周末探店和咖啡记录",
+            "timestamp": "2024-03-12 10:00",
             "likes": "15",
             "comments": "8",
+            "reposts": "2",
             "verified": "false",
+            "has_image": "false"
+          }
+        },
+        {
+          "id": "tut_block_15",
+          "block_type": "social_post",
+          "title": "同城探店：下午的星光咖啡馆",
+          "raw_content": "路过朝阳区，顺手拍了星光咖啡馆的门头。下午两点多店里很安静，靠窗的位置有人办公，门口没有排队。\n\n这种店如果有人短暂离开座位，旁边的人很难注意到。只是观察，不代表发生了什么。",
+          "linked_clue_ids": [],
+          "metadata": {
+            "author": "城市散步者",
+            "author_bio": "记录北京街区的小变化",
+            "timestamp": "2024-03-12 14:06",
+            "likes": "28",
+            "comments": "6",
+            "reposts": "3",
+            "verified": "false",
+            "has_image": "true",
+            "image_description": "北京街角咖啡馆的门面，午后阳光照在玻璃窗上，门口没有排队的人群",
+            "image_url": "/media/tutorial_001/social_tut_block_15.png",
+            "image_source": {
+              "provider": "image_llm",
+              "model": "grok-imagine-image-quality"
+            }
+          }
+        },
+        {
+          "id": "tut_block_16",
+          "block_type": "social_post",
+          "title": "朝阳午后路况",
+          "raw_content": "今天14:30左右从星光咖啡馆附近经过，后门小巷里没有施工，也没有大型车辆挡路。小巷很窄，平时只有送货车会从那里进出。",
+          "linked_clue_ids": [],
+          "metadata": {
+            "author": "朝阳路况播报",
+            "author_bio": "非官方路况记录",
+            "timestamp": "2024-03-12 14:34",
+            "likes": "11",
+            "comments": "2",
+            "reposts": "1",
+            "verified": "false",
+            "has_image": "true",
+            "image_description": "老城区咖啡馆后门的小巷，窄巷通向一扇深色后门，午后自然光",
+            "image_url": "/media/tutorial_001/social_tut_block_16.png",
+            "image_source": {
+              "provider": "image_llm",
+              "model": "grok-imagine-image-quality"
+            }
+          }
+        },
+        {
+          "id": "tut_block_17",
+          "block_type": "social_post",
+          "title": "咖啡豆供应商打卡",
+          "raw_content": "本周给星光咖啡馆送了新一批豆子，老板说最近在整理账目。店里的收银台看起来还是老样子，抽屉有点卡。",
+          "linked_clue_ids": [],
+          "metadata": {
+            "author": "瑞丰咖啡豆",
+            "author_bio": "咖啡豆批发与配送",
+            "timestamp": "2024-03-11 17:20",
+            "likes": "19",
+            "comments": "4",
+            "reposts": "2",
+            "verified": "true",
+            "has_image": "true",
+            "image_description": "咖啡豆配送箱放在咖啡馆柜台旁，纸箱和手写送货单的近景",
+            "image_url": "/media/tutorial_001/social_tut_block_17.png",
+            "image_source": {
+              "provider": "image_llm",
+              "model": "grok-imagine-image-quality"
+            }
+          }
+        },
+        {
+          "id": "tut_block_18",
+          "block_type": "social_post",
+          "title": "本地法律咨询：捡到电脑怎么办",
+          "raw_content": "如果在公共场所捡到无人看管的笔记本电脑，应交给店家或警方，不要擅自打开、转卖或删除里面的资料。转发给需要的人。",
+          "linked_clue_ids": [],
+          "metadata": {
+            "author": "朝阳普法小站",
+            "author_bio": "社区法律知识分享",
+            "timestamp": "2024-03-10 09:00",
+            "likes": "42",
+            "comments": "9",
+            "reposts": "7",
+            "verified": "true",
             "has_image": "false"
           }
         }
@@ -438,7 +634,12 @@
             "source": "热点新闻",
             "comments": "12",
             "has_image": "true",
-            "image_description": "星光咖啡馆门面照片，门口停着一辆警车"
+            "image_description": "星光咖啡馆门面照片，门口停着一辆警车",
+            "image_url": "/media/tutorial_001/news_tut_block_09.png",
+            "image_source": {
+              "provider": "image_llm",
+              "model": "grok-imagine-image-quality"
+            }
           }
         }
       ]
@@ -466,7 +667,12 @@
             "status": "调查中",
             "classification": "内部资料",
             "has_photo": "true",
-            "image_description": "被撬开的抽屉特写，撬痕粗糙，周围有细小的金属碎屑"
+            "image_description": "被撬开的抽屉特写，撬痕粗糙，周围有细小的金属碎屑",
+            "image_url": "/media/tutorial_001/police_db_tut_block_10.png",
+            "image_source": {
+              "provider": "image_llm",
+              "model": "grok-imagine-image-quality"
+            }
           }
         }
       ]
@@ -502,11 +708,43 @@
       "tut_clue_03",
       "tut_clue_04",
       "tut_clue_05",
-      "tut_clue_06"
+      "tut_clue_06",
+      "tut_clue_09",
+      "tut_clue_10"
     ],
     "full_explanation": "本案为熟人作案。张伟与王建国半年前因投资纠纷结怨，近期又因赌博欠下大额债务。他在案发当天进入咖啡馆等待机会，趁店员小李去后厨的10分钟空档实施了盗窃。\n\n关键证据链：\n1. 微信聊天显示张伟知道电脑里有值钱的东西，且被人催债\n2. 朋友圈照片时间是2:42，正好是小李去药店的时间，照片中的电脑包与失窃物品吻合\n3. 现场勘查表明后门撬痕是从外部制造的假象，真正的作案者熟悉店内环境\n4. 案发次日张伟就存入10000元现金，与其平时财务状况不符\n\n小李虽然有借钱动机，但他在案发时有明确的不在场证明（去药店），而且后门撬痕方向排除了他的嫌疑（他在店内不需要撬后门制造假象）。"
   },
   "generated_at": "2024-01-01T00:00:00",
   "status": "ready",
-  "is_tutorial": true
+  "is_tutorial": true,
+  "scene_images": [
+    {
+      "url": "/media/tutorial_001/scene_main.png",
+      "caption": "案发现场资料照片",
+      "source": {
+        "provider": "image_llm",
+        "model": "grok-imagine-image-quality"
+      }
+    }
+  ],
+  "deductions": [
+    {
+      "id": "tut_deduction_01",
+      "requires": [
+        "tut_clue_04",
+        "tut_clue_05"
+      ],
+      "result_clue_id": "tut_clue_09",
+      "insight": "把朋友圈的在场记录与现场报告的伪装痕迹放在同一条时间线上，寻找可解释的作案窗口。"
+    },
+    {
+      "id": "tut_deduction_02",
+      "requires": [
+        "tut_clue_09",
+        "tut_clue_06"
+      ],
+      "result_clue_id": "tut_clue_10",
+      "insight": "将作案机会与案发次日的异常现金存入连接起来，检查动机、机会和结果是否闭合。"
+    }
+  ]
 }

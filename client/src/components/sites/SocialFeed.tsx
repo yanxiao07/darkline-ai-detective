@@ -241,10 +241,10 @@ function PostCard({ block, content, onClueClick }: {
         </div>
       </div>
 
-      {block.metadata?.has_image === 'true' && block.metadata?.image_descriptions && (
+      {block.metadata?.has_image === 'true' && !block.metadata?.image_url && block.metadata?.image_descriptions && (
         <PostImages imageDescriptions={block.metadata.image_descriptions} />
       )}
-      {block.metadata?.has_image === 'true' && !block.metadata?.image_descriptions && (
+      {block.metadata?.has_image === 'true' && !block.metadata?.image_url && !block.metadata?.image_descriptions && (
         <SiteImage
           description={block.metadata?.image_description || block.raw_content.slice(0, 60)}
           variant="social-single"

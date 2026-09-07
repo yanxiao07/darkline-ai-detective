@@ -1,9 +1,11 @@
 import { useState, useRef, useCallback } from 'react'
 import { useTutorialStore, TUTORIAL_STEPS } from '../../stores/tutorialStore'
+import { useInvestigationStore } from '../../stores/investigationStore'
 import { Icons } from '../ui/icons'
 
 export default function TutorialOverlay() {
   const { currentStep, completed, isActive, dismissed, dismissTutorial } = useTutorialStore()
+  const caseTitle = useInvestigationStore(state => state.caseData?.title)
   const [collapsed, setCollapsed] = useState(false)
   const [pos, setPos] = useState({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
@@ -32,6 +34,7 @@ export default function TutorialOverlay() {
   if (!step) return null
 
   const progress = Math.round((completed.length / TUTORIAL_STEPS.length) * 100)
+  const stepTitle = currentStep === 0 && caseTitle ? caseTitle : step.title
 
   return (
     <div
@@ -71,7 +74,7 @@ export default function TutorialOverlay() {
 
           {/* Content */}
           <div className="tut-body">
-            <div className="tut-title">{step.title}</div>
+            <div className="tut-title">{stepTitle}</div>
             <div className="tut-content">{step.content}</div>
           </div>
 

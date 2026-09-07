@@ -3,6 +3,7 @@ import { useInvestigationStore, useUIStore } from '../../stores/investigationSto
 import { useTutorialStore } from '../../stores/tutorialStore'
 import { api } from '../../services/api'
 import type { Case } from '../../types'
+import { playerVisibleClueTags } from '../../types'
 import { Icons, SiteIcon } from '../ui/icons'
 import { formatRemaining, useCountdown } from '../../hooks/useCountdown'
 
@@ -127,7 +128,7 @@ function ClueList({ caseData }: { caseData: Case }) {
             {clue.tier === 2 && <span className="dt-tier-badge">推理</span>}
           </div>
           <div className="dt-sidebar-tags">
-            {clue.tags.map(t => (
+            {playerVisibleClueTags(clue.tags).map(t => (
               <span key={t} className="dt-sidebar-tag">{tagLabel(t)}</span>
             ))}
           </div>
@@ -135,7 +136,6 @@ function ClueList({ caseData }: { caseData: Case }) {
             <SiteIcon siteType={clue.site_type} size={13} />
             <span>{SITE_CN[clue.site_type] || clue.site_type}</span>
             {clue.difficulty_to_find === 'hidden' && <span>隐藏</span>}
-            {clue.is_red_herring && <span className="dt-sidebar-warn">误导</span>}
           </div>
         </button>
       ))}
@@ -175,6 +175,7 @@ function CharacterList({ caseData }: { caseData: Case }) {
     perpetrator: '真凶',
     bystander: '旁观者',
   }
+  const { phase } = useInvestigationStore()
 
   return (
     <div className="dt-sidebar-pane">
@@ -188,7 +189,11 @@ function CharacterList({ caseData }: { caseData: Case }) {
           <div className="dt-person-main">
             <div className="dt-person-name">{char.name}</div>
             <div className="dt-person-sub">{char.age}岁 · {char.occupation}</div>
-            <span className="dt-sidebar-tag">{ROLE_LABELS[char.role_in_case] || char.role_in_case}</span>
+            <span className="dt-sidebar-tag">{
+              char.role_in_case === 'perpetrator' && phase !== 'case_closed'
+                ? ROLE_LABELS.suspect
+                : ROLE_LABELS[char.role_in_case] || char.role_in_case
+            }</span>
           </div>
         </div>
       ))}

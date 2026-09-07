@@ -35,6 +35,8 @@ Publisher = Callable[..., Awaitable[Case]]
 class CaseGenerationWorkflow:
     """Run generation, deterministic validation, and publication as explicit stages."""
 
+    MAX_GENERATION_ATTEMPTS = 2
+
     def __init__(self, generator: Any, publisher: Publisher):
         self.generator = generator
         self.publisher = publisher
@@ -68,14 +70,21 @@ class CaseGenerationWorkflow:
         }
 
     async def _generate(self, state: GenerationState) -> dict[str, object]:
-        try:
-            case = await self.generator.generate_case(
-                difficulty=state["difficulty"],
-                crime_type=state.get("crime_type"),
-                db=state.get("db"),
-            )
-        except Exception as error:
-            return self._record_failure(state, GenerationStage.GENERATING, error)
+        last_error: Exception | None = None
+        for _ in range(self.MAX_GENERATION_ATTEMPTS):
+            try:
+                case = await self.generator.generate_case(
+                    difficulty=state["difficulty"],
+                    crime_type=state.get("crime_type"),
+                    db=state.get("db"),
+                )
+                break
+            except Exception as error:
+                last_error = error
+        else:
+            assert last_error is not None
+            return self._record_failure(state, GenerationStage.GENERATING, last_error)
+
         return {
             **self._record_stage(state, GenerationStage.GENERATING),
             "case": case,

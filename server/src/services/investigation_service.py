@@ -79,6 +79,7 @@ class InvestigationService:
                 phase=InvestigationPhase(existing.phase),
                 discovered_clue_ids=[],
                 total_clues=existing.total_clues or total_clues,
+                elapsed_seconds=float(existing.time_seconds or 0),
                 started_at=existing.started_at.isoformat() if existing.started_at else "",
             )
 
@@ -138,6 +139,7 @@ class InvestigationService:
             board_clues=self._load_json_list(record.board_clues),
             board_connections=self._load_json_list(record.board_connections),
             reasoning_deadline=record.reasoning_deadline,
+            elapsed_seconds=float(record.time_seconds or 0),
             started_at=record.started_at.isoformat() if record.started_at else "",
             completed_at=record.completed_at.isoformat() if record.completed_at else None,
             outcome=(
@@ -193,23 +195,27 @@ class InvestigationService:
     async def save_workspace(self, db: AsyncSession, inv_id: str, *,
                              open_site_types: list[str] | None = None,
                              active_site_type: str | None = None,
+                             active_site_type_provided: bool = False,
                              board_clues: list[dict] | None = None,
                              board_connections: list[dict] | None = None,
-                             reasoning_deadline: int | None = None):
-        """持久化前端工作区状态（站点/证据板/推理时限）"""
+                             reasoning_deadline: int | None = None,
+                             elapsed_seconds: float | None = None):
+        """持久化前端工作区状态和玩家实际调查时长。"""
         record = await self.get_record(db, inv_id)
         if not record:
             return
 
         if open_site_types is not None:
             record.open_site_types = self._dump_json(open_site_types)
-        if active_site_type is not None:
+        if active_site_type_provided or active_site_type is not None:
             record.active_site_type = active_site_type or None
         if board_clues is not None:
             record.board_clues = self._dump_json(board_clues)
         if board_connections is not None:
             record.board_connections = self._dump_json(board_connections)
         record.reasoning_deadline = reasoning_deadline
+        if elapsed_seconds is not None:
+            record.time_seconds = max(0.0, float(elapsed_seconds))
         await db.commit()
 
     # ── 笔记管理 ──
@@ -265,7 +271,7 @@ class InvestigationService:
 
     async def complete(self, db: AsyncSession, inv_id: str,
                        outcome: CaseOutcome | None = None,
-                       time_seconds: float = 0,
+                       time_seconds: float | None = None,
                        score: int = 0,
                        solved: bool = False):
         """Complete an investigation and persist its automatic outcome."""
@@ -276,7 +282,10 @@ class InvestigationService:
         record.completed_at = datetime.now()
         record.solved = solved if outcome is None else outcome.solved
         record.score = score if outcome is None else outcome.score
-        record.time_seconds = time_seconds
+        if time_seconds is not None:
+            record.time_seconds = max(0.0, float(time_seconds))
+        else:
+            record.time_seconds = max(0.0, float(record.time_seconds or 0))
         record.reasoning_deadline = None
         record.outcome_json = json.dumps(
             outcome.model_dump() if outcome else {"auto_solved": True, "score": score, "solved": solved},
@@ -309,6 +318,7 @@ class InvestigationService:
                 total_clues=r.total_clues,
                 started_at=r.started_at.isoformat() if r.started_at else "",
                 completed_at=r.completed_at.isoformat() if r.completed_at else None,
+                elapsed_seconds=float(r.time_seconds or 0),
                 solved=r.solved, score=r.score,
             )
             for r in records

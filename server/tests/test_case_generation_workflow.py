@@ -19,6 +19,14 @@ class StubGenerator:
         return self.case
 
 
+class RetryOnceGenerator(StubGenerator):
+    async def generate_case(self, *, difficulty, crime_type=None, db=None):
+        self.calls += 1
+        if self.calls == 1:
+            raise ValueError("transient generation failure")
+        return self.case
+
+
 def recording_publisher(
     published: list[str],
 ) -> Callable[..., Awaitable[object]]:
@@ -92,3 +100,19 @@ def test_workflow_reports_publication_failure():
         GenerationStage.PUBLISHING,
         GenerationStage.FAILED,
     ]
+
+
+def test_workflow_retries_transient_generation_failure_before_failing():
+    case = make_case()
+    generator = RetryOnceGenerator(case)
+    published: list[str] = []
+    workflow = CaseGenerationWorkflow(
+        generator=generator,
+        publisher=recording_publisher(published),
+    )
+
+    state = asyncio.run(workflow.run(difficulty=Difficulty.EASY, db=object()))
+
+    assert state["stage"] == GenerationStage.COMPLETED
+    assert generator.calls == 2
+    assert published == [case.id]

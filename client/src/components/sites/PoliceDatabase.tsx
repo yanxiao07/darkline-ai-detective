@@ -190,6 +190,7 @@ function RecordCard({ block, content, onClueClick }: {
       {(block.metadata?.image_description || block.metadata?.has_photo === 'true') && (
         <SiteImage
           description={block.metadata?.image_description || block.title + ' 证物照片'}
+          srcUrl={block.metadata?.image_url}
           variant="evidence"
           credit={block.metadata?.case_number || undefined}
           height={180}

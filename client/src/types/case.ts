@@ -75,12 +75,17 @@ export interface Clue {
   analysis: string;             // AI 分析（发现后显示）
   tags: string[];               // 标签如 "alibi", "motive", "financial"
   connects_to_clue_ids: string[]; // 关联的其他线索 ID
-  is_red_herring: boolean;      // 是否为误导线索
   difficulty_to_find: string;   // easy/medium/hard/hidden
   prerequisite_clue_ids: string[];
   discovered: boolean;          // 前端状态：是否已被玩家发现
   /** 线索等级：1=基础线索（站点中发现），2=推理线索，3=核心线索（联想获得） */
   tier?: number;
+}
+
+const INTERNAL_CLUE_TAGS = new Set(['red_herring', 'red-herring', 'red herring', 'redherring', '红鲱鱼', '误导'])
+
+export function playerVisibleClueTags(tags: string[]) {
+  return tags.filter(tag => !INTERNAL_CLUE_TAGS.has(tag.trim().toLowerCase()))
 }
 
 /** 线索联想链：集齐 requires 的低级线索可联想出 result 高级线索 */
@@ -132,6 +137,13 @@ export interface Case {
   sites: SimulatedSite[];
   scene_images?: Array<{ url: string; caption: string }>;
   deductions?: Deduction[];
+  image_generation?: {
+    status: 'queued' | 'running' | 'completed' | 'completed_with_failures';
+    total: number;
+    completed: number;
+    failed: number;
+    tasks: Array<{ id: string; kind: string; status: string; attempts: number; error: string | null }>;
+  };
   generated_at: string;
   status: string;
   is_tutorial?: boolean;

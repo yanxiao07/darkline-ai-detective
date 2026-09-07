@@ -13,6 +13,7 @@ import { useInvestigationStore } from '../../stores/investigationStore'
 import { useTutorialStore } from '../../stores/tutorialStore'
 import { api } from '../../services/api'
 import SiteRenderer from '../sites/SiteRenderer'
+import SiteImage from '../sites/SiteImage'
 import { Icons, SiteIcon } from '../ui/icons'
 import type { SiteContent, SiteType } from '../../types'
 
@@ -46,6 +47,8 @@ export default function BrowserFrame() {
   } = useInvestigationStore()
   const [siteCache, setSiteCache] = useState<Record<string, SiteContent>>({})
   const [loading, setLoading] = useState<Record<string, boolean>>({})
+  const [retryingImages, setRetryingImages] = useState(false)
+  const [imageRetryError, setImageRetryError] = useState('')
 
   // Load site content when switching to a site
   useEffect(() => {
@@ -77,11 +80,70 @@ export default function BrowserFrame() {
 
   // If no sites open yet, show the available sites for this case
   const availableSites = caseData?.sites.map(s => s.site_type) || []
+  const sceneImage = caseData?.scene_images?.find(image => image.caption)
+  const imageGeneration = caseData?.image_generation
   const archived = phase === 'case_closed'
+
+  useEffect(() => {
+    if (!caseData || !imageGeneration || !['queued', 'running'].includes(imageGeneration.status)) return
+    let cancelled = false
+    const refreshCase = async () => {
+      try {
+        const latest = await api.getCase(caseData.id)
+        if (!cancelled) useInvestigationStore.setState({ caseData: latest })
+      } catch {
+        // Keep the last known task state if the optional image refresh fails.
+      }
+    }
+    void refreshCase()
+    const timer = window.setInterval(() => { void refreshCase() }, 2_500)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [caseData, imageGeneration])
 
   const handleOpenSite = (siteType: SiteType) => {
     addOpenSite(siteType)
     useTutorialStore.getState().checkAutoComplete('site_opened')
+  }
+
+  const handleBrowserBack = () => {
+    setActiveSite(null)
+  }
+
+  const handleRefresh = () => {
+    if (!activeSiteType) return
+    setSiteCache(prev => {
+      const next = { ...prev }
+      delete next[activeSiteType]
+      return next
+    })
+  }
+
+  const handleRetryImages = async () => {
+    if (!caseData || retryingImages) return
+    setRetryingImages(true)
+    setImageRetryError('')
+    try {
+      const result = await api.retryCaseImages(caseData.id)
+      const queuedState = result.image_generation
+      useInvestigationStore.setState({
+        caseData: {
+          ...caseData,
+          image_generation: {
+            ...imageGeneration,
+            ...queuedState,
+            total: queuedState.total ?? imageGeneration?.total ?? 0,
+            completed: queuedState.completed ?? imageGeneration?.completed ?? 0,
+            failed: queuedState.failed ?? imageGeneration?.failed ?? 0,
+            tasks: queuedState.tasks ?? imageGeneration?.tasks ?? [],
+            status: 'queued',
+          },
+        },
+      })
+    } catch {
+      setImageRetryError('图片重试未能启动，请检查生图服务配置。')
+    } finally {
+      setRetryingImages(false)
+    }
   }
 
   return (
@@ -121,8 +183,8 @@ export default function BrowserFrame() {
       {activeSiteType && (
         <div className="dt-address-bar" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px', flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <button type="button" className="bf-nav-btn" aria-label="后退" title="后退"><Icons.arrowLeft size={13} /></button>
-            <button type="button" className="bf-nav-btn" aria-label="刷新" title="刷新"><Icons.repeat size={13} /></button>
+            <button type="button" className="bf-nav-btn" aria-label="后退" title="返回调查首页" onClick={handleBrowserBack}><Icons.arrowLeft size={13} /></button>
+            <button type="button" className="bf-nav-btn" aria-label="刷新" title="重新加载当前网站" onClick={handleRefresh}><Icons.repeat size={13} /></button>
           </div>
           <div className="bf-address-pill">
             <Icons.lock size={13} strokeWidth={2} style={{ color: '#6f926f', marginRight: 7 }} />
@@ -165,7 +227,39 @@ export default function BrowserFrame() {
               </p>
             </section>
 
-            <section>
+            {sceneImage && (
+              <section className="dt-scene-evidence" aria-label="案发现场资料照片">
+                <SiteImage
+                  description={sceneImage.caption}
+                  srcUrl={sceneImage.url || undefined}
+                  variant={sceneImage.url ? 'news-hero' : 'evidence'}
+                  seed={caseData?.id || 'tutorial-scene'}
+                  height={220}
+                />
+                <div className="dt-scene-evidence-caption">
+                  <Icons.image size={13} />
+                  <span>{sceneImage.caption}</span>
+                </div>
+              </section>
+            )}
+
+            {imageGeneration && (imageGeneration.status !== 'completed' || imageGeneration.failed > 0) && (
+              <section className="dt-image-generation-status" aria-live="polite">
+                <div>
+                  <span className="dt-image-generation-heading"><Icons.image size={14} />图片资料</span>
+                  <span>{imageGeneration.status === 'completed_with_failures' ? '部分图片未完成' : '正在整理图片资料'}</span>
+                </div>
+                <strong>{imageGeneration.completed}/{imageGeneration.total}</strong>
+                {imageGeneration.failed > 0 && (
+                  <button type="button" onClick={() => { void handleRetryImages() }} disabled={retryingImages}>
+                    <Icons.repeat size={13} />{retryingImages ? '正在重试' : `重试 ${imageGeneration.failed} 张`}
+                  </button>
+                )}
+                {imageRetryError && <small role="alert">{imageRetryError}</small>}
+              </section>
+            )}
+
+            <section className="dt-source-panel">
               <h3 className="dt-section-title" style={{ marginBottom: 8 }}>信息源入口</h3>
               <p className="dt-section-note" style={{ marginBottom: 14 }}>
                 每个网站只显示此案自然相关的内容。无关噪音同样可能很重要，因为它会遮住真正的线。

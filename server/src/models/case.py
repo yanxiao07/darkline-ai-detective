@@ -187,10 +187,14 @@ class Case(BaseModel):
     is_tutorial: bool = False
     # 生图模型绘制的场景插图 [{url, caption}]
     scene_images: list[dict] = []
+    # 同一案件所有图片共享的视觉约束，避免地点、色调和镜头语言漂移
+    visual_bible: dict[str, str] = {}
     # 线索联想链：低级线索组合 → 高级推理线索（趋近真相）
     deductions: list[Deduction] = []
     # 生成成本记录：{stages: [{stage, input_tokens, output_tokens, total_tokens, duration_ms}], totals: {...}}
     generation_usage: dict | None = None
+    # 图片生成任务状态：所有任务、成功数、失败数和可重试失败记录均随案件存档持久化。
+    image_generation: dict = Field(default_factory=dict)
 
 
 class CaseListItem(BaseModel):

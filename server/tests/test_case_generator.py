@@ -1,7 +1,7 @@
 import asyncio
 
 from src.agent.case_generator import CaseGenerator
-from src.models.case import CharacterRole, Difficulty
+from src.models.case import CharacterRole, CrimeType, Difficulty
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho
 from tests.test_case_validator import make_case
@@ -10,6 +10,14 @@ from tests.test_case_validator import make_case
 def build_clues(data: list[dict]):
     generator = CaseGenerator.__new__(CaseGenerator)
     return generator._build_clues(data)
+
+
+def test_requested_crime_type_overrides_model_output():
+    assert CaseGenerator._resolve_crime_type("murder", CrimeType.THEFT) == CrimeType.THEFT
+
+
+def test_unrequested_invalid_crime_type_uses_murder_fallback():
+    assert CaseGenerator._resolve_crime_type("unknown", None) == CrimeType.MURDER
 
 
 def test_normalizes_truth_targets_from_model_output():

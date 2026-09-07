@@ -11,6 +11,12 @@ const PHASE_LABELS: Record<string, string> = {
   case_closed: '已关闭',
 }
 
+function formatDuration(seconds: number) {
+  const totalSeconds = Math.max(0, Math.round(seconds || 0))
+  if (totalSeconds < 60) return `${totalSeconds} 秒`
+  return `${Math.floor(totalSeconds / 60)} 分钟`
+}
+
 export default function HistoryPage() {
   const [items, setItems] = useState<InvestigationListItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -62,7 +68,7 @@ export default function HistoryPage() {
                     <span className="hist-row-title">{item.case_title}</span>
                     <span className="hist-row-sub">
                       {PHASE_LABELS[item.phase] || item.phase}
-                      {item.completed_at ? ` · 用时 ${Math.floor((new Date(item.completed_at).getTime() - new Date(item.started_at).getTime()) / 60000)} 分钟` : ''}
+                      {item.completed_at ? ` · 用时 ${formatDuration(item.elapsed_seconds)}` : ''}
                     </span>
                   </div>
                   <div className="hist-row-side">

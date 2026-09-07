@@ -126,8 +126,8 @@ function SiteImageContent({
     )
   }
 
-  // ── 证物照片（不用真实图片） ──
-  if (variant === 'evidence') {
+  // ── 证物照片：没有生图资源时才显示占位 ──
+  if (variant === 'evidence' && !srcUrl) {
     return (
       <div style={{
         width: width || '100%', height: height || 200, borderRadius: 4,

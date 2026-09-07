@@ -19,10 +19,24 @@ from src.services.case_service import case_service
 from src.services.investigation_service import investigation_service
 from src.agent.case_generator import CaseGenerator
 from src.agent.case_generation_workflow import CaseGenerationWorkflow, GenerationStage
-from src.models.case import Difficulty
+from src.models.case import Case, CharacterRole, Difficulty
 from src.models.schemas import GenerateCaseRequest, CaseListResponse
 
 router = APIRouter(prefix="/api/cases", tags=["cases"])
+
+
+def _player_clue_data(clue):
+    data = clue.model_dump()
+    data.pop("is_red_herring", None)
+    return data
+
+
+def _player_character_data(character):
+    """Expose character facts without leaking the solution role."""
+    data = character.model_dump()
+    if data.get("role_in_case") == CharacterRole.PERPETRATOR.value:
+        data["role_in_case"] = CharacterRole.SUSPECT.value
+    return data
 
 
 def build_case_generation_workflow() -> CaseGenerationWorkflow:
@@ -30,6 +44,26 @@ def build_case_generation_workflow() -> CaseGenerationWorkflow:
         generator=CaseGenerator(),
         publisher=case_service.save_case,
     )
+
+
+def queue_case_image_generation(case: Case) -> bool:
+    """Queue optional image enrichment after a case has been published."""
+    from src.agent.image_generator import generate_case_images, is_image_llm_enabled, is_pexels_enabled
+    from src.config import get_image_llm_config, get_llm_config, get_pexels_config, settings as app_settings
+    import asyncio
+
+    image_cfg = get_image_llm_config()
+    stock_cfg = get_pexels_config()
+    if not (is_pexels_enabled(stock_cfg) or is_image_llm_enabled(image_cfg)):
+        return False
+    asyncio.create_task(generate_case_images(
+        case.model_dump(),
+        image_cfg,
+        app_settings.data_dir / "images",
+        stock_cfg=stock_cfg,
+        judge_cfg=get_llm_config(),
+    ))
+    return True
 
 
 @router.get("", response_model=CaseListResponse)
@@ -71,21 +105,9 @@ async def generate_case(req: GenerateCaseRequest, db: AsyncSession = Depends(get
 
     case = state["case"]
 
-    # 优先检索 Pexels 素材；未命中时才由生图模型兜底。整个过程在后台运行，不阻塞游玩。
-    from src.agent.image_generator import generate_case_images, is_image_llm_enabled, is_pexels_enabled
-    from src.config import get_image_llm_config, get_pexels_config, settings as _app_global_settings
+    # 图片生成在发布后异步运行，避免阻塞进入调查；进度写回案件 JSON。
     try:
-        import asyncio as _asyncio
-        _img_cfg = get_image_llm_config()
-        _pexels_cfg = get_pexels_config()
-        if is_pexels_enabled(_pexels_cfg) or is_image_llm_enabled(_img_cfg):
-            case_dict = case.model_dump()
-            _asyncio.create_task(generate_case_images(
-                case_dict,
-                _img_cfg,
-                _app_global_settings.data_dir / "images",
-                stock_cfg=_pexels_cfg,
-            ))
+        queue_case_image_generation(case)
     except Exception:
         pass
 
@@ -101,6 +123,17 @@ async def generate_case(req: GenerateCaseRequest, db: AsyncSession = Depends(get
     }
 
 
+@router.post("/{case_id}/images/retry")
+async def retry_case_images(case_id: str):
+    """Retry only image targets still missing from an existing case archive."""
+    case = await case_service.get_case(case_id)
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found")
+    if not queue_case_image_generation(case):
+        raise HTTPException(status_code=409, detail="Image generation is not configured")
+    return {"queued": True, "image_generation": case.image_generation}
+
+
 @router.get("/{case_id}")
 async def get_case(case_id: str):
     """
@@ -114,6 +147,11 @@ async def get_case(case_id: str):
         raise HTTPException(status_code=404, detail="Case not found")
     data = case.model_dump()
     del data["solution"]  # 隐藏答案
+    for character in data["characters"]:
+        if character.get("role_in_case") == CharacterRole.PERPETRATOR.value:
+            character["role_in_case"] = CharacterRole.SUSPECT.value
+    for clue in data["clues"]:
+        clue.pop("is_red_herring", None)
     return data
 
 
@@ -149,8 +187,9 @@ async def start_investigation(case_id: str, db: AsyncSession = Depends(get_db)):
         "total_clues": len(case.clues),
         "characters": [
             {
-                "id": c.id, "name": c.name, "occupation": c.occupation,
-                "role_in_case": c.role_in_case.value, "personality": c.personality,
+                key: value
+                for key, value in _player_character_data(c).items()
+                if key in {"id", "name", "occupation", "role_in_case", "personality"}
             }
             for c in case.characters
         ],

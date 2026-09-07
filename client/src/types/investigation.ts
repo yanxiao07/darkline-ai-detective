@@ -65,6 +65,7 @@ export interface InvestigationProgress {
   board_clues: Array<{ clueId: string; x: number; y: number }>;
   board_connections: Array<{ id: string; from: string; to: string; label?: string }>;
   reasoning_deadline: number | null;
+  elapsed_seconds: number;
   started_at: string;
   completed_at: string | null;
   outcome: { solved: boolean; score: number; auto_solved?: boolean } | null;
@@ -80,6 +81,7 @@ export interface InvestigationListItem {
   total_clues: number;
   started_at: string;
   completed_at: string | null;
+  elapsed_seconds: number;
   solved: boolean | null;
   score: number | null;
 }

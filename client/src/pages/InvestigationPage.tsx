@@ -37,7 +37,6 @@ export default function InvestigationPage() {
   const navigate = useNavigate()
   const store = useInvestigationStore()
   const activeCaseId = useInvestigationStore(state => state.caseData?.id)
-  const { start } = useTimerStore()
   const [loading, setLoading] = useState(true)
   const [isReturning, setIsReturning] = useState(false)
 
@@ -46,6 +45,7 @@ export default function InvestigationPage() {
   // 回大厅时清理所有状态
   const goToLobby = () => {
     useTimerStore.getState().stop()
+    flushWorkspace()
     useTimerStore.getState().reset()
     useInvestigationStore.getState().reset()
     useTutorialStore.getState().dismissTutorial()
@@ -97,15 +97,10 @@ export default function InvestigationPage() {
         const activeInvId = useInvestigationStore.getState().investigationId
         if (activeInvId) {
           sessionStorage.setItem(`inv_${caseId}`, activeInvId)
-          // 始终从 DB 的 started_at 重新计算已用时间
           useTimerStore.getState().reset()
           const progress = await api.getInvestigation(activeInvId)
           if (cancelled) return
-          const startedMs = progress.started_at ? new Date(progress.started_at).getTime() : NaN
-          const initialElapsed = Number.isFinite(startedMs)
-            ? Math.max(0, Math.floor((Date.now() - startedMs) / 1000))
-            : 0
-          start(initialElapsed)
+          useTimerStore.getState().setElapsed(progress.elapsed_seconds || 0)
         }
       } catch (e) {
         // 加载失败 → 尝试只加载案件数据作为只读预览
@@ -122,7 +117,7 @@ export default function InvestigationPage() {
             totalClues: data.clues.length,
             phase: 'briefing',
           })
-          start(0)
+          useTimerStore.getState().setElapsed(0)
         } catch {
           if (!cancelled) goToLobby()
         }
@@ -145,6 +140,13 @@ export default function InvestigationPage() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [caseId, requestedInvestigationId])
+
+  // 定期保存活跃调查时长，防止窗口意外关闭时丢失整段记录。
+  useEffect(() => {
+    if (!activeCaseId) return
+    const timer = window.setInterval(() => flushWorkspace(), 10_000)
+    return () => window.clearInterval(timer)
+  }, [activeCaseId])
 
   useEffect(() => {
     const initialCase = useInvestigationStore.getState().caseData
@@ -225,6 +227,10 @@ function BriefingOverlay({ caseData, goToLobby, isReturning }: { caseData: Case;
     sessionStorage.setItem(dismissedKey, '1')
     setDismissed(true)
     useTutorialStore.getState().checkAutoComplete('briefing_dismissed')
+    if (phase !== 'case_closed') {
+      const timer = useTimerStore.getState()
+      timer.start(timer.elapsed)
+    }
   }
 
   const lastTheory = theories.length > 0 ? theories[theories.length - 1] : null
@@ -406,7 +412,12 @@ function TopBar({ caseData, goToLobby }: { caseData: Case; goToLobby: () => void
     const result = await submitTheory(theoryText)
     setTheoryResult(result)
     setSubmitting(false)
-    if (result) useTutorialStore.getState().checkAutoComplete('theory_submitted')
+    if (result) {
+      useTutorialStore.getState().checkAutoComplete(
+        'theory_submitted',
+        () => (result.score || 0) >= 7,
+      )
+    }
   }
 
   const handleCloseModal = () => {

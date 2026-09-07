@@ -2,6 +2,7 @@ import { useUIStore, useInvestigationStore } from '../../stores/investigationSto
 import { useTutorialStore } from '../../stores/tutorialStore'
 import { useState } from 'react'
 import { Icons } from '../ui/icons'
+import { playerVisibleClueTags } from '../../types'
 
 const TAG_CN: Record<string, string> = {
   alibi: '不在场证明', motive: '作案动机', method: '作案手法',
@@ -84,7 +85,7 @@ function ClueDiscoveryDialog() {
         <div className="clue-desc">{clue.description}</div>
 
         <div className="clue-tags">
-          {clue.tags.map(t => (
+          {playerVisibleClueTags(clue.tags).map(t => (
             <span key={t} className="wb-tag">{TAG_CN[t] || t}</span>
           ))}
           <span className={`wb-tag ${clue.difficulty_to_find === 'hidden' ? 'clue-tag-hidden' : 'clue-tag-open'}`}>

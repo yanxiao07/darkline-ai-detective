@@ -14,6 +14,8 @@
  */
 import type { Case, CaseListItem, SiteContent, InvestigationProgress, InvestigationListItem } from '../types';
 
+type ImageGenerationState = NonNullable<Case['image_generation']>;
+
 const BASE = '/api';  // Vite 代理到后端
 
 /**
@@ -55,6 +57,10 @@ export const api = {
   /** 获取案件完整数据 */
   getCase: (id: string) => request<Case>(`/cases/${id}`),
 
+  retryCaseImages: (id: string) => request<{ queued: boolean; image_generation: ImageGenerationState }>(
+    `/cases/${id}/images/retry`, { method: 'POST' },
+  ),
+
   /** 删除案件 */
   deleteCase: (id: string) => request<{ success: boolean }>(`/cases/${id}`, { method: 'DELETE' }),
 
@@ -82,6 +88,7 @@ export const api = {
     board_clues: Array<{ clueId: string; x: number; y: number }>;
     board_connections: Array<{ id: string; from: string; to: string; label?: string }>;
     reasoning_deadline: number | null;
+    elapsed_seconds: number;
   }) => request<{ success: boolean }>(`/investigations/${invId}/workspace`, {
     method: 'PUT', body: JSON.stringify(data),
   }),
@@ -101,10 +108,10 @@ export const api = {
   // ══════════════════════════════
 
   /** 提交推理假设 — AI 评分 (0-10)，case_solved=true 表示已破解 */
-  submitTheory: (invId: string, content: string) =>
+  submitTheory: (invId: string, content: string, elapsedSeconds = 0) =>
     request<{ id: string; content: string; ai_evaluation: string; score: number; case_solved?: boolean }>(
       `/investigations/${invId}/theory`,
-      { method: 'POST', body: JSON.stringify({ content }) }
+      { method: 'POST', body: JSON.stringify({ content, elapsed_seconds: elapsedSeconds }) }
     ),
 
   // ══════════════════════════════
@@ -216,6 +223,7 @@ export const api = {
       hit: boolean;
       clue?: Record<string, unknown>;
       insight?: string;
+      deduction_id?: string;
       message?: string;
       remaining?: number;
       total_chains?: number;

@@ -73,6 +73,44 @@ def test_generate_case_images_places_site_images_in_block_metadata(monkeypatch, 
     assert "portrait_url" not in block
 
 
+def test_generate_case_images_covers_all_declared_targets_and_persists_progress(monkeypatch, tmp_path):
+    async def fake_generate_image(image_cfg, prompt, save_path, size=None):
+        return f"/media/case-1/{save_path.name}"
+
+    monkeypatch.setattr(image_generator, "generate_image", fake_generate_image)
+    case = {
+        "id": "case-1",
+        "briefing": "A locked cafe was found at dawn.",
+        "location": "Old Town",
+        "characters": [
+            {"name": f"Character {index}", "age": 30, "occupation": "witness", "personality": "calm"}
+            for index in range(6)
+        ],
+        "sites": [{
+            "site_type": "social",
+            "content_blocks": [{
+                "id": "post-1",
+                "title": "微博正文",
+                "raw_content": "咖啡馆窗边的座位今天很安静。",
+                "metadata": {"has_image": "true"},
+            }],
+        }],
+    }
+
+    generated = asyncio.run(image_generator.generate_case_images(
+        case,
+        {"enabled": True, "api_key": "key", "base_url": "https://images.example/v1", "model": "test"},
+        tmp_path / "images",
+    ))
+
+    assert generated == 8
+    assert case["characters"][5]["portrait_url"] == "/media/case-1/character_Character 5.png"
+    assert case["sites"][0]["content_blocks"][0]["metadata"]["image_description"]
+    assert case["image_generation"]["status"] == "completed"
+    assert case["image_generation"]["completed"] == 8
+    assert case["image_generation"]["failed"] == 0
+
+
 class PexelsResponse:
     def __init__(self, payload, *, content=b"", content_type="application/json"):
         self._payload = payload
@@ -106,6 +144,75 @@ class PexelsClient:
         if url == image_generator.PEXELS_SEARCH_URL:
             return PexelsResponse(self.search_payload)
         return self.image_response
+
+
+class JudgeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self.payload
+
+
+class JudgeClient:
+    def __init__(self, payload):
+        self.payload = payload
+        self.requests = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        return None
+
+    async def post(self, url, *, json, headers):
+        self.requests.append((url, json, headers))
+        return JudgeResponse(self.payload)
+
+
+def test_visual_judge_accepts_only_a_high_confidence_candidate(monkeypatch):
+    client = JudgeClient({
+        "choices": [{
+            "message": {
+                "content": '{"suitable": true, "confidence": 0.91, "reason": "matches the scene"}',
+            },
+        }],
+    })
+    monkeypatch.setattr(image_generator.httpx, "AsyncClient", lambda **kwargs: client)
+
+    accepted = asyncio.run(image_generator.is_pexels_image_suitable(
+        {"api_key": "judge-key", "base_url": "https://vision.example/v1", "model": "vision-model"},
+        "https://images.pexels.com/photos/123/photo.jpeg",
+        "a coffee shop with a forced drawer and an untouched window sill",
+    ))
+
+    assert accepted is True
+    assert client.requests[0][0] == "https://vision.example/v1/chat/completions"
+    assert client.requests[0][1]["messages"][1]["content"][1]["image_url"]["url"].startswith(
+        "https://images.pexels.com/"
+    )
+
+
+def test_visual_judge_rejects_invalid_or_low_confidence_output(monkeypatch):
+    client = JudgeClient({
+        "choices": [{
+            "message": {
+                "content": '{"suitable": true, "confidence": 0.4}',
+            },
+        }],
+    })
+    monkeypatch.setattr(image_generator.httpx, "AsyncClient", lambda **kwargs: client)
+
+    accepted = asyncio.run(image_generator.is_pexels_image_suitable(
+        {"api_key": "judge-key", "base_url": "https://vision.example/v1", "model": "vision-model"},
+        "https://example.invalid/not-allowed.jpg",
+        "a coffee shop",
+    ))
+
+    assert accepted is False
 
 
 def test_download_pexels_image_saves_an_allowed_result_locally(monkeypatch, tmp_path):
@@ -212,3 +319,123 @@ def test_generate_case_images_uses_pexels_before_image_generation(monkeypatch, t
         "caption": "案发现场资料照片",
         "source": {"provider": "pexels"},
     }]
+
+
+def test_generate_case_images_routes_rejected_stock_to_image_generation(monkeypatch, tmp_path):
+    async def fake_search(*args, **kwargs):
+        return [{"src": {"large": "https://images.pexels.com/photos/123/photo.jpeg"}}]
+
+    async def reject_candidate(*args, **kwargs):
+        return False
+
+    async def fake_generate_image(image_cfg, prompt, save_path, size=None):
+        return f"/media/case-1/{save_path.name}"
+
+    monkeypatch.setattr(image_generator, "_search_pexels_photos", fake_search)
+    monkeypatch.setattr(image_generator, "is_pexels_image_suitable", reject_candidate)
+    monkeypatch.setattr(image_generator, "generate_image", fake_generate_image)
+    case = {
+        "id": "case-1",
+        "briefing": "A locked cafe was found at dawn.",
+        "location": "Old Town",
+        "characters": [],
+        "sites": [],
+    }
+
+    generated = asyncio.run(image_generator.generate_case_images(
+        case,
+        {"enabled": True, "api_key": "image-key", "base_url": "https://images.example/v1", "model": "image-model"},
+        tmp_path / "images",
+        stock_cfg={"enabled": True, "api_key": "pexels-key"},
+        judge_cfg={"api_key": "judge-key", "base_url": "https://vision.example/v1", "model": "vision-model"},
+    ))
+
+    assert generated == 1
+    assert case["scene_images"][0]["url"] == "/media/case-1/scene_main.png"
+
+
+def test_generate_case_images_replaces_an_empty_scene_placeholder(monkeypatch, tmp_path):
+    async def fake_generate_image(image_cfg, prompt, save_path, size=None):
+        return f"/media/case-1/{save_path.name}"
+
+    monkeypatch.setattr(image_generator, "generate_image", fake_generate_image)
+    case = {
+        "id": "case-1",
+        "briefing": "A locked cafe was found at dawn.",
+        "location": "Old Town",
+        "characters": [],
+        "scene_images": [{"url": "", "caption": "scene prompt"}],
+        "sites": [],
+    }
+
+    generated = asyncio.run(image_generator.generate_case_images(
+        case,
+        {"enabled": True, "api_key": "image-key", "base_url": "https://images.example/v1", "model": "image-model"},
+        tmp_path / "images",
+    ))
+
+    assert generated == 1
+    assert len(case["scene_images"]) == 1
+    assert case["scene_images"][0]["url"] == "/media/case-1/scene_main.png"
+
+
+def test_force_generate_rebuilds_existing_assets_with_one_visual_bible(monkeypatch, tmp_path):
+    prompts = []
+
+    async def fake_generate_image(image_cfg, prompt, save_path, size=None):
+        prompts.append(prompt)
+        return image_generator.ImageResult(
+            url=f"/media/case-1/{save_path.name}",
+            source={"provider": "image_llm", "model": "test-image-model"},
+        )
+
+    async def stock_must_not_run(*args, **kwargs):
+        raise AssertionError("fixed cases must not use stock images")
+
+    monkeypatch.setattr(image_generator, "generate_image", fake_generate_image)
+    monkeypatch.setattr(image_generator, "download_pexels_image", stock_must_not_run)
+    case = {
+        "id": "case-1",
+        "briefing": "A cafe theft was found at dawn.",
+        "location": "Old Town",
+        "visual_bible": {
+            "style": "documentary still photography, consistent cool shadows",
+            "location": "the same Star Light Cafe: dark green awning, walnut counter, brass pendant lights",
+        },
+        "characters": [{
+            "name": "Lin Mei",
+            "age": 28,
+            "occupation": "barista",
+            "personality": "quiet",
+            "portrait_url": "/media/case-1/old-portrait.jpg",
+        }],
+        "scene_images": [{"url": "/media/case-1/old-scene.jpg", "caption": "old"}],
+        "sites": [{
+            "site_type": "police_db",
+            "content_blocks": [{
+                "id": "evidence-1",
+                "metadata": {
+                    "image_description": "a forced cash drawer",
+                    "image_url": "/media/case-1/old-evidence.jpg",
+                },
+            }],
+        }],
+    }
+
+    generated = asyncio.run(image_generator.generate_case_images(
+        case,
+        {"enabled": True, "api_key": "image-key", "base_url": "https://images.example/v1", "model": "test-image-model"},
+        tmp_path / "images",
+        stock_cfg={"enabled": True, "api_key": "pexels-key"},
+        force_generate=True,
+    ))
+
+    assert generated == 3
+    assert len(prompts) == 3
+    assert all("the same Star Light Cafe" in prompt for prompt in prompts)
+    assert all("documentary still photography" in prompt for prompt in prompts)
+    assert case["characters"][0]["portrait_url"] == "/media/case-1/character_Lin Mei.png"
+    assert case["scene_images"][0]["url"] == "/media/case-1/scene_main.png"
+    block = case["sites"][0]["content_blocks"][0]
+    assert block["metadata"]["image_url"] == "/media/case-1/police_db_evidence-1.png"
+    assert block["metadata"]["image_source"]["provider"] == "image_llm"

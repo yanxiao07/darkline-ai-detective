@@ -57,6 +57,7 @@ class InvestigationProgress(BaseModel):
     board_clues: list[dict] = []
     board_connections: list[dict] = []
     reasoning_deadline: int | None = None
+    elapsed_seconds: float = 0.0
     started_at: str = Field(default_factory=now)
     completed_at: str | None = None
     outcome: CaseOutcome | None = None
@@ -71,5 +72,6 @@ class InvestigationListItem(BaseModel):
     total_clues: int
     started_at: str
     completed_at: str | None
+    elapsed_seconds: float
     solved: bool | None
     score: int | None

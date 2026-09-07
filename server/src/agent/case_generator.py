@@ -154,6 +154,16 @@ class CaseGenerator:
         self.stage_usage: list[dict] = []
 
     @staticmethod
+    def _resolve_crime_type(raw_crime_type: object, requested_crime_type: CrimeType | None) -> CrimeType:
+        """Keep the case classification aligned with the player's selected type."""
+        if requested_crime_type is not None:
+            return requested_crime_type
+        try:
+            return CrimeType(str(raw_crime_type or CrimeType.MURDER.value))
+        except ValueError:
+            return CrimeType.MURDER
+
+    @staticmethod
     def _stage_budget(stage: str, difficulty: Difficulty) -> int:
         """Give structured stages enough room even when chat settings are compact."""
         budgets = {
@@ -581,11 +591,7 @@ class CaseGenerator:
             truth.get("perpetrator", ""),
             characters,
         )
-        raw_crime_type = skel.get("crime_type", "murder")
-        try:
-            crime_type = CrimeType(raw_crime_type)
-        except ValueError:
-            crime_type = CrimeType.MURDER  # LLM 生成了未定义的犯罪类型时回退
+        crime_type = self._resolve_crime_type(skel.get("crime_type"), crime_type)
         key_clue_ids = self._derive_key_clue_ids(clues)
         truth_graph = TruthGraph(
             perpetrator=perpetrator,

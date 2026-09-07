@@ -428,7 +428,7 @@ raw_content 为聊天记录，**每条消息占一行，行首必须带说话人
 - sender_0: 发布者姓名
 - has_moments: "true"（标记为朋友圈内容）
 - has_image: "true" 或 "false"
-- image_description: 配图描述（如有，15-30字）
+- image_description: 配图描述（has_image 为 "true" 时必填，15-30字）
 - likes: 点赞数（3-50之间的随机数，不要总是10以下）
 - likers: 点赞的好友姓名（用逗号分隔3-6个姓名，如"李四,王五,表姐陈丽" — 其中至少一半不是案件人物）
 - location: 定位信息（如有，如"星光咖啡馆"）
@@ -492,7 +492,7 @@ raw_content 格式（新！支持评论）：
 - verified: "true" 或 "false"（是否是认证用户）
 - author_bio: 作者简介（可选，如"@本地资讯博主"）
 - has_image: "true" 或 "false"（是否包含图片）
-- image_description: 单张图片的简短描述（15-30字，如"案发现场附近监控截图，显示一名黑衣男子经过"）
+- image_description: 单张图片的简短描述（has_image 为 "true" 时必填，15-30字，如"案发现场附近监控截图，显示一名黑衣男子经过"）
 - image_descriptions: 多张图片用"||"分隔的描述（如"现场照片||监控截图||地图标注"），1-9张
 
 raw_content 为微博正文，不超过200字。线索嵌入在动态内容和互动描述中。
@@ -510,7 +510,7 @@ block_type 用 "social_post"
 - source: 新闻来源（如"热点新闻"、"法治日报"）
 - comments: 评论数
 - has_image: "true" 或 "false"
-- image_description: 新闻配图描述（20-50字，如"案发现场的远景照片，警方已拉起警戒线"）
+- image_description: 新闻配图描述（has_image 为 "true" 时必填，20-50字，如"案发现场的远景照片，警方已拉起警戒线"）
 - image_credit: 图片拍摄者或来源（如"通讯员 张明 摄"）
 
 raw_content 为新闻正文，用事实报道的语体。线索以新闻报道的形式呈现。
@@ -530,7 +530,7 @@ block_type 用 "news_article"
 - status: 状态（如"已归档"、"调查中"）
 - classification: 密级（如"内部资料"、"机密"）
 - has_photo: "true" 或 "false"（是否有证物照片）
-- image_description: 证物照片描述（15-30字，如"现场提取的陌生指纹照片，纹路清晰可辨"）
+- image_description: 证物照片描述（has_photo 为 "true" 时必填，15-30字，如"现场提取的陌生指纹照片，纹路清晰可辨"）
 
 raw_content 为报告正文，使用正式公文体。block_type 按内容类型填写:
 - "forensic_report" → 法医报告

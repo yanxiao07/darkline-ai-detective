@@ -23,6 +23,7 @@ class DiscoverClueRequest(BaseModel):
 
 class SubmitTheoryRequest(BaseModel):
     content: str
+    elapsed_seconds: float | None = None
 
 
 class CreateNoteRequest(BaseModel):
@@ -63,6 +64,7 @@ class SaveWorkspaceRequest(BaseModel):
     board_clues: list[dict] = []
     board_connections: list[dict] = []
     reasoning_deadline: int | None = None
+    elapsed_seconds: float | None = None
 
 
 class SiteContentRequest(BaseModel):

@@ -7,7 +7,7 @@ import { CaseArchiveCard } from '../components/archive/CaseArchiveCard'
 import { Icons } from '../components/ui/icons'
 import { api } from '../services/api'
 import { getMuted, playLobbyAmbient, playUiSound, toggleMute } from '../services/audioManager'
-import type { CaseListItem } from '../types'
+import type { CaseListItem, CrimeType } from '../types'
 
 const DIFFICULTY_LABELS: Record<string, string> = {
   easy: '简单',
@@ -33,6 +33,18 @@ const CRIME_LABELS: Record<string, string> = {
   blackmail: '勒索',
 }
 
+const CRIME_TYPE_OPTIONS: Array<{ value: CrimeType; note: string }> = [
+  { value: 'theft', note: '失物、调包与侵入痕迹' },
+  { value: 'fraud', note: '资金、身份与数字骗局' },
+  { value: 'missing_person', note: '失联轨迹与隐藏去向' },
+  { value: 'kidnapping', note: '勒索、行踪与营救窗口' },
+  { value: 'blackmail', note: '秘密、胁迫与利益交换' },
+  { value: 'arson', note: '火场、纵火与毁损证据' },
+  { value: 'accident', note: '意外表象下的责任链条' },
+  { value: 'conspiracy', note: '多人协作与利益网络' },
+  { value: 'murder', note: '死亡真相与作案闭环' },
+]
+
 const GENERATION_STEPS = ['建立调查框架', '编排人物与时间线', '埋入可发现线索', '整理虚拟网站']
 
 const PAGE_SIZE = 8
@@ -56,6 +68,7 @@ export default function LobbyPage() {
   const [generating, setGenerating] = useState(false)
   const [generationPhase, setGenerationPhase] = useState(0)
   const [difficulty, setDifficulty] = useState('medium')
+  const [crimeType, setCrimeType] = useState<CrimeType>('theft')
   const [error, setError] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [inspectorOpen, setInspectorOpen] = useState(false)
@@ -118,7 +131,7 @@ export default function LobbyPage() {
     setError('')
     try {
       playUiSound('submit')
-      const result = await api.generateCase(difficulty)
+      const result = await api.generateCase(difficulty, crimeType)
       navigate(`/case/${result.case_id}`)
     } catch (generateError: unknown) {
       setError(readableError(generateError))
@@ -303,6 +316,23 @@ export default function LobbyPage() {
                     <span className="archive-difficulty-mark"><i /></span><span><strong>{DIFFICULTY_LABELS[level]}</strong><small>{DIFFICULTY_NOTES[level]}</small></span><Icons.arrowLeft size={15} />
                   </button>
                 ))}
+              </div>
+              <div className="archive-crime-type-picker" role="group" aria-labelledby="crime-type-label">
+                <span className="archive-picker-label" id="crime-type-label">案件类型</span>
+                <div className="archive-crime-type-list">
+                  {CRIME_TYPE_OPTIONS.map(option => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={crimeType === option.value ? 'is-active' : ''}
+                      onClick={() => setCrimeType(option.value)}
+                      disabled={generating}
+                    >
+                      <span>{CRIME_LABELS[option.value]}</span>
+                      <small>{option.note}</small>
+                    </button>
+                  ))}
+                </div>
               </div>
               {generating && (
                 <div className="archive-generation-status" aria-live="polite" aria-busy="true">

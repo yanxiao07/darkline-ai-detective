@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
-import { useInvestigationStore } from '../stores/investigationStore'
+import { flushWorkspace, useInvestigationStore } from '../stores/investigationStore'
 import { api } from '../services/api'
 import { useTutorialStore } from '../stores/tutorialStore'
 import { Icons, SiteIcon } from '../components/ui/icons'
+import { playerVisibleClueTags } from '../types'
 
 const CARD_W = 182
 const CARD_H = 116
@@ -29,7 +30,7 @@ export default function EvidenceWallPage() {
   useEffect(() => { useTutorialStore.getState().checkAutoComplete('board_visited') }, [])
   const { caseId } = useParams()
   const nav = useNavigate()
-  const { caseData, boardClues, boardConnections, moveBoardClue, addConnection, removeConnection, addClueToBoard, phase, discoveredClueIds, investigationId } = useInvestigationStore()
+  const { caseData, boardClues, boardConnections, moveBoardClue, addConnection, removeConnection, addClueToBoard, setActiveSite, phase, discoveredClueIds, investigationId } = useInvestigationStore()
   const [drawingLine, setDrawingLine] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null)
@@ -126,6 +127,12 @@ export default function EvidenceWallPage() {
         addClueToBoard(newClue.id, 60 + (count % 3) * 180, 60 + Math.floor(count / 3) * 120)
         setDeduceFeedback(`联想成功！解锁新线索「${newClue.title}」`)
         setDeduceSelection([])
+        const tutorialStep = useTutorialStore.getState().currentStep
+        useTutorialStore.getState().checkAutoComplete(
+          'deduction_unlocked',
+          () => (tutorialStep === 6 && result.deduction_id === 'tut_deduction_01')
+            || (tutorialStep === 7 && result.deduction_id === 'tut_deduction_02'),
+        )
       } else {
         setDeduceFeedback(result.message || '这些线索暂时推不出新的东西。')
       }
@@ -143,7 +150,7 @@ export default function EvidenceWallPage() {
   return (
     <div className="dt-board-page">
       <header className="dt-board-header">
-        <button className="wb-button" type="button" onClick={() => nav(`/case/${caseId}`)}>
+        <button className="wb-button" type="button" onClick={() => { setActiveSite(null); flushWorkspace(); nav(`/case/${caseId}`, { replace: true }) }}>
           <span className="dt-icon-label"><Icons.arrowLeft size={14} />返回调查</span>
         </button>
         <div className="dt-board-title-wrap">
@@ -266,11 +273,10 @@ export default function EvidenceWallPage() {
             <div className="dt-board-card-title">{clue.title}</div>
             <div className="dt-board-card-desc">{clue.description.slice(0, 64)}</div>
             <div className="dt-board-card-tags">
-              {clue.tags.slice(0, 3).map(tag => (
+              {playerVisibleClueTags(clue.tags).slice(0, 3).map(tag => (
                 <span key={tag}>{TAG_CN[tag] || tag}</span>
               ))}
               {clue.difficulty_to_find === 'hidden' && <span>隐藏</span>}
-              {clue.is_red_herring && <span className="dt-board-red-herring">误导</span>}
             </div>
           </div>
         ))}

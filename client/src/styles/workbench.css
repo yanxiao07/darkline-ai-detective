@@ -436,8 +436,9 @@
   min-height: 100%;
   display: grid;
   grid-template-columns: minmax(260px, 0.9fr) minmax(340px, 1.1fr);
+  grid-template-areas: "brief sources" "scene sources" "image-status sources";
   gap: 24px;
-  align-items: center;
+  align-items: start;
   padding: clamp(22px, 3.4vw, 44px);
   background:
     radial-gradient(circle at 74% -12%, rgba(138, 105, 50, 0.1), transparent 38%),
@@ -447,6 +448,7 @@
 }
 
 .dt-brief-card {
+  grid-area: brief;
   position: relative;
   border: 1px solid var(--wb-line);
   border-top: 3px double var(--wb-line-strong);
@@ -484,6 +486,39 @@
   font-size: 13px;
   line-height: 1.75;
 }
+
+.dt-scene-evidence {
+  grid-area: scene;
+  min-width: 0;
+  align-self: center;
+  border: 1px solid var(--wb-line);
+  padding: 8px;
+  background: rgba(255, 253, 246, 0.62);
+  box-shadow: 0 10px 24px var(--wb-shadow);
+}
+.dt-source-panel {
+  grid-area: sources;
+  min-width: 0;
+  align-self: center;
+}
+.dt-scene-evidence .site-image,
+.dt-scene-evidence img {
+  display: block;
+  width: 100%;
+}
+.dt-scene-evidence-caption {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 4px 2px;
+  color: var(--wb-muted);
+  font: 11px/1.55 var(--wb-serif);
+}
+.dt-scene-evidence-caption svg { flex: 0 0 auto; margin-top: 2px; }
+
+.dt-image-generation-status { grid-area: image-status; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; align-self: start; border-top: 1px solid var(--wb-line-strong); padding-top: 10px; color: var(--wb-muted); font: 11px/1.5 var(--wb-serif); }
+.dt-image-generation-status > div { display: grid; gap: 2px; }.dt-image-generation-heading { display: inline-flex; align-items: center; gap: 6px; color: var(--wb-ink-soft); }.dt-image-generation-heading svg { color: var(--wb-blue); }
+.dt-image-generation-status strong { color: var(--wb-blue); font: 600 13px/1.4 Inter, sans-serif; font-variant-numeric: tabular-nums; }.dt-image-generation-status button { display: inline-flex; grid-column: 1 / -1; align-items: center; justify-content: center; gap: 6px; justify-self: start; border: 0; border-bottom: 1px solid var(--wb-line-strong); padding: 3px 0; color: var(--wb-blue); background: transparent; cursor: pointer; font: 600 11px/1.4 var(--wb-serif); }.dt-image-generation-status button:disabled { cursor: wait; opacity: .6; }.dt-image-generation-status small { grid-column: 1 / -1; color: #9a514a; }
 
 .dt-site-launcher { display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); gap: 10px; }
 .dt-site-tile {
@@ -1599,7 +1634,10 @@
 /* ══ 6. 响应式与降级 ═════════════════════════════════════════════════════ */
 
 @media (max-width: 1100px) {
-  .dt-investigation-landing { grid-template-columns: 1fr; }
+  .dt-investigation-landing {
+    grid-template-columns: 1fr;
+    grid-template-areas: "brief" "scene" "image-status" "sources";
+  }
   .dt-sidebar { width: 280px; }
 }
 
