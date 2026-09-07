@@ -8,6 +8,8 @@ interface ImagePreviewDialogProps {
   onClose: () => void
 }
 
+const ZOOM_STEP = 0.05
+
 /** 图片资料查看器：保持调查页上下文，不跳出到新标签。 */
 export default function ImagePreviewDialog({ src, description, onClose }: ImagePreviewDialogProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -50,7 +52,7 @@ export default function ImagePreviewDialog({ src, description, onClose }: ImageP
 
   const handleWheel = (event: React.WheelEvent<HTMLElement>) => {
     event.preventDefault()
-    changeZoom(event.deltaY > 0 ? -0.05 : 0.05)
+    changeZoom(event.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP)
   }
 
   const handlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
@@ -92,8 +94,8 @@ export default function ImagePreviewDialog({ src, description, onClose }: ImageP
         </header>
         <div className="image-preview-toolbar" aria-label="图片查看工具">
           <span>{Math.round(zoom * 100)}%</span>
-          <button type="button" onClick={() => changeZoom(-0.25)} disabled={zoom <= 0.5} aria-label="缩小图片">−</button>
-          <button type="button" onClick={() => changeZoom(0.25)} disabled={zoom >= 4} aria-label="放大图片">＋</button>
+          <button type="button" onClick={() => changeZoom(-ZOOM_STEP)} disabled={zoom <= 0.5} aria-label="缩小图片" title="缩小 5%">−</button>
+          <button type="button" onClick={() => changeZoom(ZOOM_STEP)} disabled={zoom >= 4} aria-label="放大图片" title="放大 5%">＋</button>
           <button type="button" onClick={resetView} disabled={zoom === 1 && offset.x === 0 && offset.y === 0}>重置</button>
         </div>
         <figure
@@ -112,7 +114,7 @@ export default function ImagePreviewDialog({ src, description, onClose }: ImageP
             style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }}
           />
         </figure>
-        <p>滚轮缩放，按住图片拖动查看细节；点击遮罩或按 Esc 返回调查。</p>
+        <p>滚轮或按钮每次缩放 5%，按住图片拖动查看细节；点击遮罩或按 Esc 返回调查。</p>
       </section>
     </div>,
     document.body,
