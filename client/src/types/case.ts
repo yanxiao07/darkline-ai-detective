@@ -96,6 +96,45 @@ export interface Deduction {
   insight: string;
 }
 
+/** 单个文本生成阶段的服务商 token 统计。 */
+export interface GenerationUsageStage {
+  stage: string;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  duration_ms: number;
+}
+
+/** 案件文本生成的逐阶段用量。 */
+export interface GenerationUsage {
+  stages: GenerationUsageStage[];
+  totals: Omit<GenerationUsageStage, 'stage'>;
+}
+
+/** 图片生成任务的 token 与请求统计。 */
+export interface ImageGenerationUsage {
+  model: string;
+  requests: number;
+  successful_requests: number;
+  failed_requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  duration_ms: number;
+  usage_source: 'provider' | 'estimated';
+}
+
+export interface ImageGenerationTask {
+  id: string;
+  kind: 'portrait' | 'scene' | 'site' | string;
+  status: 'pending' | 'running' | 'completed' | 'failed' | string;
+  attempts: number;
+  error: string | null;
+  source?: Record<string, string> | null;
+  usage?: (Pick<ImageGenerationUsage, 'input_tokens' | 'output_tokens' | 'total_tokens' | 'usage_source'> & { requests: number }) | null;
+  duration_ms?: number;
+}
+
 // ── 网站内容 ──
 
 /** 网站内容块（一个邮件/一条微博/一篇新闻等） */
@@ -137,12 +176,14 @@ export interface Case {
   sites: SimulatedSite[];
   scene_images?: Array<{ url: string; caption: string }>;
   deductions?: Deduction[];
+  generation_usage?: GenerationUsage | null;
   image_generation?: {
     status: 'queued' | 'running' | 'completed' | 'completed_with_failures';
     total: number;
     completed: number;
     failed: number;
-    tasks: Array<{ id: string; kind: string; status: string; attempts: number; error: string | null }>;
+    tasks: ImageGenerationTask[];
+    usage?: ImageGenerationUsage;
   };
   generated_at: string;
   status: string;

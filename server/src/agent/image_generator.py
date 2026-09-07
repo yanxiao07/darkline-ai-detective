@@ -8,6 +8,8 @@ import base64
 import asyncio
 import json
 import logging
+import math
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -29,6 +31,56 @@ IMAGE_SUFFIXES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".web
 class ImageResult:
     url: str
     source: dict[str, str] | None = None
+    usage: dict[str, int | str] | None = None
+    requests: int = 1
+    duration_ms: int = 0
+
+
+def _estimate_prompt_tokens(prompt: str) -> int:
+    """Give users a labelled estimate when an image provider omits token usage."""
+    compact = "".join(prompt.split())
+    if not compact:
+        return 0
+    cjk_count = sum("\u4e00" <= char <= "\u9fff" for char in compact)
+    return cjk_count + math.ceil((len(compact) - cjk_count) / 4)
+
+
+def _image_usage(payload: object, prompt: str) -> dict[str, int | str]:
+    """Normalize provider image usage, falling back to an explicit prompt estimate."""
+    usage = payload.get("usage") if isinstance(payload, dict) else None
+    if isinstance(usage, dict):
+        input_tokens = int(usage.get("input_tokens") or usage.get("prompt_tokens") or 0)
+        output_tokens = int(usage.get("output_tokens") or usage.get("completion_tokens") or 0)
+        total_tokens = int(usage.get("total_tokens") or (input_tokens + output_tokens))
+        if input_tokens or output_tokens or total_tokens:
+            return {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "total_tokens": total_tokens,
+                "usage_source": "provider",
+            }
+    estimated = _estimate_prompt_tokens(prompt)
+    return {
+        "input_tokens": estimated,
+        "output_tokens": 0,
+        "total_tokens": estimated,
+        "usage_source": "estimated",
+    }
+
+
+def _merge_image_usage(previous: dict | None, current: dict | None) -> dict | None:
+    """Accumulate retry usage per image task without losing earlier attempts."""
+    if not previous and not current:
+        return None
+    previous = previous or {}
+    current = current or {}
+    return {
+        "input_tokens": int(previous.get("input_tokens") or 0) + int(current.get("input_tokens") or 0),
+        "output_tokens": int(previous.get("output_tokens") or 0) + int(current.get("output_tokens") or 0),
+        "total_tokens": int(previous.get("total_tokens") or 0) + int(current.get("total_tokens") or 0),
+        "usage_source": "provider" if "provider" in {previous.get("usage_source"), current.get("usage_source")} else "estimated",
+        "requests": int(previous.get("requests") or 0) + int(current.get("requests") or 0),
+    }
 
 
 def is_image_llm_enabled(image_cfg: dict) -> bool:
@@ -223,7 +275,7 @@ async def download_pexels_image(pexels_cfg: dict, query: str, save_path: Path) -
     return await _download_pexels_photo(photos[0], save_path) if photos else None
 
 
-async def generate_image(image_cfg: dict, prompt: str, save_path: Path, size: str | None = None) -> str | None:
+async def generate_image(image_cfg: dict, prompt: str, save_path: Path, size: str | None = None) -> ImageResult | None:
     """
     调用兼容 OpenAI 的 /images/generations 接口生成一张图片并落盘。
 
@@ -242,6 +294,7 @@ async def generate_image(image_cfg: dict, prompt: str, save_path: Path, size: st
     }
     headers = {"Authorization": f"Bearer {image_cfg['api_key']}"}
     retryable_statuses = {502, 503, 504}
+    started_at = time.perf_counter()
     for attempt in range(3):
         try:
             async with httpx.AsyncClient(timeout=180) as client:
@@ -254,7 +307,13 @@ async def generate_image(image_cfg: dict, prompt: str, save_path: Path, size: st
                 return None
             save_path.parent.mkdir(parents=True, exist_ok=True)
             save_path.write_bytes(base64.b64decode(items[0]["b64_json"]))
-            return _media_url(save_path)
+            return ImageResult(
+                url=_media_url(save_path),
+                source={"provider": "image_llm", "model": str(image_cfg.get("model") or "")},
+                usage=_image_usage(data, prompt),
+                requests=attempt + 1,
+                duration_ms=round((time.perf_counter() - started_at) * 1000),
+            )
         except httpx.HTTPStatusError as e:
             status = e.response.status_code
             if status not in retryable_statuses or attempt == 2:
@@ -407,6 +466,9 @@ async def generate_case_images(
             "status": "completed" if has_asset and not force_generate else "pending",
             "attempts": int(previous.get("attempts") or 0),
             "error": None,
+            "source": previous.get("source"),
+            "usage": previous.get("usage"),
+            "duration_ms": int(previous.get("duration_ms") or 0),
         })
     job = {
         "status": "running" if tasks else "completed",
@@ -431,7 +493,20 @@ async def generate_case_images(
             if has_pending
             else ("completed_with_failures" if job["failed"] else "completed")
         )
+        image_tasks = [task for task in job_tasks if (task.get("source") or {}).get("provider") == "image_llm"]
+        job["usage"] = {
+            "model": str(image_cfg.get("model") or ""),
+            "requests": sum(int((task.get("usage") or {}).get("requests") or 0) for task in image_tasks),
+            "successful_requests": sum(task["status"] == "completed" for task in image_tasks),
+            "failed_requests": sum(task["status"] == "failed" for task in image_tasks),
+            "input_tokens": sum(int((task.get("usage") or {}).get("input_tokens") or 0) for task in image_tasks),
+            "output_tokens": sum(int((task.get("usage") or {}).get("output_tokens") or 0) for task in image_tasks),
+            "total_tokens": sum(int((task.get("usage") or {}).get("total_tokens") or 0) for task in image_tasks),
+            "duration_ms": sum(int(task.get("duration_ms") or 0) for task in image_tasks),
+            "usage_source": "provider" if any((task.get("usage") or {}).get("usage_source") == "provider" for task in image_tasks) else "estimated",
+        }
 
+    refresh_job_status()
     persist_progress()
 
     # 分批并发（每批 3 张，控制生图服务压力）
@@ -459,13 +534,13 @@ async def generate_case_images(
                 stock_image = await download_pexels_image(stock_cfg, prompt, path)
             if stock_image:
                 return stock_image
-            generated_url = await generate_image(image_cfg, prompt, path)
-            if isinstance(generated_url, ImageResult):
-                return generated_url
+            generated = await generate_image(image_cfg, prompt, path)
+            if isinstance(generated, ImageResult):
+                return generated
             return ImageResult(
-                url=generated_url,
+                url=generated,
                 source={"provider": "image_llm", "model": str(image_cfg.get("model") or "")},
-            ) if generated_url else None
+            ) if generated else None
 
         results = await _asyncio.gather(*[
             find_or_generate(prompt, path) for path, prompt, _, _ in batch
@@ -480,6 +555,12 @@ async def generate_case_images(
             done += 1
             changed = True
             task["status"] = "completed"
+            task["source"] = result.source
+            if result.source and result.source.get("provider") == "image_llm":
+                current_usage = dict(result.usage or {})
+                current_usage["requests"] = result.requests
+                task["usage"] = _merge_image_usage(task.get("usage"), current_usage)
+                task["duration_ms"] = int(task.get("duration_ms") or 0) + result.duration_ms
             if target is not None and site_label:
                 metadata = target.setdefault("metadata", {})
                 metadata["image_url"] = result.url

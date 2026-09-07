@@ -29,7 +29,7 @@ def test_generate_image_returns_a_url_relative_to_the_media_mount(monkeypatch, t
     monkeypatch.setattr(image_generator.httpx, "AsyncClient", lambda **kwargs: FakeAsyncClient())
     image_path = tmp_path / "images" / "case-1" / "portrait.png"
 
-    url = asyncio.run(image_generator.generate_image(
+    result = asyncio.run(image_generator.generate_image(
         {
             "enabled": True,
             "api_key": "test-key",
@@ -40,7 +40,14 @@ def test_generate_image_returns_a_url_relative_to_the_media_mount(monkeypatch, t
         image_path,
     ))
 
-    assert url == "/media/case-1/portrait.png"
+    assert result is not None
+    assert result.url == "/media/case-1/portrait.png"
+    assert result.usage == {
+        "input_tokens": 2,
+        "output_tokens": 0,
+        "total_tokens": 2,
+        "usage_source": "estimated",
+    }
     assert image_path.read_bytes() == b"image-bytes"
 
 
@@ -72,6 +79,47 @@ def test_generate_case_images_places_site_images_in_block_metadata(monkeypatch, 
     assert generated == 1
     assert block["metadata"]["image_url"] == "/media/case-1/social_post-1.png"
     assert "portrait_url" not in block
+
+
+def test_generate_case_images_persists_image_model_usage_per_task(monkeypatch, tmp_path):
+    async def fake_generate_image(image_cfg, prompt, save_path, size=None):
+        return image_generator.ImageResult(
+            url=f"/media/case-1/{save_path.name}",
+            source={"provider": "image_llm", "model": "test-image-model"},
+            usage={"input_tokens": 31, "output_tokens": 0, "total_tokens": 31, "usage_source": "provider"},
+            requests=2,
+            duration_ms=420,
+        )
+
+    monkeypatch.setattr(image_generator, "generate_image", fake_generate_image)
+    case = {
+        "id": "case-1",
+        "briefing": "",
+        "characters": [{"name": "Lin Mei", "age": 28, "occupation": "barista", "personality": "calm"}],
+        "sites": [],
+    }
+
+    asyncio.run(image_generator.generate_case_images(
+        case,
+        {"enabled": True, "api_key": "key", "base_url": "https://images.example/v1", "model": "test-image-model"},
+        tmp_path / "images",
+    ))
+
+    task = case["image_generation"]["tasks"][0]
+    assert task["usage"]["total_tokens"] == 31
+    assert task["usage"]["requests"] == 2
+    assert task["duration_ms"] == 420
+    assert case["image_generation"]["usage"] == {
+        "model": "test-image-model",
+        "requests": 2,
+        "successful_requests": 1,
+        "failed_requests": 0,
+        "input_tokens": 31,
+        "output_tokens": 0,
+        "total_tokens": 31,
+        "duration_ms": 420,
+        "usage_source": "provider",
+    }
 
 
 def test_generate_case_images_covers_all_declared_targets_and_persists_progress(monkeypatch, tmp_path):

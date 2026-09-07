@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icons } from '../ui/icons'
 
@@ -11,7 +11,24 @@ interface ImagePreviewDialogProps {
 /** 图片资料查看器：保持调查页上下文，不跳出到新标签。 */
 export default function ImagePreviewDialog({ src, description, onClose }: ImagePreviewDialogProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
+  const figureRef = useRef<HTMLElement>(null)
   const descriptionId = useId()
+  const [zoom, setZoom] = useState(1)
+  const [offset, setOffset] = useState({ x: 0, y: 0 })
+  const dragRef = useRef<{ pointerId: number; x: number; y: number; offsetX: number; offsetY: number } | null>(null)
+
+  const resetView = () => {
+    setZoom(1)
+    setOffset({ x: 0, y: 0 })
+  }
+
+  const changeZoom = (delta: number) => {
+    setZoom(current => {
+      const next = Math.min(4, Math.max(0.5, Number((current + delta).toFixed(2))))
+      if (next === 1) setOffset({ x: 0, y: 0 })
+      return next
+    })
+  }
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow
@@ -31,6 +48,36 @@ export default function ImagePreviewDialog({ src, description, onClose }: ImageP
     }
   }, [onClose])
 
+  const handleWheel = (event: React.WheelEvent<HTMLElement>) => {
+    event.preventDefault()
+    changeZoom(event.deltaY > 0 ? -0.05 : 0.05)
+  }
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || zoom <= 1) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    dragRef.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      offsetX: offset.x,
+      offsetY: offset.y,
+    }
+  }
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    setOffset({
+      x: drag.offsetX + event.clientX - drag.x,
+      y: drag.offsetY + event.clientY - drag.y,
+    })
+  }
+
+  const stopDragging = (event: React.PointerEvent<HTMLElement>) => {
+    if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null
+  }
+
   return createPortal(
     <div className="image-preview-layer" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
       <section className="image-preview-dialog" role="dialog" aria-modal="true" aria-labelledby={descriptionId}>
@@ -43,10 +90,29 @@ export default function ImagePreviewDialog({ src, description, onClose }: ImageP
             <Icons.x size={19} />
           </button>
         </header>
-        <figure className="image-preview-figure">
-          <img src={src} alt={description || '案件图片资料'} />
+        <div className="image-preview-toolbar" aria-label="图片查看工具">
+          <span>{Math.round(zoom * 100)}%</span>
+          <button type="button" onClick={() => changeZoom(-0.25)} disabled={zoom <= 0.5} aria-label="缩小图片">−</button>
+          <button type="button" onClick={() => changeZoom(0.25)} disabled={zoom >= 4} aria-label="放大图片">＋</button>
+          <button type="button" onClick={resetView} disabled={zoom === 1 && offset.x === 0 && offset.y === 0}>重置</button>
+        </div>
+        <figure
+          ref={figureRef}
+          className={`image-preview-figure${zoom > 1 ? ' is-zoomed' : ''}`}
+          onWheel={handleWheel}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={stopDragging}
+          onPointerCancel={stopDragging}
+        >
+          <img
+            src={src}
+            alt={description || '案件图片资料'}
+            draggable={false}
+            style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }}
+          />
         </figure>
-        <p>点击遮罩或按 Esc 返回调查。</p>
+        <p>滚轮缩放，按住图片拖动查看细节；点击遮罩或按 Esc 返回调查。</p>
       </section>
     </div>,
     document.body,

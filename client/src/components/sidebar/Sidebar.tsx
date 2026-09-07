@@ -5,6 +5,7 @@ import { api } from '../../services/api'
 import type { Case } from '../../types'
 import { playerVisibleClueTags } from '../../types'
 import { Icons, SiteIcon } from '../ui/icons'
+import ImagePreviewDialog from '../sites/ImagePreviewDialog'
 import { formatRemaining, useCountdown } from '../../hooks/useCountdown'
 
 export default function Sidebar({ caseData }: { caseData: Case }) {
@@ -176,6 +177,7 @@ function CharacterList({ caseData }: { caseData: Case }) {
     bystander: '旁观者',
   }
   const { phase } = useInvestigationStore()
+  const [preview, setPreview] = useState<{ src: string; description: string } | null>(null)
 
   return (
     <div className="dt-sidebar-pane">
@@ -183,7 +185,15 @@ function CharacterList({ caseData }: { caseData: Case }) {
         <div key={char.id} className="dt-person-card">
           <div className="dt-person-avatar">
             {(char as unknown as { portrait_url?: string }).portrait_url
-              ? <img src={(char as unknown as { portrait_url?: string }).portrait_url} alt={char.name} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
+              ? <button
+                  type="button"
+                  className="dt-person-portrait-trigger"
+                  onClick={() => setPreview({ src: (char as unknown as { portrait_url: string }).portrait_url, description: `${char.name} · 人物肖像` })}
+                  aria-label={`放大查看${char.name}的人物肖像`}
+                  title="点击放大查看人物肖像"
+                >
+                  <img src={(char as unknown as { portrait_url?: string }).portrait_url} alt={char.name} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
+                </button>
               : char.name[0]}
           </div>
           <div className="dt-person-main">
@@ -197,6 +207,7 @@ function CharacterList({ caseData }: { caseData: Case }) {
           </div>
         </div>
       ))}
+      {preview && <ImagePreviewDialog src={preview.src} description={preview.description} onClose={() => setPreview(null)} />}
     </div>
   )
 }
