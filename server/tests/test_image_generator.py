@@ -122,6 +122,59 @@ def test_generate_case_images_persists_image_model_usage_per_task(monkeypatch, t
     }
 
 
+def test_summarize_image_usage_excludes_stock_assets_and_keeps_retry_totals():
+    usage = image_generator.summarize_image_usage([
+        {
+            "status": "completed",
+            "source": {"provider": "image_llm"},
+            "usage": {
+                "input_tokens": 20,
+                "output_tokens": 5,
+                "total_tokens": 25,
+                "requests": 2,
+                "usage_source": "provider",
+            },
+            "duration_ms": 320,
+        },
+        {
+            "status": "failed",
+            "source": {"provider": "image_llm"},
+            "usage": {
+                "input_tokens": 9,
+                "output_tokens": 0,
+                "total_tokens": 9,
+                "requests": 1,
+                "usage_source": "estimated",
+            },
+            "duration_ms": 120,
+        },
+        {
+            "status": "completed",
+            "source": {"provider": "pexels"},
+            "usage": {
+                "input_tokens": 999,
+                "output_tokens": 0,
+                "total_tokens": 999,
+                "requests": 1,
+                "usage_source": "provider",
+            },
+            "duration_ms": 50,
+        },
+    ], "test-image-model")
+
+    assert usage == {
+        "model": "test-image-model",
+        "requests": 3,
+        "successful_requests": 1,
+        "failed_requests": 1,
+        "input_tokens": 29,
+        "output_tokens": 5,
+        "total_tokens": 34,
+        "duration_ms": 440,
+        "usage_source": "provider",
+    }
+
+
 def test_generate_case_images_covers_all_declared_targets_and_persists_progress(monkeypatch, tmp_path):
     async def fake_generate_image(image_cfg, prompt, save_path, size=None):
         return f"/media/case-1/{save_path.name}"

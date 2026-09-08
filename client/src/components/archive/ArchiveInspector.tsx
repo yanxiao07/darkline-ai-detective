@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import { Icons } from '../ui/icons'
+import { UsageBreakdown } from './UsageBreakdown'
 import type { Case, CaseListItem, GenerationUsageStage } from '../../types'
 
 type InspectorTab = 'overview' | 'archive' | 'usage' | 'system'
@@ -174,6 +175,11 @@ export function ArchiveInspector({ open, cases, selectedCase, clueCount, solvedC
               {usageError && <p className="archive-inspector-empty">用量档案暂时无法读取，请关闭控制台后重试。</p>}
               {caseDetail && (
                 <>
+                  <UsageBreakdown
+                    stages={caseDetail.generation_usage?.stages || []}
+                    imageUsage={caseDetail.image_generation?.usage}
+                    stageLabel={stageLabel}
+                  />
                   <div className="archive-usage-summary">
                     <div><span>文本生成</span><strong>{formatTokens(caseDetail.generation_usage?.totals.total_tokens)}</strong><small>tokens</small></div>
                     <div><span>图片生成</span><strong>{formatTokens(caseDetail.image_generation?.usage?.total_tokens)}</strong><small>提示词 tokens</small></div>
@@ -193,7 +199,7 @@ export function ArchiveInspector({ open, cases, selectedCase, clueCount, solvedC
                           </div>
                         ))}
                       </div>
-                    ) : <p className="archive-inspector-empty">该案卷没有服务商返回的文本 token 明细。</p>}
+                    ) : <p className="archive-inspector-empty">该案卷没有服务商返回的文本 Token 明细。</p>}
                   </section>
 
                   <section className="archive-usage-section">
@@ -214,7 +220,7 @@ export function ArchiveInspector({ open, cases, selectedCase, clueCount, solvedC
                             </div>
                           ))}
                         </div>
-                        {caseDetail.image_generation.usage.usage_source === 'estimated' && <p className="archive-usage-note">当前生图接口未返回 token 用量，已按提示词长度估算。图片模型通常按张数和分辨率计费，实际费用请以服务商账单为准。</p>}
+                        {caseDetail.image_generation.usage.usage_source === 'estimated' && <p className="archive-usage-note">当前生图接口未返回 Token 用量，已按提示词长度估算。图片模型通常按张数和分辨率计费，实际费用请以服务商账单为准。</p>}
                       </>
                     ) : <p className="archive-inspector-empty">本案暂未记录生图模型用量；未启用生图、旧案卷或图库素材均不会产生该统计。</p>}
                   </section>

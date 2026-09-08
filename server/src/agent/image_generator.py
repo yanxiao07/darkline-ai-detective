@@ -83,6 +83,28 @@ def _merge_image_usage(previous: dict | None, current: dict | None) -> dict | No
     }
 
 
+def summarize_image_usage(tasks: list[dict], model: str) -> dict:
+    """Return one persisted usage record for actual image-model calls only."""
+    image_tasks = [
+        task for task in tasks
+        if (task.get("source") or {}).get("provider") == "image_llm"
+    ]
+    return {
+        "model": model,
+        "requests": sum(int((task.get("usage") or {}).get("requests") or 0) for task in image_tasks),
+        "successful_requests": sum(task.get("status") == "completed" for task in image_tasks),
+        "failed_requests": sum(task.get("status") == "failed" for task in image_tasks),
+        "input_tokens": sum(int((task.get("usage") or {}).get("input_tokens") or 0) for task in image_tasks),
+        "output_tokens": sum(int((task.get("usage") or {}).get("output_tokens") or 0) for task in image_tasks),
+        "total_tokens": sum(int((task.get("usage") or {}).get("total_tokens") or 0) for task in image_tasks),
+        "duration_ms": sum(int(task.get("duration_ms") or 0) for task in image_tasks),
+        "usage_source": "provider" if any(
+            (task.get("usage") or {}).get("usage_source") == "provider"
+            for task in image_tasks
+        ) else "estimated",
+    }
+
+
 def is_image_llm_enabled(image_cfg: dict) -> bool:
     return bool(image_cfg.get("enabled") and image_cfg.get("api_key") and image_cfg.get("base_url") and image_cfg.get("model"))
 
@@ -493,18 +515,7 @@ async def generate_case_images(
             if has_pending
             else ("completed_with_failures" if job["failed"] else "completed")
         )
-        image_tasks = [task for task in job_tasks if (task.get("source") or {}).get("provider") == "image_llm"]
-        job["usage"] = {
-            "model": str(image_cfg.get("model") or ""),
-            "requests": sum(int((task.get("usage") or {}).get("requests") or 0) for task in image_tasks),
-            "successful_requests": sum(task["status"] == "completed" for task in image_tasks),
-            "failed_requests": sum(task["status"] == "failed" for task in image_tasks),
-            "input_tokens": sum(int((task.get("usage") or {}).get("input_tokens") or 0) for task in image_tasks),
-            "output_tokens": sum(int((task.get("usage") or {}).get("output_tokens") or 0) for task in image_tasks),
-            "total_tokens": sum(int((task.get("usage") or {}).get("total_tokens") or 0) for task in image_tasks),
-            "duration_ms": sum(int(task.get("duration_ms") or 0) for task in image_tasks),
-            "usage_source": "provider" if any((task.get("usage") or {}).get("usage_source") == "provider" for task in image_tasks) else "estimated",
-        }
+        job["usage"] = summarize_image_usage(job_tasks, str(image_cfg.get("model") or ""))
 
     refresh_job_status()
     persist_progress()
