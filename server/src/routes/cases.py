@@ -135,7 +135,8 @@ async def retry_case_images(case_id: str):
 
 
 @router.get("/{case_id}")
-async def get_case(case_id: str):
+async def get_case(case_id: str, investigation_id: str | None = None,
+                   db: AsyncSession = Depends(get_db)):
     """
     获取案件完整数据。
 
@@ -145,8 +146,18 @@ async def get_case(case_id: str):
     case = await case_service.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
+    discovered = set()
+    if investigation_id:
+        progress = await investigation_service.get(db, investigation_id)
+        if not progress or progress.case_id != case_id:
+            raise HTTPException(status_code=404, detail="Investigation not found for this case")
+        discovered = set(progress.discovered_clue_ids)
     data = case.model_dump()
     del data["solution"]  # 隐藏答案
+    data["total_clues"] = len(case.clues)
+    data["deduction_count"] = len(case.deductions)
+    data["clues"] = [clue for clue in data["clues"] if clue["tier"] < 2 or clue["id"] in discovered]
+    data["deductions"] = [chain for chain in data["deductions"] if chain["result_clue_id"] in discovered]
     for character in data["characters"]:
         if character.get("role_in_case") == CharacterRole.PERPETRATOR.value:
             character["role_in_case"] = CharacterRole.SUSPECT.value

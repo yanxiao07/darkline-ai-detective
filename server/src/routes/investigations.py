@@ -18,9 +18,6 @@ from src.models.schemas import (
 )
 from src.services.case_service import case_service
 from src.services.investigation_service import investigation_service
-from src.services.case_service import case_service
-
-
 class DeduceRequest(BaseModel):
     clue_ids: list[str] = []
 
@@ -84,6 +81,8 @@ async def discover_clue(inv_id: str, clue_id: str,
     clue = next((clue for clue in case.clues if clue.id == clue_id), None)
     if not clue:
         raise HTTPException(status_code=404, detail="Clue not found")
+    if clue.tier >= 2:
+        raise HTTPException(status_code=409, detail="This clue must be unlocked through deduction")
 
     discovered_ids = await investigation_service.add_clue(db, inv_id, clue_id)
     discovered_clues = [
@@ -163,21 +162,22 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
     命中案件的联想链时，解锁对应的高等级推理线索（加入已发现列表）。
     未命中返回提示，不消耗任何资源——鼓励玩家自由组合尝试。
     """
-    progress = await investigation_service.get(db, inv_id)
-    if not progress:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+    progress = await _get_open_investigation_or_404(db, inv_id)
 
     case = await case_service.get_case(progress.case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
 
-    submitted = {c for c in req.clue_ids if c in set(progress.discovered_clue_ids)}
-    if len(submitted) < 2:
-        return {"hit": False, "message": "至少需要两条已发现的线索才能展开联想。"}
+    submitted = set(req.clue_ids)
+    discovered = set(progress.discovered_clue_ids)
+    if not 2 <= len(req.clue_ids) <= 3 or len(submitted) != len(req.clue_ids):
+        return {"hit": False, "message": "请选择两到三条不同的已发现线索展开联想。"}
+    if not submitted <= discovered:
+        return {"hit": False, "message": "请先记录所选线索，再展开联想。"}
 
     for chain in case.deductions:
         required = set(chain.requires)
-        if required and required <= submitted and chain.result_clue_id not in set(progress.discovered_clue_ids):
+        if required == submitted and chain.result_clue_id not in discovered:
             result_clue = next(
                 (c for c in case.clues if c.id == chain.result_clue_id), None
             )
@@ -194,6 +194,7 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
                 "clue": _player_clue_data(result_clue),
                 "insight": chain.insight,
                 "deduction_id": chain.id,
+                "requires": chain.requires,
                 "remaining": len(remaining),
                 "total_chains": len(case.deductions),
             }
