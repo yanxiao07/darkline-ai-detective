@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Case, Clue, InvestigationPhase, PlayerNote, SiteType, Theory } from '../types'
+import type { Case, Clue, DeductionResult, InvestigationPhase, PlayerNote, SiteType, Theory } from '../types'
 import { api } from '../services/api'
 
 const WORKSPACE_PERSIST_DELAY_MS = 250
@@ -27,6 +27,8 @@ interface InvestigationStore {
   startInvestigation: (caseId: string) => Promise<void>
   loadInvestigation: (invId: string) => Promise<void>
   discoverClue: (clueId: string) => Promise<{ clue: Clue; analysis: string } | null>
+  deduceClues: (clueIds: string[]) => Promise<DeductionResult | null>
+  mergeCaseData: (caseData: Case) => void
   submitTheory: (content: string) => Promise<Theory | null>
   requestHint: (area?: string) => Promise<string | null>
   setActiveSite: (siteType: SiteType | null) => void
@@ -100,7 +102,7 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     set({ loading: true, error: null })
     try {
       const data = await api.startInvestigation(caseId)
-      const caseData = await api.getCase(caseId)
+      const caseData = await api.getCase(caseId, data.investigation_id)
       sessionStorage.setItem(`inv_${caseId}`, data.investigation_id)
       set({
         investigationId: data.investigation_id,
@@ -119,7 +121,7 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     set({ loading: true, error: null })
     try {
       const inv = await api.getInvestigation(invId)
-      const caseData = await api.getCase(inv.case_id)
+      const caseData = await api.getCase(inv.case_id, invId)
       const validSiteTypes = new Set(caseData.sites.map(site => site.site_type))
       const openSiteTypes = (inv.open_site_types || []).filter(siteType => validSiteTypes.has(siteType))
       const activeSiteType = inv.active_site_type && openSiteTypes.includes(inv.active_site_type)
@@ -138,7 +140,7 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
         })),
         phase: inv.phase,
         discoveredClueIds: inv.discovered_clue_ids,
-        totalClues: caseData.clues.length,
+        totalClues: caseData.total_clues ?? caseData.clues.length,
         openSiteTypes,
         activeSiteType,
         theories: inv.theories || [],
@@ -166,6 +168,56 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
       return null
     }
   },
+
+  deduceClues: async (clueIds) => {
+    const { investigationId, phase } = get()
+    if (!investigationId || phase === 'case_closed') return null
+    const result = await api.deduce(investigationId, clueIds)
+    // A response from an investigation left by the player cannot update the new one.
+    if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
+    if (!result.hit) return result
+    set(state => {
+      if (!state.caseData) return state
+      const clue = result.clue
+      const boardClues = [...state.boardClues]
+      for (const clueId of [...result.requires, clue.id]) {
+        if (boardClues.some(item => item.clueId === clueId)) continue
+        const count = boardClues.length
+        boardClues.push({ clueId, x: 48 + (count % 3) * 236, y: 112 + Math.floor(count / 3) * 196 })
+      }
+      const boardConnections = [...state.boardConnections]
+      for (const from of result.requires) {
+        if (!boardConnections.some(edge => edge.from === from && edge.to === clue.id)) {
+          boardConnections.push({ id: `${from}-${clue.id}`, from, to: clue.id, label: '推导' })
+        }
+      }
+      const deduction = { id: result.deduction_id, requires: result.requires, result_clue_id: clue.id, insight: result.insight }
+      return {
+        caseData: {
+          ...state.caseData,
+          clues: [...state.caseData.clues.filter(item => item.id !== clue.id), clue],
+          deductions: [...(state.caseData.deductions || []).filter(item => item.id !== deduction.id), deduction],
+          deduction_count: result.total_chains,
+        },
+        discoveredClueIds: [...new Set([...state.discoveredClueIds, clue.id])],
+        boardClues,
+        boardConnections,
+      }
+    })
+    persistWorkspaceSnapshot(get())
+    return result
+  },
+
+  mergeCaseData: (caseData) => set(state => {
+    if (state.caseData?.id !== caseData.id) return state
+    // Optional image refreshes may have started before a deduction completed.
+    const currentClues = state.caseData.clues.filter(clue => (clue.tier || 1) >= 2 && state.discoveredClueIds.includes(clue.id))
+    const clues = new Map(caseData.clues.map(clue => [clue.id, clue]))
+    currentClues.forEach(clue => clues.set(clue.id, clue))
+    const deductions = new Map((caseData.deductions || []).map(chain => [chain.id, chain]))
+    state.caseData.deductions?.forEach(chain => deductions.set(chain.id, chain))
+    return { caseData: { ...caseData, clues: [...clues.values()], deductions: [...deductions.values()] } }
+  }),
 
   submitTheory: async (content) => {
     const { investigationId, theories, reasoningDeadline, phase } = get()

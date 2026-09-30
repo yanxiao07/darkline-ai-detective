@@ -155,11 +155,11 @@ export default function InvestigationPage() {
     let active = true
     const refreshImages = async () => {
       try {
-        const latestCase = await api.getCase(initialCase.id)
+        const latestCase = await api.getCase(initialCase.id, useInvestigationStore.getState().investigationId)
         const displayedCase = useInvestigationStore.getState().caseData
         if (!active || !displayedCase || displayedCase.id !== latestCase.id) return
         if (imageAssetCount(latestCase) > imageAssetCount(displayedCase)) {
-          useInvestigationStore.setState({ caseData: latestCase })
+          useInvestigationStore.getState().mergeCaseData(latestCase)
         }
       } catch {
         // Image delivery is optional; preserve the active investigation on refresh failures.

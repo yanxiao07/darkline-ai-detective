@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { flushWorkspace, useInvestigationStore } from '../stores/investigationStore'
-import { api } from '../services/api'
 import { useTutorialStore } from '../stores/tutorialStore'
 import { Icons, SiteIcon } from '../components/ui/icons'
 import { playerVisibleClueTags } from '../types'
@@ -30,7 +29,7 @@ export default function EvidenceWallPage() {
   useEffect(() => { useTutorialStore.getState().checkAutoComplete('board_visited') }, [])
   const { caseId } = useParams()
   const nav = useNavigate()
-  const { caseData, boardClues, boardConnections, moveBoardClue, addConnection, removeConnection, addClueToBoard, setActiveSite, phase, discoveredClueIds, investigationId } = useInvestigationStore()
+  const { caseData, boardClues, boardConnections, moveBoardClue, addConnection, removeConnection, setActiveSite, phase, discoveredClueIds, investigationId } = useInvestigationStore()
   const [drawingLine, setDrawingLine] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null)
@@ -111,20 +110,10 @@ export default function EvidenceWallPage() {
     setDeducing(true)
     setDeduceFeedback(null)
     try {
-      const result = await api.deduce(investigationId, deduceSelection)
-      if (result.hit && result.clue) {
-        const newClue = result.clue as unknown as import('../types').Clue
-        // 新线索进入案件数据与已发现列表，并自动上墙
-        const clueExists = useInvestigationStore.getState().caseData?.clues.some(c => c.id === newClue.id)
-        if (!clueExists) {
-          const caseDataRef = useInvestigationStore.getState().caseData
-          if (caseDataRef) useInvestigationStore.setState({ caseData: { ...caseDataRef, clues: [...caseDataRef.clues, newClue] } })
-        }
-        if (!useInvestigationStore.getState().discoveredClueIds.includes(newClue.id)) {
-          useInvestigationStore.setState({ discoveredClueIds: [...useInvestigationStore.getState().discoveredClueIds, newClue.id] })
-        }
-        const count = useInvestigationStore.getState().boardClues.length
-        addClueToBoard(newClue.id, 60 + (count % 3) * 180, 60 + Math.floor(count / 3) * 120)
+      const result = await useInvestigationStore.getState().deduceClues(deduceSelection)
+      if (!result) return
+      if (result.hit) {
+        const newClue = result.clue
         setDeduceFeedback(`联想成功！解锁新线索「${newClue.title}」`)
         setDeduceSelection([])
         const tutorialStep = useTutorialStore.getState().currentStep
@@ -163,14 +152,14 @@ export default function EvidenceWallPage() {
         <div className="dt-board-status">
           <span><Icons.pin size={13} />{pinnedClues.length} 条线索</span>
           <span><Icons.link size={13} />{boardConnections.length} 条连线</span>
-          {deductions.length > 0 && (
+          {(caseData.deduction_count ?? deductions.length) > 0 && (
             <span className="board-progress" title={`联想推理进度：已解锁 ${unlockedChains} / ${deductions.length} 条推理链`}>
-              <Icons.brain size={13} />推理链 {unlockedChains}/{deductions.length}
+              <Icons.brain size={13} />推理链 {unlockedChains}/{caseData.deduction_count ?? deductions.length}
             </span>
           )}
           <span><Icons.clock size={13} />{archived ? '已归档' : '可编辑'}</span>
         </div>
-        {!archived && deductions.length > 0 && (
+        {!archived && (caseData.deduction_count ?? deductions.length) > 0 && (
           <button
             type="button"
             className={`wb-button ${deduceMode ? 'is-active' : ''}`}

@@ -12,7 +12,7 @@
  *
  * 技术选择：使用原生 fetch 而非 axios — 减少依赖，现代浏览器完全支持。
  */
-import type { Case, CaseListItem, SiteContent, InvestigationProgress, InvestigationListItem } from '../types';
+import type { Case, CaseListItem, DeductionResult, SiteContent, InvestigationProgress, InvestigationListItem } from '../types';
 
 type ImageGenerationState = NonNullable<Case['image_generation']>;
 
@@ -55,7 +55,9 @@ export const api = {
     }),
 
   /** 获取案件完整数据 */
-  getCase: (id: string) => request<Case>(`/cases/${id}`),
+  getCase: (id: string, investigationId?: string | null) => request<Case>(
+    `/cases/${id}${investigationId ? `?investigation_id=${encodeURIComponent(investigationId)}` : ''}`,
+  ),
 
   retryCaseImages: (id: string) => request<{ queued: boolean; image_generation: ImageGenerationState }>(
     `/cases/${id}/images/retry`, { method: 'POST' },
@@ -219,15 +221,7 @@ export const api = {
   }),
 
   deduce: (invId: string, clueIds: string[]) =>
-    request<{
-      hit: boolean;
-      clue?: Record<string, unknown>;
-      insight?: string;
-      deduction_id?: string;
-      message?: string;
-      remaining?: number;
-      total_chains?: number;
-    }>(`/investigations/${invId}/deduce`, {
+    request<DeductionResult>(`/investigations/${invId}/deduce`, {
       method: 'POST', body: JSON.stringify({ clue_ids: clueIds }),
     }),
 

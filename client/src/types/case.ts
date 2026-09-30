@@ -96,6 +96,19 @@ export interface Deduction {
   insight: string;
 }
 
+export type DeductionResult = {
+  hit: true;
+  clue: Clue;
+  insight: string;
+  deduction_id: string;
+  requires: string[];
+  remaining: number;
+  total_chains: number;
+} | {
+  hit: false;
+  message: string;
+};
+
 /** 单个文本生成阶段的服务商 token 统计。 */
 export interface GenerationUsageStage {
   stage: string;
@@ -176,6 +189,9 @@ export interface Case {
   sites: SimulatedSite[];
   scene_images?: Array<{ url: string; caption: string }>;
   deductions?: Deduction[];
+  /** 所有推理链的数量；deductions 仅包含当前调查已经解锁的链。 */
+  deduction_count?: number;
+  total_clues?: number;
   generation_usage?: GenerationUsage | null;
   image_generation?: {
     status: 'queued' | 'running' | 'completed' | 'completed_with_failures';

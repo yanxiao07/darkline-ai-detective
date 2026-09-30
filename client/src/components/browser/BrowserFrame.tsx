@@ -89,8 +89,8 @@ export default function BrowserFrame() {
     let cancelled = false
     const refreshCase = async () => {
       try {
-        const latest = await api.getCase(caseData.id)
-        if (!cancelled) useInvestigationStore.setState({ caseData: latest })
+        const latest = await api.getCase(caseData.id, useInvestigationStore.getState().investigationId)
+        if (!cancelled) useInvestigationStore.getState().mergeCaseData(latest)
       } catch {
         // Keep the last known task state if the optional image refresh fails.
       }
