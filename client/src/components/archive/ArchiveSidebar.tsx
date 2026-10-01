@@ -117,6 +117,10 @@ export function ArchiveSidebar({
         </nav>
 
         <div className="archive-sidebar-footer">
+          <button type="button" onClick={() => onNavigate('/atmosphere')}>
+            <Icons.image size={15} />
+            <span>雪线旅馆 · 氛围试玩</span>
+          </button>
           <button type="button" onClick={() => onNavigate('/history')}>
             <Icons.history size={15} />
             <span>调查记录</span>

@@ -18,6 +18,7 @@ import InvestigationPage from './pages/InvestigationPage'
 import HistoryPage from './pages/HistoryPage'
 import SettingsPage from './pages/SettingsPage'
 import EvidenceWallPage from './pages/EvidenceWallPage'
+import AtmospherePage from './pages/AtmospherePage'
 
 export default function App() {
   useEffect(() => {
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="/case/:caseId/board" element={<EvidenceWallPage />} />
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/atmosphere" element={<AtmospherePage />} />
       </Routes>
     </BrowserRouter>
   )

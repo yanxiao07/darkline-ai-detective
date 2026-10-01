@@ -61,3 +61,87 @@ test('settings offer music and environment controls separately', async ({ page }
   await expect(page.getByLabel(/播放案件环境声/)).not.toBeChecked()
   expect(errors).toEqual([])
 })
+
+test('snowbound investigation requires the contradictory records before questioning', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('/atmosphere')
+  await expect(page.getByRole('heading', { name: '雪线旅馆' })).toBeVisible()
+  if (process.env.CAPTURE_ATMOSPHERE === '1') {
+    await page.getByRole('button', { name: '暂停画面' }).click()
+    await expect.poll(() => page.getByRole('img', { name: '雪夜中孤立的山间旅馆' }).evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await page.screenshot({ path: '../docs/screenshots/17-snowbound-preview.png', fullPage: true })
+  }
+  await expect(page.getByRole('button', { name: '追问前台' })).toBeDisabled()
+  await page.getByRole('button', { name: '监控归档' }).click()
+  await page.getByRole('button', { name: '加入举证' }).click()
+  await page.getByRole('button', { name: '道路通告' }).click()
+  await page.getByRole('button', { name: '加入举证' }).click()
+  await page.getByRole('button', { name: '追问前台' }).click()
+  await expect(page.getByRole('status')).toContainText('这两份资料还没有指出')
+  await expect(page.getByText('前台补充证词', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '撤下：道路通告' }).click()
+  await page.getByRole('button', { name: '供电日志' }).click()
+  await page.getByRole('button', { name: '加入举证' }).click()
+  await page.getByRole('button', { name: '追问前台' }).click()
+  await expect(page.getByText('前台补充证词', { exact: true })).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('补充证词已归档')
+  if (process.env.CAPTURE_ATMOSPHERE === '1') await page.screenshot({ path: '../docs/screenshots/18-evidence-questioning.png', fullPage: true })
+  await page.getByRole('button', { name: '重新调查' }).click()
+  await expect(page.getByText('前台补充证词', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '追问前台' })).toBeDisabled()
+  expect(errors).toEqual([])
+})
+
+test('snowbound preview supports small screens, paused motion and unavailable audio', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    window.AudioContext = class { constructor() { throw new Error('unavailable') } } as unknown as typeof AudioContext
+  })
+  await page.goto('/atmosphere')
+  await expect(page.getByRole('heading', { name: '雪线旅馆' })).toBeVisible()
+  await page.getByRole('button', { name: '暂停画面' }).click()
+  await expect(page.locator('.snowbound-art.is-active')).toHaveCSS('animation-play-state', 'paused')
+  await page.getByRole('button', { name: '开启声音' }).click()
+  await expect(page.getByRole('status')).toContainText('无法开启声音')
+  await expect(page.getByRole('alert')).toContainText('无法开启声音')
+  await page.getByRole('button', { name: '开启声音' }).click()
+  await expect(page.getByRole('button', { name: '开启声音' })).toBeEnabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await page.getByRole('button', { name: '走廊' }).click()
+  await expect(page.getByRole('img', { name: '雪光照进空走廊' })).toBeVisible()
+  await expect.poll(() => page.getByRole('img', { name: '雪光照进空走廊' }).evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  if (process.env.CAPTURE_ATMOSPHERE === '1') await page.screenshot({ path: '../docs/screenshots/19-mobile-snowbound.png', fullPage: true })
+  await page.getByRole('link', { name: '返回档案室' }).click()
+  await expect(page.getByRole('button', { name: '雪线旅馆 · 氛围试玩' })).toBeVisible()
+})
+
+test('preview sound starts on demand and can be stopped without restarting music on environment change', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => {
+    const OriginalContext = window.AudioContext
+    let contexts = 0
+    let voices = 0
+    Object.defineProperty(window, '__previewAudio', { get: () => ({ contexts, voices }) })
+    window.AudioContext = class extends OriginalContext {
+      constructor(options?: AudioContextOptions) { super(options); contexts++ }
+      createOscillator() { voices++; return super.createOscillator() }
+    }
+  })
+  await page.goto('/atmosphere')
+  expect(await page.evaluate(() => Reflect.get(window, '__previewAudio').contexts)).toBe(0)
+  await page.getByRole('button', { name: '开启声音' }).click()
+  await expect(page.getByRole('button', { name: '关闭声音' })).toBeVisible()
+  const counts = await page.evaluate(() => Reflect.get(window, '__previewAudio'))
+  expect(counts.contexts).toBe(1)
+  expect(counts.voices).toBeGreaterThan(0)
+  await page.getByLabel('窗外风声').uncheck()
+  expect(await page.evaluate(() => Reflect.get(window, '__previewAudio'))).toEqual(counts)
+  await page.getByRole('button', { name: '全部静音' }).click()
+  await expect(page.getByRole('button', { name: '取消静音' })).toBeVisible()
+  await page.getByRole('button', { name: '关闭声音' }).click()
+  await expect(page.getByRole('button', { name: '开启声音' })).toBeVisible()
+  expect(errors).toEqual([])
+})
