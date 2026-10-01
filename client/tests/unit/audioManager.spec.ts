@@ -107,3 +107,13 @@ test('cases without an explicit weather profile do not acquire rain', () => {
   audio.playInvestigationAmbient()
   expect(FakeAudio.instances.some(item => item.src.endsWith('rain.mp3'))).toBe(false)
 })
+
+test('mute and stop apply to an already playing sampled effect', () => {
+  audio.playUiSound('record-clue')
+  const effect = FakeAudio.instances.at(-1)!
+  expect(effect.volume).toBeGreaterThan(0)
+  audio.toggleMute()
+  expect(effect.volume).toBe(0)
+  audio.stopAllAudio()
+  expect(effect.paused).toBe(true)
+})

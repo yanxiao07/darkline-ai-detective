@@ -21,6 +21,7 @@ let timers: number[] = []
 let isMuted = false
 let masterVolume = 0.16
 let sfxVolume = 0.22
+const sampledEffects = new Map<HTMLAudioElement, number>()
 
 try {
   isMuted = localStorage.getItem('audio_muted') === 'true'
@@ -62,6 +63,8 @@ function stopSceneNodes() {
 }
 
 function stopAll() {
+  sampledEffects.forEach((_level, effect) => effect.pause())
+  sampledEffects.clear()
   stopRainAudio()
   stopWindLayer()
   stopBgmAudio()
@@ -89,7 +92,7 @@ function pulse(audioCtx: AudioContext, freq: number, vol: number, dur: number, d
 
 
 /* ── 背景音乐偏好 ──────────────────────────────────────────────
- * 'scene'          程序氛围（默认）：大厅/调查/各站点使用各自的合成环境音
+ * 'scene'          原创缓慢悬疑（默认）：跨场景持续，音色随场景变化
  * 'horror'         阴森谜案 — "Loopable Horror Ambiance" (qubodup, CC BY 3.0, OpenGameArt)
  * 'dark'           深夜惊悚 — "Ambient Horror" (CC0, OpenGameArt)
  * 'investigations' 悬疑调查 — Kevin MacLeod "Investigations" (CC BY 4.0, incompetech.com)
@@ -331,8 +334,18 @@ const SFX_FILES: Partial<Record<UiSoundKind, string>> = {
 
 function playSfxFile(file: string, volume: number): void {
   const audio = new Audio(file)
-  audio.volume = isMuted ? 0 : Math.min(1, volume * 2.2 * masterVolume / 0.16 * sfxVolume / 0.22)
-  audio.play().catch(() => { /* 忽略自动播放拦截 */ })
+  sampledEffects.set(audio, volume)
+  syncSampledEffects()
+  const release = () => sampledEffects.delete(audio)
+  audio.addEventListener('ended', release, { once: true })
+  audio.addEventListener('error', release, { once: true })
+  audio.play().catch(release)
+}
+
+function syncSampledEffects(): void {
+  sampledEffects.forEach((level, audio) => {
+    audio.volume = isMuted ? 0 : Math.min(1, level * 2.2 * masterVolume / 0.16 * sfxVolume / 0.22)
+  })
 }
 
 export function playUiSound(kind: UiSoundKind): void {
@@ -357,7 +370,13 @@ export function playUiSound(kind: UiSoundKind): void {
   }
   const c = getCtx()
   if (!c) return
-  map[kind].forEach(([freq, vol, dur], i) => window.setTimeout(() => pulse(c, freq, vol, dur), i * 70))
+  map[kind].forEach(([freq, vol, dur], i) => {
+    const id = window.setTimeout(() => {
+      timers = timers.filter(timer => timer !== id)
+      if (ctx === c) pulse(c, freq, vol, dur)
+    }, i * 70)
+    addTimer(id)
+  })
 }
 
 export function setVolume(volume: number, sfx = sfxVolume): void {
@@ -374,6 +393,7 @@ export function setVolume(volume: number, sfx = sfxVolume): void {
   }
   syncBgmAudioVolume()
   syncRainVolume()
+  syncSampledEffects()
 }
 
 export function toggleMute(): boolean {
@@ -383,6 +403,7 @@ export function toggleMute(): boolean {
   if (c) masterGain?.gain.setTargetAtTime(isMuted ? 0 : masterVolume, c.currentTime, 0.1)
   syncBgmAudioVolume()
   syncRainVolume()
+  syncSampledEffects()
   return isMuted
 }
 
