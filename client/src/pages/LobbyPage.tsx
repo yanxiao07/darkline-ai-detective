@@ -189,9 +189,9 @@ export default function LobbyPage() {
                   <span className="archive-page-caption"><Icons.lock size={13} /> 调查过程会保留在本地</span>
                 </div>
               </div>
-              <div className="archive-page-art" aria-hidden="true">
-                <img src="/assets/archive/goya-sleep-of-reason.jpg" alt="" />
-                <span className="archive-art-caption">THE SLEEP OF REASON<br /><b>ARCHIVE ROOM / 1799</b></span>
+              <div className="archive-page-art archive-page-art-original" aria-hidden="true">
+                <img src="/assets/archive/darkline-bookplate-v1.png" alt="" />
+                <span className="archive-art-caption">TRACES INTO THREADS<br /><b>DARKLINE / ARCHIVE ROOM</b></span>
               </div>
             </div>
 

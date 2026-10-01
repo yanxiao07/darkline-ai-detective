@@ -57,23 +57,37 @@ function workspacePayload(state: InvestigationStore) {
 }
 
 let workspaceSaveTimer: number | null = null
+let workspaceSaveQueue: Promise<void> = Promise.resolve()
+function saveWorkspace(state: InvestigationStore) {
+  const investigationId = state.investigationId
+  if (!investigationId || state.phase === 'case_closed') return Promise.resolve()
+  const payload = workspacePayload(state)
+  // Keep older snapshots from arriving after newer ones and overwriting the board.
+  workspaceSaveQueue = workspaceSaveQueue.then(async () => {
+    await api.saveWorkspace(investigationId, payload)
+    const current = useInvestigationStore.getState()
+    if (current.investigationId === investigationId && current.error === '工作区同步失败，请稍后重试。') {
+      useInvestigationStore.setState({ error: null })
+    }
+  }).catch(() => {
+    if (useInvestigationStore.getState().investigationId === investigationId) {
+      useInvestigationStore.setState({ error: '工作区同步失败，请稍后重试。' })
+    }
+  })
+  return workspaceSaveQueue
+}
+
 export function flushWorkspace() {
   if (workspaceSaveTimer) window.clearTimeout(workspaceSaveTimer)
   workspaceSaveTimer = null
-  const state = useInvestigationStore.getState()
-  if (!state.investigationId || state.phase === 'case_closed') return
-  void api.saveWorkspace(state.investigationId, workspacePayload(state))
+  return saveWorkspace(useInvestigationStore.getState())
 }
 
 function persistWorkspaceSnapshot(snapshot: InvestigationStore) {
   if (!snapshot.investigationId || snapshot.phase === 'case_closed') return
   if (workspaceSaveTimer) window.clearTimeout(workspaceSaveTimer)
   workspaceSaveTimer = window.setTimeout(() => {
-    const latest = useInvestigationStore.getState()
-    if (!latest.investigationId || latest.phase === 'case_closed') return
-    void api.saveWorkspace(latest.investigationId, workspacePayload(latest)).catch(() => {
-      useInvestigationStore.setState({ error: '工作区同步失败，请稍后重试。' })
-    })
+    saveWorkspace(useInvestigationStore.getState())
   }, WORKSPACE_PERSIST_DELAY_MS)
 }
 
@@ -128,6 +142,7 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
         ? inv.active_site_type
         : null
       sessionStorage.setItem(`inv_${inv.case_id}`, inv.id)
+      useTimerStore.getState().setElapsed(inv.elapsed_seconds || 0)
       set({
         investigationId: inv.id,
         caseData,
@@ -161,10 +176,11 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     if (!investigationId || discoveredClueIds.includes(clueId) || phase === 'case_closed') return null
     try {
       const data = await api.discoverClue(investigationId, clueId)
-      set({ discoveredClueIds: [...discoveredClueIds, clueId], error: null })
+      if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
+      set(state => ({ discoveredClueIds: [...new Set([...state.discoveredClueIds, clueId])], error: null }))
       return { clue: data.clue as Clue, analysis: data.analysis }
     } catch (e: unknown) {
-      set({ error: (e as Error).message })
+      if (get().investigationId === investigationId) set({ error: (e as Error).message })
       return null
     }
   },
@@ -204,7 +220,8 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
         boardConnections,
       }
     })
-    persistWorkspaceSnapshot(get())
+    await flushWorkspace()
+    if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
     return result
   },
 

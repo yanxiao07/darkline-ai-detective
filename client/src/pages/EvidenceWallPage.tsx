@@ -1,285 +1,138 @@
 import { useEffect, useState } from 'react'
-import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { flushWorkspace, useInvestigationStore } from '../stores/investigationStore'
 import { useTutorialStore } from '../stores/tutorialStore'
-import { Icons, SiteIcon } from '../components/ui/icons'
-import { playerVisibleClueTags } from '../types'
-
-const CARD_W = 182
-const CARD_H = 116
-
-const TAG_CN: Record<string, string> = {
-  alibi: '不在场',
-  motive: '动机',
-  method: '手法',
-  identity: '身份',
-  timeline: '时间',
-  forensic: '法医',
-  financial: '财务',
-  witness: '目击',
-  suspect: '嫌疑',
-  relationship: '关系',
-  secret: '秘密',
-  evidence: '物证',
-  location: '地点',
-  weapon: '凶器',
-}
+import { useDeduction } from '../hooks/useDeduction'
+import { useEvidenceDrag } from '../hooks/useEvidenceDrag'
+import { useBoardInvestigation } from '../hooks/useBoardInvestigation'
+import { Icons } from '../components/ui/icons'
+import { EvidenceCard } from '../components/evidence/EvidenceCard'
+import { EvidenceLibrary } from '../components/evidence/EvidenceLibrary'
+import { DeductionStage } from '../components/evidence/DeductionStage'
+import { CARD_HEIGHT, CARD_WIDTH } from '../components/evidence/evidencePresentation'
+import '../styles/evidence.css'
 
 export default function EvidenceWallPage() {
-  useEffect(() => { useTutorialStore.getState().checkAutoComplete('board_visited') }, [])
   const { caseId } = useParams()
+  const [searchParams] = useSearchParams()
   const nav = useNavigate()
-  const { caseData, boardClues, boardConnections, moveBoardClue, addConnection, removeConnection, setActiveSite, phase, discoveredClueIds, investigationId } = useInvestigationStore()
+  const store = useInvestigationStore()
+  const session = useBoardInvestigation(caseId, searchParams.get('investigation'))
   const [drawingLine, setDrawingLine] = useState<string | null>(null)
-  const [dragId, setDragId] = useState<string | null>(null)
-  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null)
-  const [moved, setMoved] = useState(false)
   const [deduceMode, setDeduceMode] = useState(false)
-  const [deduceSelection, setDeduceSelection] = useState<string[]>([])
-  const [deduceFeedback, setDeduceFeedback] = useState<string | null>(null)
-  const [deducing, setDeducing] = useState(false)
-  const archived = phase === 'case_closed'
+  const deduction = useDeduction()
+  const archived = store.phase === 'case_closed'
+  const drag = useEvidenceDrag(archived || deduceMode || deduction.busy)
 
-  if (!caseData) return <Navigate to="/" replace />
+  useEffect(() => {
+    if (session.ready) useTutorialStore.getState().checkAutoComplete('board_visited')
+  }, [session.ready])
 
-  // 联想推理进度：已解锁的高级线索 / 联想链总数
-  const deductions = caseData.deductions || []
-  const discoveredSet = new Set(discoveredClueIds)
-  const unlockedChains = deductions.filter(d => discoveredSet.has(d.result_clue_id)).length
+  if (!caseId || !session.hasInvestigation) return <Navigate to={caseId ? `/case/${caseId}` : '/'} replace />
+  if (!session.ready || !store.caseData) return <div className="evidence-loading" role="status">
+    <span>{session.error || '正在恢复案卷与推理板…'}</span>
+    {session.error && <button type="button" onClick={() => nav(`/case/${caseId}`)}>返回调查</button>}
+  </div>
 
-  const pinnedClues = boardClues
-    .map(bc => ({ ...bc, clue: caseData.clues.find(c => c.id === bc.clueId) }))
-    .filter(bc => bc.clue)
+  const { caseData, boardClues, boardConnections, discoveredClueIds } = store
+  const discovered = new Set(discoveredClueIds)
+  const visibleClues = caseData.clues.filter(clue => discovered.has(clue.id))
+  const chains = (caseData.deductions || []).filter(chain => discovered.has(chain.result_clue_id))
+  const chainCount = caseData.deduction_count ?? caseData.deductions?.length ?? 0
+  const pinned = boardClues.flatMap(card => {
+    const clue = visibleClues.find(item => item.id === card.clueId)
+    return clue ? [{ ...card, clue }] : []
+  })
 
-  const handleMouseDown = (clueId: string, e: React.MouseEvent) => {
-    if (archived || deduceMode) return
-    e.stopPropagation()
-    setDragId(clueId)
-    setDragStart({ x: e.clientX, y: e.clientY })
-    setMoved(false)
+  const pin = (clueId: string) => {
+    const count = boardClues.length
+    store.addClueToBoard(clueId, 48 + (count % 3) * 236, 112 + Math.floor(count / 3) * 196)
   }
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!dragId || !dragStart) return
-    const dx = Math.abs(e.clientX - dragStart.x)
-    const dy = Math.abs(e.clientY - dragStart.y)
-    if (dx > 3 || dy > 3) setMoved(true)
-    if (!moved && dx <= 3 && dy <= 3) return
-    const wall = e.currentTarget as HTMLElement
-    const rect = wall.getBoundingClientRect()
-    moveBoardClue(dragId, Math.max(0, e.clientX - rect.left - CARD_W / 2), Math.max(0, e.clientY - rect.top - CARD_H / 2))
+  const clickCard = (clueId: string) => {
+    if (drag.consumeDrag() || archived || deduction.busy) return
+    if (deduceMode) { deduction.toggle(clueId); return }
+    if (!drawingLine || drawingLine === clueId) { setDrawingLine(drawingLine === clueId ? null : clueId); return }
+    const existing = boardConnections.find(connection =>
+      (connection.from === drawingLine && connection.to === clueId) || (connection.from === clueId && connection.to === drawingLine))
+    if (existing) store.removeConnection(existing.id)
+    else store.addConnection(drawingLine, clueId)
+    setDrawingLine(null)
   }
 
-  const handleMouseUp = () => {
-    setDragId(null)
-    setDragStart(null)
-  }
-
-  const handleClick = (clueId: string) => {
-    if (moved || archived) return
-    // 联想模式：点选线索组成推理组合（最多 3 条）
-    if (deduceMode) {
-      setDeduceFeedback(null)
-      setDeduceSelection(prev =>
-        prev.includes(clueId) ? prev.filter(id => id !== clueId) : (prev.length >= 3 ? prev : [...prev, clueId])
-      )
-      return
-    }
-    if (!drawingLine) {
-      setDrawingLine(clueId)
-    } else if (drawingLine !== clueId) {
-      const exists = boardConnections.some(
-        c => (c.from === drawingLine && c.to === clueId) || (c.from === clueId && c.to === drawingLine)
-      )
-      if (exists) {
-        const conn = boardConnections.find(
-          c => (c.from === drawingLine && c.to === clueId) || (c.from === clueId && c.to === drawingLine)
-        )
-        if (conn) removeConnection(conn.id)
-      } else {
-        addConnection(drawingLine, clueId)
-      }
-      setDrawingLine(null)
-    } else {
-      setDrawingLine(null)
-    }
-  }
-
-  const handleDeduce = async () => {
-    if (!investigationId || deduceSelection.length < 2) return
-    setDeducing(true)
-    setDeduceFeedback(null)
-    try {
-      const result = await useInvestigationStore.getState().deduceClues(deduceSelection)
-      if (!result) return
-      if (result.hit) {
-        const newClue = result.clue
-        setDeduceFeedback(`联想成功！解锁新线索「${newClue.title}」`)
-        setDeduceSelection([])
-        const tutorialStep = useTutorialStore.getState().currentStep
-        useTutorialStore.getState().checkAutoComplete(
-          'deduction_unlocked',
-          () => (tutorialStep === 6 && result.deduction_id === 'tut_deduction_01')
-            || (tutorialStep === 7 && result.deduction_id === 'tut_deduction_02'),
-        )
-      } else {
-        setDeduceFeedback(result.message || '这些线索暂时推不出新的东西。')
-      }
-    } catch {
-      setDeduceFeedback('联想失败，请稍后再试。')
-    }
-    setDeducing(false)
-  }
-
-  const centerOf = (clueId: string) => {
-    const card = boardClues.find(b => b.clueId === clueId)
-    return card ? { x: card.x + CARD_W / 2, y: card.y + CARD_H / 2 } : null
+  const center = (clueId: string) => {
+    const card = pinned.find(item => item.clueId === clueId)
+    return card ? { x: card.x + CARD_WIDTH / 2, y: card.y + CARD_HEIGHT / 2 } : null
   }
 
   return (
     <div className="dt-board-page">
       <header className="dt-board-header">
-        <button className="wb-button" type="button" onClick={() => { setActiveSite(null); flushWorkspace(); nav(`/case/${caseId}`, { replace: true }) }}>
-          <span className="dt-icon-label"><Icons.arrowLeft size={14} />返回调查</span>
-        </button>
+        <button className="wb-button" type="button" onClick={() => {
+          store.setActiveSite(null); flushWorkspace()
+          nav(`/case/${caseId}?investigation=${store.investigationId}`, { replace: true })
+        }}><Icons.arrowLeft size={14} />返回调查</button>
         <div className="dt-board-title-wrap">
-          <div className="dt-board-title">
-            <Icons.pin size={17} />
-            <span>线索推理板</span>
-          </div>
+          <h1 className="dt-board-title"><Icons.pin size={17} />线索推理板</h1>
           <div className="dt-board-subtitle">{caseData.title}</div>
         </div>
         <div className="dt-board-status">
-          <span><Icons.pin size={13} />{pinnedClues.length} 条线索</span>
+          <span><Icons.pin size={13} />{pinned.length} 条线索</span>
           <span><Icons.link size={13} />{boardConnections.length} 条连线</span>
-          {(caseData.deduction_count ?? deductions.length) > 0 && (
-            <span className="board-progress" title={`联想推理进度：已解锁 ${unlockedChains} / ${deductions.length} 条推理链`}>
-              <Icons.brain size={13} />推理链 {unlockedChains}/{caseData.deduction_count ?? deductions.length}
-            </span>
-          )}
-          <span><Icons.clock size={13} />{archived ? '已归档' : '可编辑'}</span>
+          <span className="board-progress"><Icons.brain size={13} />推理链 {chains.length}/{chainCount}</span>
+          <span>{archived ? '已归档' : '可编辑'}</span>
         </div>
-        {!archived && (caseData.deduction_count ?? deductions.length) > 0 && (
-          <button
-            type="button"
-            className={`wb-button ${deduceMode ? 'is-active' : ''}`}
-            onClick={() => { setDeduceMode(m => !m); setDeduceSelection([]); setDeduceFeedback(null); setDrawingLine(null) }}
-          >
-            <Icons.brain size={14} />{deduceMode ? '退出联想' : '联想推理'}
-          </button>
-        )}
+        {!archived && chainCount > 0 && <button type="button" className={`wb-button ${deduceMode ? 'is-active' : ''}`}
+          aria-pressed={deduceMode} disabled={deduction.busy} onClick={() => {
+            setDeduceMode(mode => !mode); deduction.clear(); setDrawingLine(null)
+          }}><Icons.brain size={14} />{deduceMode ? '退出联想' : '联想推理'}</button>}
       </header>
-
-      <div
-        className="dt-cork-board"
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
-      >
-        <div className="dt-board-instruction" role="status">
-          {archived
-            ? '案件已归档，推理板保留最终线索关系。'
-            : deduceMode
-              ? '联想模式：点选 2-3 张线索卡组成推理组合，然后点击下方"开始联想"。'
-              : drawingLine
-                ? '点击另一张线索卡完成连线。重复点击已存在连线可删除。'
-                : '拖动卡片整理位置，点击两张卡片建立或删除关系。'}
+      <div className="evidence-workspace">
+        <div className="dt-cork-board" aria-label="线索关系画布" tabIndex={0}>
+          <div className="evidence-canvas" style={{
+            width: Math.max(760, ...pinned.map(card => card.x + CARD_WIDTH + 40)),
+            height: Math.max(480, ...pinned.map(card => card.y + CARD_HEIGHT + 60)),
+          }}>
+            <div className="dt-board-instruction" role="status">
+              {archived ? '案件已归档，可以回看已成立的推理链。' : deduceMode ? '选择两到三条证据，让记录之间的暗线浮现。'
+                : drawingLine ? '点击另一张卡片完成连线，再次连接可删除。' : '拖动整理证据，点击两张卡片建立联系。也可用键盘选择。'}
+            </div>
+            <svg className="dt-board-lines" aria-hidden="true">
+              {boardConnections.map(connection => {
+                const from = center(connection.from), to = center(connection.to)
+                if (!from || !to) return null
+                return <g key={connection.id}>
+                  <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} className="dt-board-line-shadow" />
+                  <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} className={connection.label === '推导' ? 'evidence-derived-line' : 'dt-board-line'} />
+                  {connection.label && <text x={(from.x + to.x) / 2} y={(from.y + to.y) / 2 - 8} textAnchor="middle" className="evidence-edge-label">{connection.label}</text>}
+                </g>
+              })}
+            </svg>
+            {pinned.map(({ clueId, x, y, clue }, index) => <EvidenceCard key={clueId} clue={clue} x={x} y={y} index={index}
+              selectedIndex={deduction.selection.indexOf(clueId)} drawing={drawingLine === clueId} archived={archived}
+              onClick={() => clickCard(clueId)} onPointerDown={event => drag.start(clueId, event)}
+              onPointerMove={drag.move} onPointerUp={drag.end} />)}
+            {pinned.length === 0 && <div className="dt-board-empty">
+              <Icons.link size={36} strokeWidth={1.3} /><div className="dt-board-empty-title">给线索一个位置</div>
+              <div className="dt-board-empty-copy">从右侧目录钉上已记录的证据，或进入联想推理直接组合。新的判断会自动留在这里。</div>
+            </div>}
+          </div>
         </div>
-
-        {deduceMode && (
-          <div className="dt-board-deduce-bar">
-            <span>已选 {deduceSelection.length} / 3 条线索</span>
-            <button
-              type="button"
-              className="wb-primary"
-              disabled={deduceSelection.length < 2 || deducing}
-              onClick={() => { void handleDeduce() }}
-            >
-              {deducing ? '联想中...' : '开始联想'}
-            </button>
-            {deduceFeedback && <span className="dt-board-deduce-feedback">{deduceFeedback}</span>}
-          </div>
-        )}
-
-        <svg className="dt-board-lines" aria-hidden="true">
-          {boardConnections.map(conn => {
-            const from = centerOf(conn.from)
-            const to = centerOf(conn.to)
-            if (!from || !to) return null
-            return (
-              <g key={conn.id}>
-                <line
-                  x1={from.x}
-                  y1={from.y}
-                  x2={to.x}
-                  y2={to.y}
-                  className="dt-board-line-shadow"
-                />
-                <line
-                  x1={from.x}
-                  y1={from.y}
-                  x2={to.x}
-                  y2={to.y}
-                  className="dt-board-line"
-                />
-              </g>
-            )
-          })}
-          {drawingLine && (() => {
-            const from = centerOf(drawingLine)
-            if (!from) return null
-            return (
-              <circle cx={from.x} cy={from.y} r={7} className="dt-board-pulse">
-                <animate attributeName="r" values="7;13;7" dur="1s" repeatCount="indefinite" />
-              </circle>
-            )
-          })()}
-        </svg>
-
-        {pinnedClues.map(({ clueId, x, y, clue }, index) => clue && (
-          <div
-            key={clueId}
-            onMouseDown={e => handleMouseDown(clueId, e)}
-            onClick={() => handleClick(clueId)}
-            className={`dt-board-card dt-board-card-rich${drawingLine === clueId ? ' dt-board-card-active' : ''}${deduceSelection.includes(clueId) ? ' dt-board-card-selected' : ''}`}
-            style={{
-              left: x,
-              top: y,
-              width: CARD_W,
-              minHeight: CARD_H,
-              cursor: archived ? 'default' : 'pointer',
-              transform: `rotate(${[-1.2, 0.8, -0.4, 1.1][index % 4]}deg)`,
-            }}
-          >
-            <div className="dt-board-pin" />
-            <div className="dt-board-card-kicker">
-              <span><SiteIcon siteType={clue.site_type} size={12} />{clue.site_type}</span>
-              <span>
-                {(clue.tier || 1) >= 3 ? '核心' : clue.tier === 2 ? '推理' : ''}
-                #{clue.id.slice(-4)}
-              </span>
-            </div>
-            <div className="dt-board-card-title">{clue.title}</div>
-            <div className="dt-board-card-desc">{clue.description.slice(0, 64)}</div>
-            <div className="dt-board-card-tags">
-              {playerVisibleClueTags(clue.tags).slice(0, 3).map(tag => (
-                <span key={tag}>{TAG_CN[tag] || tag}</span>
-              ))}
-              {clue.difficulty_to_find === 'hidden' && <span>隐藏</span>}
-            </div>
-          </div>
-        ))}
-
-        {pinnedClues.length === 0 && (
-          <div className="dt-board-empty">
-            <Icons.link size={36} strokeWidth={1.3} />
-            <div className="dt-board-empty-title">推理板还是空的</div>
-            <div className="dt-board-empty-copy">
-              在调查中发现线索后，点击“贴到线索墙”将线索钉在这里，再拖拽卡片和建立连线。
-            </div>
-          </div>
-        )}
+        <EvidenceLibrary clues={visibleClues} chains={chains} pinnedIds={pinned.map(card => card.clueId)}
+          selection={deduction.selection} deduceMode={deduceMode} busy={deduction.busy} archived={archived}
+          onSelect={deduction.toggle} onPin={pin} onReplay={deduction.replay} />
       </div>
+      {deduceMode && <div className="evidence-dock">
+        <div className="evidence-dock-copy"><strong>已选 {deduction.selection.length} / 3 条线索</strong><p>基础记录 → 推理判断 → 核心线索</p></div>
+        <button type="button" className="wb-button" disabled={deduction.busy || !deduction.selection.length} onClick={deduction.clear}>清空组合</button>
+        <button type="button" className="wb-primary" disabled={deduction.selection.length < 2 || deduction.busy}
+          onClick={() => { void deduction.run() }}>{deduction.busy ? '联想中…' : '开始联想'}</button>
+      </div>}
+      {deduction.feedback && <div className="evidence-feedback" role="status">{deduction.feedback}</div>}
+      {store.error === '工作区同步失败，请稍后重试。' && <div className="evidence-feedback" role="alert">
+        {store.error} <button type="button" className="wb-button" onClick={() => { void flushWorkspace() }}>重试保存</button>
+      </div>}
+      {deduction.scene && <DeductionStage scene={deduction.scene} onClose={deduction.closeScene} />}
     </div>
   )
 }

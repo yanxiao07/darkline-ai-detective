@@ -164,6 +164,7 @@
 .archive-page-art { max-width: 280px; justify-self: end; transform: rotate(1.1deg); }
 .archive-page-art::before { content: ""; position: absolute; z-index: -1; inset: 7px -8px -8px 8px; border: 1px solid rgba(82, 69, 47, .16); background: rgba(238, 229, 211, .7); box-shadow: 0 10px 20px rgba(69, 57, 38, .16); }
 .archive-page-art img { display: block; width: 100%; aspect-ratio: 1/1.12; object-fit: cover; object-position: 50% 45%; filter: grayscale(1) sepia(.12) contrast(.8) brightness(1.13); mix-blend-mode: multiply; opacity: .72; }
+.archive-page-art-original img { object-position: 50% 66%; filter: none; opacity: .82; }
 .archive-art-caption { display: block; margin-top: 9px; color: var(--archive-muted); font: 9px/1.6 "Noto Serif SC", "Songti SC", SimSun, serif; letter-spacing: .08em; text-align: right; }
 .archive-art-caption b { color: var(--archive-blue-soft); font: 8px/1.6 Inter, sans-serif; letter-spacing: .12em; }
 .archive-rule { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px; margin: 15px 0 28px; color: var(--archive-blue-soft); font: 10px/1 "Noto Serif SC", "Songti SC", SimSun, serif; letter-spacing: .15em; }
