@@ -479,7 +479,7 @@ class CaseGenerator:
         # 带明确缺口提示重试一次，仍不达标则交由 validator 拒绝发布。
         import logging
         logger = logging.getLogger("case_generator")
-        if len(clues) < max(3, int(clue_count * 0.6)):
+        if sum(clue.tier < 2 for clue in clues) < max(3, int(clue_count * 0.6)):
             logger.warning(
                 f"Clue count too low ({len(clues)}/{clue_count}) — retrying with explicit deficit"
             )
@@ -514,6 +514,8 @@ class CaseGenerator:
         logger = logging.getLogger("case_generator")
         site_clue_counts: dict[str, int] = {s: 0 for s in relevant_sites}
         for c in clues:
+            if c.tier >= 2:
+                continue
             st = c.site_type.value
             if st in site_clue_counts:
                 site_clue_counts[st] += 1
@@ -534,7 +536,7 @@ class CaseGenerator:
 
         # ── 第5步：网站内容（只构建 relevant_sites 中的网站！按难度调整噪音比例） ──
         sites = await self._build_sites_parallel(
-            skel, chars_data, clues, world_echoes, noise_ratio, relevant_sites, difficulty
+            skel, chars_data, [clue for clue in clues if clue.tier < 2], world_echoes, noise_ratio, relevant_sites, difficulty
         )
 
         # ── 归档补嵌：LLM 偶发遗漏，把未被任何站点块引用的线索
@@ -543,7 +545,7 @@ class CaseGenerator:
         for site in sites:
             for block in site.content_blocks:
                 embedded_ids.update(block.linked_clue_ids)
-        missing = [c for c in clues if c.id not in embedded_ids]
+        missing = [c for c in clues if c.tier < 2 and c.id not in embedded_ids]
         if missing:
             for clue in missing:
                 target = next((s for s in sites if s.site_type == clue.site_type), None)
@@ -1012,8 +1014,8 @@ class CaseGenerator:
                 clue = title_to_clue.get(str(title).strip())
                 if clue and clue.id not in required_ids:
                     required_ids.append(clue.id)
-            if len(required_ids) < 2:
-                continue  # 至少两条才能联想
+            if not 2 <= len(required_ids) <= 3 or len(required_ids) != len(d.get("requires") or []):
+                continue  # 两至三条不同且可解析的输入，与游玩规则一致
 
             result = Clue(
                 site_type=SiteType(next(
@@ -1082,7 +1084,7 @@ class CaseGenerator:
         }
 
         async def build_one(st: SiteType) -> SimulatedSite | None:
-            site_clues = [c for c in clues if c.site_type == st]
+            site_clues = [c for c in clues if c.site_type == st and c.tier < 2]
             if not site_clues:
                 # 即使没有线索，也生成噪音网站（保持沉浸感，但不误导玩家找线索）
                 import logging

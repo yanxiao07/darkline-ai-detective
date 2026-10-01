@@ -4,8 +4,9 @@ import json
 import pytest
 from fastapi import HTTPException
 
-from src.models.case import Clue, Deduction, SiteType
-from src.routes import cases, investigations
+from src.models.case import Clue, Deduction, SiteContentBlock, SiteType
+from src.routes import cases, investigations, sites
+from src.domain.case_validator import CaseValidationError, validate_case
 from tests.test_case_validator import make_case
 from tests.test_investigation_service import FakeDb, make_record
 
@@ -104,3 +105,54 @@ def test_investigation_from_another_case_cannot_reveal_chain(deduction_case):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(cases.get_case(deduction_case.id, "inv-1", db))
     assert exc.value.status_code == 404
+
+
+@pytest.mark.parametrize("requires", [["clue-1", "clue-1"], [f"clue-{i}" for i in range(1, 5)]])
+def test_validator_rejects_unplayable_input_counts(deduction_case, requires):
+    deduction_case.deductions[0].requires = requires
+    with pytest.raises(CaseValidationError):
+        validate_case(deduction_case)
+
+
+def test_validator_rejects_inference_embedded_in_site(deduction_case):
+    deduction_case.sites[0].content_blocks[0].linked_clue_ids.append("core")
+    with pytest.raises(CaseValidationError, match="deduction.*site"):
+        validate_case(deduction_case)
+
+
+@pytest.mark.parametrize("kind", ["cycle", "orphan"])
+def test_validator_rejects_unreachable_inference(deduction_case, kind):
+    if kind == "cycle":
+        deduction_case.deductions[0].requires = ["core", "clue-1"]
+    else:
+        deduction_case.deductions = []
+    with pytest.raises(CaseValidationError, match="unreachable"):
+        validate_case(deduction_case)
+
+
+def test_site_metadata_does_not_reveal_inference_titles(deduction_case):
+    content = asyncio.run(sites.get_site_content("inv-1", "email", make_db()))
+    assert "core" not in content["clue_metadata"]
+    assert "inference" not in content["clue_metadata"]
+
+
+def test_old_inference_blocks_are_hidden_without_losing_basic_evidence(deduction_case):
+    source = deduction_case.sites[0]
+    source.content_blocks[0].linked_clue_ids.remove("clue-1")
+    source.content_blocks.append(SiteContentBlock(
+        id="leaked", title="PREMATURE_INFERENCE", raw_content="PREMATURE_INFERENCE",
+        linked_clue_ids=["clue-1", "core"],
+    ))
+    db = make_db()
+    preview = asyncio.run(cases.get_case(deduction_case.id))
+    content = asyncio.run(sites.get_site_content("inv-1", "email", db))
+    search = asyncio.run(sites.search_site("inv-1", "email", "PREMATURE_INFERENCE", db))
+    assert "PREMATURE_INFERENCE" not in json.dumps(preview)
+    assert "PREMATURE_INFERENCE" not in json.dumps(content)
+    assert search["results"] == []
+    assert "clue-1" in content["discoverable_clues"]
+    assert "core" not in content["discoverable_clues"]
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(sites.get_site_block("inv-1", "email", "leaked", db))
+    assert exc.value.status_code == 404
+    assert source.content_blocks[-1].id == "leaked"  # Projection never rewrites user archives.

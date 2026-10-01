@@ -10,6 +10,7 @@
 - search_site:     在指定网站内进行关键词搜索
 """
 from src.models.case import Case, SimulatedSite, SiteType
+from src.domain.player_visibility import player_site
 
 
 class SiteService:
@@ -20,7 +21,7 @@ class SiteService:
         """从案件中获取指定类型的虚拟网站对象"""
         for site in case.sites:
             if site.site_type == site_type:
-                return site
+                return player_site(case, site)
         return None
 
     async def get_site_content(self, case: Case, site_type: SiteType) -> dict:

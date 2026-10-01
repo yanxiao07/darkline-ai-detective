@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.engine import get_db
+from src.domain.player_visibility import player_site
 from src.services.case_service import case_service
 from src.services.investigation_service import investigation_service
 from src.agent.case_generator import CaseGenerator
@@ -158,6 +159,7 @@ async def get_case(case_id: str, investigation_id: str | None = None,
     data["deduction_count"] = len(case.deductions)
     data["clues"] = [clue for clue in data["clues"] if clue["tier"] < 2 or clue["id"] in discovered]
     data["deductions"] = [chain for chain in data["deductions"] if chain["result_clue_id"] in discovered]
+    data["sites"] = [player_site(case, site).model_dump() for site in case.sites]
     for character in data["characters"]:
         if character.get("role_in_case") == CharacterRole.PERPETRATOR.value:
             character["role_in_case"] = CharacterRole.SUSPECT.value

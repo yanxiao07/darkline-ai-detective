@@ -1,10 +1,56 @@
 import asyncio
+import json
+from types import SimpleNamespace
 
 from src.agent.case_generator import CaseGenerator
 from src.models.case import CharacterRole, CrimeType, Difficulty
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho
 from tests.test_case_validator import make_case
+
+
+def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
+    generator = CaseGenerator.__new__(CaseGenerator)
+    fixture = make_case()
+    base = [clue.model_dump() for clue in fixture.clues]
+    for index, clue in enumerate(base):
+        clue["site_type"] = "email" if index < 3 else "bank"
+    site_prompts = []
+
+    async def no_history(*args, **kwargs):
+        return []
+
+    async def previous():
+        return {"avoidance_context": "", "titles": []}
+
+    async def generate(system, user, *, max_tokens=None, stage=""):
+        if stage == "skeleton":
+            return json.dumps({"title": "测试档案", "relevant_sites": ["email", "bank", "police_db"],
+                               "hidden_truth": {"perpetrator": "Lin Mei", "motive": "Debt", "method": "Forgery"}})
+        if stage == "characters":
+            return json.dumps([person.model_dump() for person in fixture.characters])
+        if stage == "timeline":
+            return "[]"
+        if stage.startswith("clues"):
+            return json.dumps({"clues": base, "deductions": [{
+                "requires": [base[0]["title"], base[1]["title"]],
+                "result": {"title": "隐藏推理结论", "description": "只在联想之后出现", "site_type": "email", "tier": 2},
+            }]})
+        if stage.startswith("site:"):
+            site_prompts.append(user)
+            return '[{"block_type":"noise","title":"日常记录","raw_content":"背景","linked_clue_ids":[]}]'
+        return "另一份测试档案"
+
+    generator._agenerate = generate
+    generator._load_previous_cases = previous
+    generator.world_echo_service = SimpleNamespace(recent_echoes=no_history)
+    case = asyncio.run(generator.generate_case(Difficulty.EASY, CrimeType.FRAUD))
+    inferred = next(clue for clue in case.clues if clue.tier == 2)
+    assert all(inferred.title not in prompt for prompt in site_prompts)
+    blocks = [block for site in case.sites for block in site.content_blocks]
+    assert all(inferred.id not in block.linked_clue_ids for block in blocks)
+    embedded = {clue_id for block in blocks for clue_id in block.linked_clue_ids}
+    assert {clue.id for clue in case.clues if clue.tier == 1} <= embedded
 
 
 def build_clues(data: list[dict]):

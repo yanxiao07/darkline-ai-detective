@@ -34,7 +34,7 @@ async def get_site_content(inv_id: str, site_type: str, db: AsyncSession = Depen
 
     # Add clue metadata for frontend
     clue_map = {c.id: {"title": c.title, "difficulty": c.difficulty_to_find, "tags": c.tags}
-                for c in case.clues}
+                for c in case.clues if c.tier < 2 and c.site_type == st}
     content["clue_metadata"] = clue_map
 
     return content

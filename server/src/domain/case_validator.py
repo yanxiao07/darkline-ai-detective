@@ -83,8 +83,8 @@ def validate_case(case: Case) -> list[str]:
 
     # 联想链完整性：requires/result 引用必须存在，结果线索等级必须 >= 2
     for chain in case.deductions:
-        if len(chain.requires) < 2:
-            issues.append(f"deduction {chain.id} requires at least 2 clues")
+        if not 2 <= len(chain.requires) <= 3 or len(set(chain.requires)) != len(chain.requires):
+            issues.append(f"deduction {chain.id} requires 2-3 distinct clues")
         for required_id in chain.requires:
             if required_id not in clue_ids:
                 issues.append(f"deduction {chain.id} references missing clue {required_id}")
@@ -94,6 +94,19 @@ def validate_case(case: Case) -> list[str]:
             result_clue = next(c for c in case.clues if c.id == chain.result_clue_id)
             if result_clue.tier < 2:
                 issues.append(f"deduction {chain.id} result clue must have tier >= 2")
+
+    inferred_ids = {clue.id for clue in case.clues if clue.tier >= 2}
+    if inferred_ids & embedded:
+        issues.append("deduction results must not be embedded in site content")
+    reachable = clue_ids - inferred_ids
+    while True:
+        unlocked = {chain.result_clue_id for chain in case.deductions if set(chain.requires) <= reachable}
+        updated = reachable | unlocked
+        if updated == reachable:
+            break
+        reachable = updated
+    for clue_id in inferred_ids - reachable:
+        issues.append(f"deduction result {clue_id} is unreachable from base clues")
 
     for relation in (case.solution.truth_graph.supporting_edges
                      if case.solution.truth_graph else []):
