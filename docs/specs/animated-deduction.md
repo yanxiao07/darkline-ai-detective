@@ -48,6 +48,7 @@ cd server
 cd ..\client
 npm run lint
 npm run build
+npm run test:unit
 npm run test:e2e
 ```
 
@@ -63,4 +64,27 @@ npm run test:e2e
 
 ## 验证记录
 
-待实现后填写。
+2026-10-01 完成这一轮增量，位于 `feature/animated-deduction`；尚未制作新发布包。
+
+- [x] 教程案基础线索 → 推理判断 → 核心线索，两层可连续解锁；推理链可回看，回看不发送解锁请求。
+- [x] 基础证据可直接从目录组合；命中后来源、结论与「推导」连线自动上墙。
+- [x] 生成站点与归档补嵌只接收基础线索；校验拒绝四输入、重复输入、不可达链和站点内的高级结论。
+- [x] 旧案卷通过 `player_site` 展示投影隐藏过早发布的结论；混合块里的基础证据保留为旧案卷基础记录，不改写原文件。
+- [x] 并发取证与联想合并结果；过期请求不能跨调查写入，图片刷新不覆盖新解锁的链。
+- [x] 工作区快照顺序写入，成功舞台等待上墙快照保存；立即刷新仍恢复两层卡片和四条推导连线。同步失败保留已解锁结论，提示重试保存。
+- [x] 请求失败、未命中、重复点击、等待时 Esc 关闭、音频不可用均有回归；关闭舞台不取消已提交的推理。
+- [x] 390/768/1440px 实际 Chromium 验证，无页面横向溢出；原生模态键盘焦点、Esc 和减少动画验证通过。鼠标与触控共用 Pointer Events 拖动，触控硬件尚未单独实测。
+- [x] 两张原创静态装饰图接入；图片加载正常，底色保留。详见 [素材与提示词](animated-deduction-assets.md)。
+
+最终检查：后端 `pytest` **99 passed**；前端状态回归 **8 passed**；浏览器回归 **9 passed**；`npm run lint`、`npm run build`、`python -m compileall -q src` 通过。后端两条既有依赖弃用警告未影响测试。浏览器回归使用独立临时 SQLite 和案件目录，正常流程调用实际 API，仅外部模型分析替换为离线实现。
+
+此次新增的测试开发依赖为 `@playwright/test`（Apache-2.0），未引入运行时动画库。构建 JS 476.48 kB（gzip 143.30 kB）。官方 npm registry 审计报告 7 个既有依赖告警，相关版本均与本轮之前一致；记录在 [架构评估](architecture-review-2026-10-01.md)，本轮不将测试通过等同于发布安全验收。
+
+审查覆盖正确性、可读性、模块边界、输入与信息可见性、构建成本。发现并修复的保存窗口根因是：结论接口已返回，但工作区的 250ms 防抖尚未发送，刷新取消了该计时器；改为推理成功时等待顺序保存，并保留快速刷新的浏览器回归。原有调查启动竞态、JSON 图片写回协调和依赖升级留在后续架构清单。
+
+预览：
+
+![动画推理舞台](../screenshots/13-animated-deduction.png)
+![两层推理板](../screenshots/14-layered-evidence-board.png)
+![原创大厅装饰](../screenshots/15-original-archive-art.png)
+![手机推理舞台](../screenshots/16-mobile-deduction.png)

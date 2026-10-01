@@ -27,6 +27,10 @@
 
 > 当前版本：`v0.2.2`。项目仍在持续迭代中，欢迎通过 Issue 提交 bug、玩法建议和生成质量反馈。
 
+源码新增迭代（尚未发布）：多级联想现在通过「纸卡收拢 → 红线交汇 → 新判断揭示」呈现，已解锁判断可继续参与下一层推理，并可回看。大厅与推理舞台接入两张原创档案装饰图。详见 [实施与验收](docs/specs/animated-deduction.md)、[结构评估](docs/specs/architecture-review-2026-10-01.md) 和 [素材提示词](docs/specs/animated-deduction-assets.md)。
+
+![源码新增的联想推理舞台](docs/screenshots/13-animated-deduction.png)
+
 ## 目录
 
 - [项目简介](#项目简介)
@@ -306,6 +310,8 @@ darkline-ai-detective/
 | `npm run dev` | 只启动 Vite 前端 |
 | `npm run lint` | 检查前端代码规范 |
 | `npm run build` | 构建前端静态文件 |
+| `npm run test:unit` | 运行调查状态与保存顺序回归 |
+| `npm run test:e2e` | 启动隔离服务，验证联想推理与三个屏幕尺寸 |
 | `python -m pytest -q` | 运行后端测试 |
 | `python -m compileall src` | 检查后端源码是否可编译 |
 
@@ -319,6 +325,8 @@ npm run build
 cd ..\server
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+
+首次运行浏览器回归前，在 `client/` 执行 `npx playwright install chromium`，并确保 `server/.venv` 已安装后端依赖。回归使用3100/8100端口和独立临时数据目录，不会写入玩家的调查数据；可通过 `DARKLINE_TEST_PYTHON` 指定 Python 路径。
 
 ### 生成流程概览
 
@@ -410,6 +418,7 @@ Pexels 直接提供现成图片，通常比每张图调用生图模型更快、�
 - [ ] 更完整的线索支持、冲突和依赖关系
 - [ ] 案件生成阶段的局部重试、超时和取消
 - [ ] 浏览器端核心调查流程回归测试
+- [x] 多级联想动画、刷新/回看、失败重试和三个屏幕尺寸的浏览器回归（源码已完成，待发布）
 - [ ] 更多可配置的信息源和案件主题
 
 已实现功能的详细边界和后续设计记录在 [docs/specs/](docs/specs/) 中；其中带有“规划”或“待实现”标记的内容不代表当前版本已经提供。
