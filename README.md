@@ -31,6 +31,10 @@
 
 ![源码新增的联想推理舞台](docs/screenshots/13-animated-deduction.png)
 
+源码还提供「雪线旅馆」短篇音画试玩：从大厅进入，或访问前端的 `/atmosphere`。三张原创场景图配慢镜头、飘雪与独立风声，通过两份网页记录举证追问，获得一段补充证词。默认配乐改为跨场景持续的原创程序谱，设置页可分别调整音量与环境声。本段为固定剧本切片，完整案件和真实角色 Agent 尚待接入。见 [规格与验收](docs/specs/atmosphere-audio.md)、[素材与试听说明](docs/specs/atmosphere-assets.md)。
+
+![雪线旅馆音画试玩](docs/screenshots/17-snowbound-preview.png)
+
 ## 目录
 
 - [项目简介](#项目简介)
