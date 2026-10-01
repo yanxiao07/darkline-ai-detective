@@ -5,11 +5,11 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
-import { getBgmPreference, setBgmPreference, fetchCustomTracks, type BgmPreference, type CustomTrack } from '../services/audioManager'
+import { getBgmPreference, setBgmPreference, fetchCustomTracks, getVolumes, setVolume, getEnvEnabled, setEnvEnabled, type BgmPreference, type CustomTrack } from '../services/audioManager'
 import { Icons } from '../components/ui/icons'
 
 const BGM_OPTIONS: { key: BgmPreference; label: string; desc: string }[] = [
-  { key: 'scene', label: '程序氛围（跟随场景）', desc: '大厅、调查与各站点使用各自的合成环境音' },
+  { key: 'scene', label: '暗线 · 缓慢悬疑', desc: '原创缓慢和弦、柔和音符与空间回响；跨页面连续播放，适合长时间阅读' },
   { key: 'horror', label: '阴森谜案', desc: '低回的恐怖氛围循环，适合深夜调查（CC BY 3.0, OpenGameArt）' },
   { key: 'dark', label: '深夜惊悚', desc: '压抑的黑暗环境音，逼近真相时的沉浸之选（CC0, OpenGameArt）' },
   { key: 'investigations', label: '悬疑调查', desc: 'Kevin MacLeod "Investigations"，紧张的悬疑调查曲' },
@@ -92,6 +92,8 @@ export default function SettingsPage() {
   const [extraBodyText, setExtraBodyText] = useState('{}')
   const [formError, setFormError] = useState<string | null>(null)
   const [bgm, setBgm] = useState<BgmPreference>(() => getBgmPreference())
+  const [volumes, updateVolumes] = useState(getVolumes)
+  const [environment, updateEnvironment] = useState(getEnvEnabled)
   const [imageLlm, setImageLlm] = useState<ImageLLM>({ enabled: false, api_key: '', base_url: '', model: '', size: '1024x1024' })
   const [pexels, setPexels] = useState<Pexels>({ enabled: false, api_key: '' })
   const [pexelsTesting, setPexelsTesting] = useState(false)
@@ -435,6 +437,26 @@ export default function SettingsPage() {
         <section className="set-section" aria-labelledby="set-bgm-title">
           <h2 className="set-section-title" id="set-bgm-title"><Icons.volume size={16} />背景音乐</h2>
           <p className="set-section-desc">选择调查时的背景氛围，可随时切换或关闭；取证与界面音效不受影响</p>
+          <div className="set-row">
+            <div className="set-col">
+              <label className="set-label" htmlFor="audio-master">总音量 · {Math.round(volumes.master * 100)}%</label>
+              <input id="audio-master" type="range" min="0" max="1" step="0.01" value={volumes.master} onChange={event => {
+                const next = { ...volumes, master: Number(event.target.value) }
+                updateVolumes(next); setVolume(next.master, next.effects)
+              }} />
+            </div>
+            <div className="set-col">
+              <label className="set-label" htmlFor="audio-effects">操作音效 · {Math.round(volumes.effects * 100)}%</label>
+              <input id="audio-effects" type="range" min="0" max="1" step="0.01" value={volumes.effects} onChange={event => {
+                const next = { ...volumes, effects: Number(event.target.value) }
+                updateVolumes(next); setVolume(next.master, next.effects)
+              }} />
+            </div>
+          </div>
+          <label className="set-label" style={{ display: 'flex', gap: 10, marginBottom: 16 }}>
+            <input type="checkbox" checked={environment} onChange={event => { updateEnvironment(event.target.checked); setEnvEnabled(event.target.checked) }} />
+            播放案件环境声（独立于配乐，仅在设定中有相应天气时播放）
+          </label>
           <div className="set-bgm-list" role="radiogroup" aria-label="背景音乐">
             {BGM_OPTIONS.map(opt => (
               <button

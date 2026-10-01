@@ -5,7 +5,7 @@ import { ShadowDiagram } from './ShadowDiagram'
 import type { CaseListItem } from '../../types'
 
 const BGM_LABELS: Record<Exclude<BgmPreference, `custom:${string}`>, string> = {
-  scene: '程序氛围（跟随场景）',
+  scene: '暗线 · 缓慢悬疑',
   horror: '阴森谜案',
   dark: '深夜惊悚',
   investigations: '悬疑调查',

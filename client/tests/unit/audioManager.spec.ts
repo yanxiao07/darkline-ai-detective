@@ -17,14 +17,21 @@ class FakeAudio {
 }
 
 let unavailable = false
+let oscillatorCount = 0
 class FakeContext {
   state = 'running'
   currentTime = 0
   destination = {}
+  sampleRate = 8000
   constructor() { if (unavailable) throw new Error('audio unavailable') }
   createGain() {
-    return { connect() {}, disconnect() {}, gain: { value: 0, setTargetAtTime() {}, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} } }
+    return { connect() {}, disconnect() {}, gain: { value: 0, setTargetAtTime() {}, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} } }
   }
+  createBuffer(_channels: number, length: number) { return { getChannelData: () => new Float32Array(length) } }
+  createBufferSource() { return { connect() {}, disconnect() {}, start() {}, stop() {} } }
+  createBiquadFilter() { return { connect() {}, disconnect() {}, Q: { value: 0 }, frequency: { value: 0, setTargetAtTime() {} } } }
+  createConvolver() { return { connect() {}, disconnect() {} } }
+  createOscillator() { oscillatorCount++; return { connect() {}, disconnect() {}, start() {}, stop() {}, frequency: { value: 0 } } }
   resume() { return Promise.resolve() }
   suspend() { return Promise.resolve() }
   close() { return Promise.resolve() }
@@ -42,6 +49,7 @@ test.beforeEach(() => {
   if (audio.getMuted()) audio.toggleMute()
   audio.setVolume(0.16, 0.22)
   FakeAudio.instances = []
+  oscillatorCount = 0
 })
 
 test.afterEach(() => { audio.stopAllAudio() })
@@ -81,4 +89,21 @@ test('unavailable audio context cannot break mute, volume or sampled sounds', ()
   expect(() => audio.toggleMute()).not.toThrow()
   expect(() => audio.playUiSound('open-site')).not.toThrow()
   expect(FakeAudio.instances.at(-1)?.src).toContain('page-turn.wav')
+})
+
+test('procedural music changes colour without recreating voices across scenes', () => {
+  audio.setBgmPreference('scene')
+  audio.playLobbyAmbient()
+  const voices = oscillatorCount
+  expect(voices).toBeGreaterThan(0)
+  audio.playInvestigationAmbient()
+  expect(oscillatorCount).toBe(voices)
+  audio.setEnvEnabled(true)
+  expect(oscillatorCount).toBe(voices)
+})
+
+test('cases without an explicit weather profile do not acquire rain', () => {
+  audio.setEnvEnabled(true)
+  audio.playInvestigationAmbient()
+  expect(FakeAudio.instances.some(item => item.src.endsWith('rain.mp3'))).toBe(false)
 })

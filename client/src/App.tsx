@@ -11,6 +11,8 @@
  * 通过 useParams() 获取 URL 参数，useNavigate() 编程式导航。
  */
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { useEffect } from 'react'
+import { unlockAudio } from './services/audioManager'
 import LobbyPage from './pages/LobbyPage'
 import InvestigationPage from './pages/InvestigationPage'
 import HistoryPage from './pages/HistoryPage'
@@ -18,6 +20,14 @@ import SettingsPage from './pages/SettingsPage'
 import EvidenceWallPage from './pages/EvidenceWallPage'
 
 export default function App() {
+  useEffect(() => {
+    window.addEventListener('pointerdown', unlockAudio)
+    window.addEventListener('keydown', unlockAudio)
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio)
+      window.removeEventListener('keydown', unlockAudio)
+    }
+  }, [])
   return (
     <BrowserRouter>
       <Routes>

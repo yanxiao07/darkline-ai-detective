@@ -2,10 +2,11 @@
  * 场景化音频管理器 — Web Audio API 程序化生成
  * ==========================================
  *
- * 不依赖外部音频文件：用振荡器、噪声、滤波器合成 BGM 与 UI 音效。
+ * 持续的原创程序配乐、可选文件曲目和独立环境层。
  * 支持大厅/调查/站点/结案 BGM，按钮/线索/推理等短音效。
  */
 import type { SiteType } from '../types'
+import { createProceduralScore, type ScoreScene } from './proceduralScore'
 
 type UiSoundKind =
   | 'button' | 'open-site' | 'close-site' | 'discover-clue' | 'record-clue'
@@ -40,13 +41,17 @@ function getCtx(): AudioContext | null {
     sfxGain.connect(masterGain)
     masterGain.connect(ctx.destination)
   }
-  if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+  if (ctx.state === 'suspended' && (typeof navigator === 'undefined' || navigator.userActivation?.isActive)) {
+    void ctx.resume().catch(() => {})
+  }
   return ctx
 }
 
 function addTimer(id: number) { timers.push(id); return id }
 
 function stopSceneNodes() {
+  score?.stop()
+  score = null
   timers.forEach(id => clearInterval(id))
   timers = []
   currentNodes.forEach(n => {
@@ -58,49 +63,9 @@ function stopSceneNodes() {
 
 function stopAll() {
   stopRainAudio()
+  stopWindLayer()
   stopBgmAudio()
   stopSceneNodes()
-}
-
-function connectBgm(node: AudioNode) { node.connect(bgmGain!); currentNodes.push(node) }
-function connectSfx(node: AudioNode) { node.connect(sfxGain!) }
-
-/** 棕色噪声，比白噪声低沉。 */
-function brownNoise(audioCtx: AudioContext, vol = 0.07, cutoff = 320): AudioNode {
-  const bufferSize = 4096
-  const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate)
-  const data = buffer.getChannelData(0)
-  let lastOut = 0
-  for (let i = 0; i < bufferSize; i++) {
-    const white = Math.random() * 2 - 1
-    lastOut = (lastOut + 0.02 * white) / 1.02
-    data[i] = lastOut * 3.5
-  }
-  const source = audioCtx.createBufferSource()
-  source.buffer = buffer
-  source.loop = true
-  const filter = audioCtx.createBiquadFilter()
-  filter.type = 'lowpass'
-  filter.frequency.value = cutoff
-  const gain = audioCtx.createGain()
-  gain.gain.value = vol
-  source.connect(filter)
-  filter.connect(gain)
-  source.start()
-  currentNodes.push(source, filter, gain)
-  return gain
-}
-
-function drone(audioCtx: AudioContext, freq: number, vol = 0.05, type: OscillatorType = 'sine') {
-  const osc = audioCtx.createOscillator()
-  osc.type = type
-  osc.frequency.value = freq
-  const gain = audioCtx.createGain()
-  gain.gain.value = vol
-  osc.connect(gain)
-  connectBgm(gain)
-  osc.start()
-  currentNodes.push(osc)
 }
 
 function pulse(audioCtx: AudioContext, freq: number, vol: number, dur: number, dest: AudioNode = sfxGain!) {
@@ -115,46 +80,13 @@ function pulse(audioCtx: AudioContext, freq: number, vol: number, dur: number, d
   osc.start()
   osc.stop(audioCtx.currentTime + dur)
   currentNodes.push(osc, gain)
+  osc.onended = () => {
+    osc.disconnect()
+    gain.disconnect()
+    currentNodes = currentNodes.filter(node => node !== osc && node !== gain)
+  }
 }
 
-function chime(audioCtx: AudioContext, freq: number, time: number, vol = 0.045) {
-  const osc = audioCtx.createOscillator()
-  osc.type = 'triangle'
-  osc.frequency.value = freq
-  const gain = audioCtx.createGain()
-  gain.gain.setValueAtTime(vol, time)
-  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.8)
-  const filter = audioCtx.createBiquadFilter()
-  filter.type = 'bandpass'
-  filter.frequency.value = freq
-  filter.Q.value = 5
-  osc.connect(filter)
-  filter.connect(gain)
-  gain.connect(bgmGain!)
-  osc.start(time)
-  osc.stop(time + 0.8)
-  currentNodes.push(osc, gain, filter)
-}
-
-function tick(audioCtx: AudioContext, freq = 260, vol = 0.025) {
-  const osc = audioCtx.createOscillator()
-  osc.type = 'square'
-  osc.frequency.value = freq + Math.random() * 80
-  const gain = audioCtx.createGain()
-  gain.gain.setValueAtTime(vol, audioCtx.currentTime)
-  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04)
-  osc.connect(gain)
-  connectSfx(gain)
-  osc.start()
-  osc.stop(audioCtx.currentTime + 0.04)
-  currentNodes.push(osc, gain)
-}
-
-function startSparseTicks(audioCtx: AudioContext, everyMs: number, burst = 3, freq = 260) {
-  addTimer(window.setInterval(() => {
-    for (let i = 0; i < burst; i++) window.setTimeout(() => tick(audioCtx, freq), i * 120)
-  }, everyMs))
-}
 
 /* ── 背景音乐偏好 ──────────────────────────────────────────────
  * 'scene'          程序氛围（默认）：大厅/调查/各站点使用各自的合成环境音
@@ -204,7 +136,7 @@ export function getBgmLabel(pref: BgmPreference): string | null {
 }
 
 let bgmPref: BgmPreference = 'scene'
-let currentScene: 'lobby' | 'investigation' | SiteType | null = null
+let currentScene: 'lobby' | 'investigation' | 'snowbound' | SiteType | null = null
 let bgmAudio: HTMLAudioElement | null = null
 let bgmFile: string | null = null
 
@@ -251,68 +183,36 @@ export function setBgmPreference(pref: BgmPreference): void {
   startForScene(currentScene)
 }
 
-// 场景化程序氛围（原有行为）
-function startLobbyScene(): void {
-  stopAll()
-  const c = getCtx()
-  if (!c) return
-  connectBgm(brownNoise(c, 0.055, 260))
-  drone(c, 55, 0.045)
-  drone(c, 82.4, 0.025)
-  drone(c, 110, 0.016)
-  ;[262, 330, 392, 523].forEach((f, i) => chime(c, f, c.currentTime + i * 2.4, 0.035))
-  addTimer(window.setInterval(() => chime(c, [262, 330, 392, 294][Math.floor(Math.random() * 4)], c.currentTime, 0.03), 11000))
-}
+let score: ReturnType<typeof createProceduralScore> | null = null
 
-function startInvestigationScene(): void {
-  stopAll()
+function startScore(scene: ScoreScene): void {
+  stopBgmAudio()
   const c = getCtx()
   if (!c) return
-  connectBgm(brownNoise(c, 0.07, 280))
-  drone(c, 49, 0.055)
-  drone(c, 73.4, 0.025)
-  addTimer(window.setInterval(() => pulse(c, 42, 0.08, 0.28, bgmGain!), 1250))
-  startSparseTicks(c, 15000, 4, 220)
-}
-
-function startSiteScene(siteType: SiteType): void {
-  stopAll()
-  const c = getCtx()
-  if (!c) return
-  switch (siteType) {
-    case 'email':
-      connectBgm(brownNoise(c, 0.035, 520)); drone(c, 120, 0.012); startSparseTicks(c, 7000, 5, 310); break
-    case 'chat':
-      connectBgm(brownNoise(c, 0.03, 460)); drone(c, 96, 0.012); addTimer(window.setInterval(() => playUiSound('open-site'), 12000)); break
-    case 'social':
-      connectBgm(brownNoise(c, 0.032, 650)); drone(c, 140, 0.012, 'triangle'); break
-    case 'news':
-      connectBgm(brownNoise(c, 0.028, 700)); drone(c, 88, 0.014); startSparseTicks(c, 10000, 2, 180); break
-    case 'police_db':
-      connectBgm(brownNoise(c, 0.065, 240)); drone(c, 46, 0.05); drone(c, 92, 0.018, 'sawtooth'); break
-    case 'bank':
-      connectBgm(brownNoise(c, 0.025, 580)); drone(c, 132, 0.012); addTimer(window.setInterval(() => chime(c, 880, c.currentTime, 0.018), 9000)); break
-    default:
-      startInvestigationScene()
+  if (!score) {
+    score = createProceduralScore(c, bgmGain!)
+    score.schedule()
+    addTimer(window.setInterval(() => score?.schedule(), 1000))
   }
+  score.setScene(scene)
 }
 
-function startForScene(scene: 'lobby' | 'investigation' | SiteType | null): void {
+function startForScene(scene: 'lobby' | 'investigation' | 'snowbound' | SiteType | null): void {
   if (!scene) { stopAll(); return }
   if (bgmPref === 'off') {
     stopBgmAudio()
     stopSceneNodes()
   } else if (bgmPref !== 'scene') {
     startFileTheme(bgmPref)
-  } else if (scene === 'lobby') startLobbyScene()
-  else if (scene === 'investigation') startInvestigationScene()
-  else startSiteScene(scene)
+  } else startScore(scene === 'lobby' ? 'lobby' : scene === 'snowbound' ? 'snowbound' : 'investigation')
   syncEnvironment(scene)
 }
 
 function syncEnvironment(scene = currentScene): void {
-  if (envEnabled && scene === 'investigation') startRainLayer()
+  if (envEnabled && weather === 'rain' && scene === 'investigation') startRainLayer()
   else stopRainAudio()
+  if (envEnabled && scene === 'snowbound') startWindLayer()
+  else stopWindLayer()
 }
 
 export function playLobbyAmbient(): void {
@@ -320,7 +220,8 @@ export function playLobbyAmbient(): void {
   startForScene(currentScene)
 }
 
-export function playInvestigationAmbient(): void {
+export function playInvestigationAmbient(profile: 'none' | 'rain' = 'none'): void {
+  weather = profile
   currentScene = 'investigation'
   startForScene(currentScene)
 }
@@ -330,9 +231,57 @@ export function playSiteAmbient(siteType: SiteType | null): void {
   startForScene(currentScene)
 }
 
+/** Explicitly started by the preview's sound button. Saved music choice is retained. */
+export async function playSnowboundAmbient(): Promise<void> {
+  currentScene = 'snowbound'
+  startForScene(currentScene)
+  const c = getCtx()
+  if (!c) throw new Error('当前浏览器无法开启声音，可继续无声试玩。')
+  await c.resume()
+}
+
+export function setAtmosphereTension(value: boolean): void { score?.setTension(value) }
+
+let windNodes: AudioNode[] = []
+
+function startWindLayer(): void {
+  if (windNodes.length) return
+  const c = getCtx()
+  if (!c) return
+  const buffer = c.createBuffer(1, c.sampleRate * 6, c.sampleRate)
+  const samples = buffer.getChannelData(0)
+  let previous = 0
+  for (let i = 0; i < samples.length; i++) {
+    previous = (previous + (Math.random() * 2 - 1) * 0.02) / 1.02
+    samples[i] = previous * 3 * Math.sin(Math.PI * i / samples.length) ** 2
+  }
+  const source = c.createBufferSource()
+  const filter = c.createBiquadFilter()
+  const gain = c.createGain()
+  source.buffer = buffer
+  source.loop = true
+  filter.type = 'lowpass'
+  filter.frequency.value = 650
+  gain.gain.value = 0.28
+  source.connect(filter)
+  filter.connect(gain)
+  gain.connect(masterGain!)
+  source.start()
+  windNodes = [source, filter, gain]
+}
+
+function stopWindLayer(): void {
+  windNodes.forEach(node => {
+    try { (node as AudioScheduledSourceNode).stop?.() } catch { /* already stopped */ }
+    node.disconnect()
+  })
+  windNodes = []
+}
+
 /* ── 环境音效（场景氛围层） ────────────────────────────────────
  * 雨声采样 + 各场景合成底噪。独立于背景音乐，可在侧栏开关。
  */
+let weather: 'none' | 'rain' = 'none'
 let envEnabled = true
 let rainAudio: HTMLAudioElement | null = null
 
@@ -439,7 +388,16 @@ export function toggleMute(): boolean {
 
 export function getMuted(): boolean { return isMuted }
 
+export function getVolumes() { return { master: masterVolume, effects: sfxVolume } }
+
+export function unlockAudio(): void {
+  if (ctx?.state === 'suspended') void ctx.resume().catch(() => {})
+  if (bgmAudio?.paused) void bgmAudio.play().catch(() => {})
+  if (rainAudio?.paused) void rainAudio.play().catch(() => {})
+}
+
 export function stopAllAudio(): void {
   stopAll()
+  currentScene = null
   if (ctx) { void ctx.close().catch(() => {}); ctx = null; masterGain = null; bgmGain = null; sfxGain = null }
 }
