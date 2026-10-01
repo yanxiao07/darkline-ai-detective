@@ -27,9 +27,9 @@ try {
   sfxVolume = Number(localStorage.getItem('audio_sfx_volume') || sfxVolume)
 } catch { /* ignore */ }
 
-function getCtx(): AudioContext {
+function getCtx(): AudioContext | null {
   if (!ctx) {
-    ctx = new AudioContext()
+    try { ctx = new AudioContext() } catch { return null }
     masterGain = ctx.createGain()
     bgmGain = ctx.createGain()
     sfxGain = ctx.createGain()
@@ -40,15 +40,13 @@ function getCtx(): AudioContext {
     sfxGain.connect(masterGain)
     masterGain.connect(ctx.destination)
   }
-  if (ctx.state === 'suspended') ctx.resume()
+  if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
   return ctx
 }
 
 function addTimer(id: number) { timers.push(id); return id }
 
-function stopAll() {
-  stopRainAudio()
-  stopBgmAudio()
+function stopSceneNodes() {
   timers.forEach(id => clearInterval(id))
   timers = []
   currentNodes.forEach(n => {
@@ -56,6 +54,12 @@ function stopAll() {
     try { n.disconnect() } catch { /* ignore */ }
   })
   currentNodes = []
+}
+
+function stopAll() {
+  stopRainAudio()
+  stopBgmAudio()
+  stopSceneNodes()
 }
 
 function connectBgm(node: AudioNode) { node.connect(bgmGain!); currentNodes.push(node) }
@@ -202,6 +206,7 @@ export function getBgmLabel(pref: BgmPreference): string | null {
 let bgmPref: BgmPreference = 'scene'
 let currentScene: 'lobby' | 'investigation' | SiteType | null = null
 let bgmAudio: HTMLAudioElement | null = null
+let bgmFile: string | null = null
 
 function stopBgmAudio(): void {
   if (bgmAudio) {
@@ -209,6 +214,7 @@ function stopBgmAudio(): void {
     bgmAudio.src = ''
     bgmAudio = null
   }
+  bgmFile = null
 }
 
 function syncBgmAudioVolume(): void {
@@ -217,13 +223,15 @@ function syncBgmAudioVolume(): void {
 
 // 开源曲目：HTMLAudioElement 循环播放，音量跟随主音量与静音开关
 function startFileTheme(theme: Exclude<BgmPreference, 'scene' | 'off'>): void {
-  stopAll()
   const file = resolveTrackFile(theme)
+  if (file === bgmFile && bgmAudio) return
+  stopAll()
   if (!file) return
   const audio = new Audio(file)
   audio.loop = true
   audio.volume = isMuted ? 0 : masterVolume
   bgmAudio = audio
+  bgmFile = file
   audio.play().catch(() => {
     // 浏览器自动播放策略拦截：等待下一次用户手势触发的场景切换再试
   })
@@ -247,6 +255,7 @@ export function setBgmPreference(pref: BgmPreference): void {
 function startLobbyScene(): void {
   stopAll()
   const c = getCtx()
+  if (!c) return
   connectBgm(brownNoise(c, 0.055, 260))
   drone(c, 55, 0.045)
   drone(c, 82.4, 0.025)
@@ -258,17 +267,18 @@ function startLobbyScene(): void {
 function startInvestigationScene(): void {
   stopAll()
   const c = getCtx()
+  if (!c) return
   connectBgm(brownNoise(c, 0.07, 280))
   drone(c, 49, 0.055)
   drone(c, 73.4, 0.025)
   addTimer(window.setInterval(() => pulse(c, 42, 0.08, 0.28, bgmGain!), 1250))
   startSparseTicks(c, 15000, 4, 220)
-  startRainLayer() // 雨夜案件的氛围底噪
 }
 
 function startSiteScene(siteType: SiteType): void {
   stopAll()
   const c = getCtx()
+  if (!c) return
   switch (siteType) {
     case 'email':
       connectBgm(brownNoise(c, 0.035, 520)); drone(c, 120, 0.012); startSparseTicks(c, 7000, 5, 310); break
@@ -288,22 +298,21 @@ function startSiteScene(siteType: SiteType): void {
 }
 
 function startForScene(scene: 'lobby' | 'investigation' | SiteType | null): void {
-  if (!envEnabled) { stopAll(); return }
+  if (!scene) { stopAll(); return }
   if (bgmPref === 'off') {
-    // 背景音乐关闭，但环境音效层（雨声）在调查时仍然播放
-    stopAll()
-    if (scene === 'investigation') startRainLayer()
-    return
-  }
-  if (bgmPref !== 'scene') {
+    stopBgmAudio()
+    stopSceneNodes()
+  } else if (bgmPref !== 'scene') {
     startFileTheme(bgmPref)
-    if (scene === 'investigation') startRainLayer()
-    return
-  }
-  if (scene === 'lobby') startLobbyScene()
+  } else if (scene === 'lobby') startLobbyScene()
   else if (scene === 'investigation') startInvestigationScene()
-  else if (scene) startSiteScene(scene)
-  else stopAll()
+  else startSiteScene(scene)
+  syncEnvironment(scene)
+}
+
+function syncEnvironment(scene = currentScene): void {
+  if (envEnabled && scene === 'investigation') startRainLayer()
+  else stopRainAudio()
 }
 
 export function playLobbyAmbient(): void {
@@ -336,8 +345,7 @@ export function getEnvEnabled(): boolean { return envEnabled }
 export function setEnvEnabled(enabled: boolean): void {
   envEnabled = enabled
   try { localStorage.setItem('audio_env', String(enabled)) } catch { /* ignore */ }
-  // 立即按新开关重启当前场景环境音
-  startForScene(currentScene)
+  syncEnvironment()
 }
 
 function stopRainAudio(): void {
@@ -354,7 +362,7 @@ function syncRainVolume(): void {
 
 // 雨声采样：雨夜案件的氛围底噪（CC0, OpenGameArt "Rain (loopable)"）
 function startRainLayer(): void {
-  stopRainAudio()
+  if (rainAudio) return
   const audio = new Audio('/audio/sfx/rain.mp3')
   audio.loop = true
   audio.volume = isMuted ? 0 : masterVolume * 0.55
@@ -374,13 +382,12 @@ const SFX_FILES: Partial<Record<UiSoundKind, string>> = {
 
 function playSfxFile(file: string, volume: number): void {
   const audio = new Audio(file)
-  audio.volume = isMuted ? 0 : Math.min(1, volume * 2.2)
+  audio.volume = isMuted ? 0 : Math.min(1, volume * 2.2 * masterVolume / 0.16 * sfxVolume / 0.22)
   audio.play().catch(() => { /* 忽略自动播放拦截 */ })
 }
 
 export function playUiSound(kind: UiSoundKind): void {
   if (isMuted) return
-  const c = getCtx()
   const map: Record<UiSoundKind, [number, number, number][]> = {
     button: [[420, 0.035, 0.07]],
     'open-site': [[660, 0.035, 0.08], [990, 0.02, 0.11]],
@@ -399,6 +406,8 @@ export function playUiSound(kind: UiSoundKind): void {
     playSfxFile(file, map[kind][0][1])
     return
   }
+  const c = getCtx()
+  if (!c) return
   map[kind].forEach(([freq, vol, dur], i) => window.setTimeout(() => pulse(c, freq, vol, dur), i * 70))
 }
 
@@ -410,8 +419,10 @@ export function setVolume(volume: number, sfx = sfxVolume): void {
     localStorage.setItem('audio_sfx_volume', String(sfxVolume))
   } catch { /* ignore */ }
   const c = getCtx()
-  masterGain?.gain.setTargetAtTime(isMuted ? 0 : masterVolume, c.currentTime, 0.1)
-  sfxGain?.gain.setTargetAtTime(sfxVolume, c.currentTime, 0.1)
+  if (c) {
+    masterGain?.gain.setTargetAtTime(isMuted ? 0 : masterVolume, c.currentTime, 0.1)
+    sfxGain?.gain.setTargetAtTime(sfxVolume, c.currentTime, 0.1)
+  }
   syncBgmAudioVolume()
   syncRainVolume()
 }
@@ -420,7 +431,7 @@ export function toggleMute(): boolean {
   isMuted = !isMuted
   try { localStorage.setItem('audio_muted', String(isMuted)) } catch { /* ignore */ }
   const c = getCtx()
-  masterGain?.gain.setTargetAtTime(isMuted ? 0 : masterVolume, c.currentTime, 0.1)
+  if (c) masterGain?.gain.setTargetAtTime(isMuted ? 0 : masterVolume, c.currentTime, 0.1)
   syncBgmAudioVolume()
   syncRainVolume()
   return isMuted
@@ -430,5 +441,5 @@ export function getMuted(): boolean { return isMuted }
 
 export function stopAllAudio(): void {
   stopAll()
-  if (ctx) { ctx.suspend(); ctx = null; masterGain = null; bgmGain = null; sfxGain = null }
+  if (ctx) { void ctx.close().catch(() => {}); ctx = null; masterGain = null; bgmGain = null; sfxGain = null }
 }
