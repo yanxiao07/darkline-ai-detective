@@ -178,7 +178,17 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     try {
       const data = await api.discoverClue(investigationId, clueId)
       if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
-      set(state => ({ discoveredClueIds: [...new Set([...state.discoveredClueIds, clueId])], error: null }))
+      const clue = data.clue as Clue
+      set(state => ({
+        discoveredClueIds: [...new Set([...state.discoveredClueIds, clue.id])],
+        caseData: state.caseData ? {
+          ...state.caseData,
+          clues: [...state.caseData.clues.filter(item => item.id !== clue.id), { ...clue, discovered: true }],
+          total_clues: data.total_clues,
+        } : null,
+        totalClues: data.total_clues,
+        error: null,
+      }))
       return { clue: data.clue as Clue, analysis: data.analysis }
     } catch (e: unknown) {
       if (get().investigationId === investigationId) set({ error: (e as Error).message })

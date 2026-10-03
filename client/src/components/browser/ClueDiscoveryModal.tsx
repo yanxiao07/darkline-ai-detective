@@ -1,6 +1,6 @@
 import { useUIStore, useInvestigationStore } from '../../stores/investigationStore'
 import { useTutorialStore } from '../../stores/tutorialStore'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Icons } from '../ui/icons'
 import { playerVisibleClueTags } from '../../types'
 
@@ -23,41 +23,55 @@ export default function ClueDiscoveryModal() {
 
 function ClueDiscoveryDialog() {
   const { clueDiscoveryModal, closeClueDiscovery } = useUIStore()
-  const { investigationId, discoveredClueIds, addClueToBoard, phase } = useInvestigationStore()
+  const { investigationId, discoveredClueIds, boardClues, addClueToBoard, phase } = useInvestigationStore()
   const [pinning, setPinning] = useState(false)
   const [recording, setRecording] = useState(false)
-  const [recorded, setRecorded] = useState(false)
+  const [error, setError] = useState('')
+  const pending = useRef(false)
 
   const { clue, analysis } = clueDiscoveryModal
   if (!clue) return null
 
-  const discovered = discoveredClueIds.includes(clue.id) || recorded
+  const discovered = discoveredClueIds.includes(clue.id)
+  const pinned = discovered && boardClues.some(card => card.clueId === clue.id)
   const archived = phase === 'case_closed'
 
-  const handleDiscover = async () => {
-    if (!investigationId || discovered || archived) return
+  const recordClue = async () => {
+    const store = useInvestigationStore.getState()
+    if (!investigationId || store.investigationId !== investigationId || store.phase === 'case_closed') return false
+    if (store.discoveredClueIds.includes(clue.id)) return true
     setRecording(true)
-    try {
-      await useInvestigationStore.getState().discoverClue(clue.id)
-      setRecorded(true)
+    const result = await store.discoverClue(clue.id)
+    setRecording(false)
+    if (result) {
       useTutorialStore.getState().checkAutoComplete('clue_discovered')
       useTutorialStore.getState().checkAutoComplete('clues_enough',
         () => useInvestigationStore.getState().discoveredClueIds.length >= 3
       )
-    } catch { /* handled by store */ }
-    setRecording(false)
+      return true
+    }
+    setError('线索未能记录，请重试。')
+    return false
   }
 
-  const handlePinToBoard = () => {
-    if (archived) return
+  const handleDiscover = async () => {
+    if (pending.current || archived || discovered) return
+    pending.current = true; setError('')
+    try { await recordClue() }
+    finally { pending.current = false }
+  }
+
+  const handlePinToBoard = async () => {
+    if (pending.current || archived || pinned) return
+    pending.current = true; setError('')
     setPinning(true)
-    const existingCount = useInvestigationStore.getState().boardClues.length
-    const col = existingCount % 3
-    const row = Math.floor(existingCount / 3)
-    const x = 60 + col * 180
-    const y = 60 + row * 120
-    addClueToBoard(clue.id, x, y)
-    setTimeout(() => setPinning(false), 800)
+    try {
+      if (!await recordClue()) return
+      const store = useInvestigationStore.getState()
+      if (store.investigationId !== investigationId || store.phase === 'case_closed') return
+      const count = store.boardClues.length
+      addClueToBoard(clue.id, 60 + (count % 3) * 180, 60 + Math.floor(count / 3) * 120)
+    } finally { pending.current = false; setPinning(false) }
   }
 
   return (
@@ -105,8 +119,8 @@ function ClueDiscoveryDialog() {
             <button
               className="wb-primary"
               type="button"
-              onClick={handleDiscover}
-              disabled={recording || archived}
+              onClick={() => { void handleDiscover() }}
+              disabled={recording || pinning || archived}
             >
               <span className="dt-icon-label"><Icons.check size={14} />{archived ? '案件已结案' : recording ? '记录中...' : '记录线索'}</span>
             </button>
@@ -116,14 +130,15 @@ function ClueDiscoveryDialog() {
           <button
             className="wb-button"
             type="button"
-            onClick={handlePinToBoard}
-            disabled={pinning || archived}
+            onClick={() => { void handlePinToBoard() }}
+            disabled={recording || pinning || pinned || archived}
           >
-            <span className="dt-icon-label"><Icons.pin size={14} />{archived ? '已归档' : pinning ? '已固定' : '贴到线索墙'}</span>
+            <span className="dt-icon-label"><Icons.pin size={14} />{archived ? '已归档' : pinned ? '已固定' : pinning ? '正在记录并固定…' : '贴到线索墙'}</span>
           </button>
         </div>
+        {error && <p role="alert">{error}</p>}
         <div className="clue-footnote">
-          记录 = 加入已发现列表 · 贴到线索墙 = 在证据墙上钉成卡片，可连线分析
+          记录 = 加入已发现列表 · 贴到线索墙 = 记录并钉成卡片，可连线分析
         </div>
       </section>
     </div>

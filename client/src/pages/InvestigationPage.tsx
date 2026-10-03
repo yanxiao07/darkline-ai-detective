@@ -85,7 +85,11 @@ export default function InvestigationPage() {
         const invIdToLoad = requestedInvestigationId || savedInvId
 
         if (invIdToLoad) {
-          await loadInvestigation(invIdToLoad)
+          const current = useInvestigationStore.getState()
+          // The active store includes edits whose workspace save may still be in flight.
+          if (current.investigationId !== invIdToLoad || current.caseData?.id !== caseId) {
+            await loadInvestigation(invIdToLoad)
+          }
           setIsReturning(true)
         } else {
           await startInvestigation(caseId)

@@ -99,10 +99,10 @@ export const api = {
   // 线索发现
   // ══════════════════════════════
 
-  /** 发现线索 — 触发 AI 分析并返回解读 */
+  /** 记录线索立即返回；使用案卷已有解读，不等待额外模型分析。 */
   discoverClue: (invId: string, clueId: string) =>
     request<{ clue: object; analysis: string; discovered_count: number; total_clues: number }>(
-      `/investigations/${invId}/clues?clue_id=${clueId}`, { method: 'POST' }
+      `/investigations/${invId}/clues?clue_id=${encodeURIComponent(clueId)}&analyze=false`, { method: 'POST' }
     ),
 
   // ══════════════════════════════
