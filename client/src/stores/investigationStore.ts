@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Case, Clue, DeductionRelation, DeductionResult, InvestigationPhase, PlayerNote, SiteType, Theory } from '../types'
+import type { Case, Clue, DeductionRelation, DeductionResult, QuestioningResult, InvestigationPhase, PlayerNote, SiteType, Theory } from '../types'
 import { api } from '../services/api'
 
 const WORKSPACE_PERSIST_DELAY_MS = 250
@@ -28,6 +28,7 @@ interface InvestigationStore {
   loadInvestigation: (invId: string) => Promise<void>
   discoverClue: (clueId: string) => Promise<{ clue: Clue; analysis: string } | null>
   deduceClues: (clueIds: string[], relation?: DeductionRelation) => Promise<DeductionResult | null>
+  questionWitness: (questionId: string, clueIds: string[]) => Promise<QuestioningResult | null>
   mergeCaseData: (caseData: Case) => void
   submitTheory: (content: string) => Promise<Theory | null>
   requestHint: (area?: string) => Promise<string | null>
@@ -225,6 +226,33 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     return result
   },
 
+  questionWitness: async (questionId, clueIds) => {
+    const { investigationId, phase } = get()
+    if (!investigationId || phase === 'case_closed') return null
+    const result = await api.questionWitness(investigationId, questionId, clueIds)
+    if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
+    if (!result.hit) return result
+    set(state => {
+      if (!state.caseData) return state
+      const clue = result.clue
+      const count = state.boardClues.length
+      return {
+        caseData: {
+          ...state.caseData,
+          clues: [...state.caseData.clues.filter(item => item.id !== clue.id), clue],
+          questionings: state.caseData.questionings?.map(item => item.id === questionId
+            ? { ...item, completed: true, response: result.response, result_clue_id: clue.id } : item),
+        },
+        discoveredClueIds: [...new Set([...state.discoveredClueIds, clue.id])],
+        boardClues: state.boardClues.some(item => item.clueId === clue.id) ? state.boardClues
+          : [...state.boardClues, { clueId: clue.id, x: 48 + (count % 3) * 236, y: 112 + Math.floor(count / 3) * 196 }],
+      }
+    })
+    await flushWorkspace()
+    if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
+    return result
+  },
+
   mergeCaseData: (caseData) => set(state => {
     if (state.caseData?.id !== caseData.id) return state
     // Optional image refreshes may have started before a deduction completed.
@@ -233,7 +261,9 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     currentClues.forEach(clue => clues.set(clue.id, clue))
     const deductions = new Map((caseData.deductions || []).map(chain => [chain.id, chain]))
     state.caseData.deductions?.forEach(chain => deductions.set(chain.id, chain))
-    return { caseData: { ...caseData, clues: [...clues.values()], deductions: [...deductions.values()] } }
+    const questionings = new Map((caseData.questionings || []).map(item => [item.id, item]))
+    state.caseData.questionings?.filter(item => item.completed).forEach(item => questionings.set(item.id, item))
+    return { caseData: { ...caseData, clues: [...clues.values()], deductions: [...deductions.values()], questionings: [...questionings.values()] } }
   }),
 
   submitTheory: async (content) => {

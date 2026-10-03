@@ -13,6 +13,7 @@ import { useInvestigationStore } from '../../stores/investigationStore'
 import { useTutorialStore } from '../../stores/tutorialStore'
 import { api } from '../../services/api'
 import SiteRenderer from '../sites/SiteRenderer'
+import { QuestioningPanel } from './QuestioningPanel'
 import SiteImage from '../sites/SiteImage'
 import { Icons, SiteIcon } from '../ui/icons'
 import type { SiteContent, SiteType } from '../../types'
@@ -203,10 +204,10 @@ export default function BrowserFrame() {
           loading[activeSiteType] ? (
             <div className="bf-loading">加载中...</div>
           ) : visibleSiteCache[activeSiteType] ? (
-            <SiteRenderer
+            <><SiteRenderer
               siteType={activeSiteType}
               content={visibleSiteCache[activeSiteType]}
-            />
+            /><QuestioningPanel siteType={activeSiteType} /></>
           ) : (
             <div className="bf-loading">该网站在此案件中无可用内容</div>
           )

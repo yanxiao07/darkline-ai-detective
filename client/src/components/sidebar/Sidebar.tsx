@@ -18,7 +18,7 @@ export default function Sidebar({ caseData }: { caseData: Case }) {
     : 0
 
   const tabs = [
-    { key: 'clues' as const, label: '线索', count: `${discoveredClueIds.length}/${caseData.clues.length}`, icon: Icons.search },
+    { key: 'clues' as const, label: '线索', count: `${discoveredClueIds.length}/${caseData.total_clues ?? caseData.clues.length}`, icon: Icons.search },
     { key: 'characters' as const, label: '人物', count: String(caseData.characters.length), icon: Icons.users },
     { key: 'timeline' as const, label: '时间线', count: timelineUnlocked ? `${timelineRevealed}/${caseData.timeline.length}` : '锁定', icon: Icons.clock },
     { key: 'theories' as const, label: '推理', count: String(theories.length), icon: Icons.brain },

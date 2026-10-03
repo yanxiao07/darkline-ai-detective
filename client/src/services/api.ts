@@ -12,7 +12,7 @@
  *
  * 技术选择：使用原生 fetch 而非 axios — 减少依赖，现代浏览器完全支持。
  */
-import type { Case, CaseListItem, DeductionRelation, DeductionResult, SiteContent, InvestigationProgress, InvestigationListItem } from '../types';
+import type { Case, CaseListItem, DeductionRelation, DeductionResult, QuestioningResult, SiteContent, InvestigationProgress, InvestigationListItem } from '../types';
 
 type ImageGenerationState = NonNullable<Case['image_generation']>;
 
@@ -223,6 +223,11 @@ export const api = {
   deduce: (invId: string, clueIds: string[], relation?: DeductionRelation) =>
     request<DeductionResult>(`/investigations/${invId}/deduce`, {
       method: 'POST', body: JSON.stringify({ clue_ids: clueIds, relation }),
+    }),
+
+  questionWitness: (invId: string, questionId: string, clueIds: string[]) =>
+    request<QuestioningResult>(`/investigations/${invId}/questionings/${questionId}`, {
+      method: 'POST', body: JSON.stringify({ clue_ids: clueIds }),
     }),
 
   // ══════════════════════════════

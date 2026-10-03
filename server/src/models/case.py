@@ -138,6 +138,18 @@ class Deduction(BaseModel):
     relation: DeductionRelation | None = None  # None preserves legacy combination-only rules.
 
 
+class Questioning(BaseModel):
+    """Authored testimony checked against discovered evidence; recipe stays server-side."""
+    id: str = Field(default_factory=new_id)
+    title: str
+    speaker: str
+    site_type: SiteType
+    statement: str
+    requires: list[str]
+    result_clue_id: str
+    response: str
+
+
 class SiteContentBlock(BaseModel):
     id: str = Field(default_factory=new_id)
     block_type: str = ""
@@ -196,6 +208,7 @@ class Case(BaseModel):
     visual_bible: dict[str, str] = {}
     # 线索联想链：低级线索组合 → 高级推理线索（趋近真相）
     deductions: list[Deduction] = []
+    questionings: list[Questioning] = []
     # 生成成本记录：{stages: [{stage, input_tokens, output_tokens, total_tokens, duration_ms}], totals: {...}}
     generation_usage: dict | None = None
     # 图片生成任务状态：所有任务、成功数、失败数和可重试失败记录均随案件存档持久化。

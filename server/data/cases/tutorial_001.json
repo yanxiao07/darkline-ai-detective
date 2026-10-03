@@ -299,6 +299,23 @@
         "method"
       ],
       "tier": 3
+    },
+    {
+      "id": "tut_clue_11",
+      "site_type": "chat",
+      "title": "张伟的补充证词",
+      "description": "举证追问记录：面对朋友圈中的电脑包和现场电源线记录，张伟承认自己曾到收银台旁查看笔记本电脑。这与他先前声称一直坐在桌边的说法不符，但仍需结合资金去向等记录判断。",
+      "tier": 2,
+      "tags": [
+        "证词",
+        "矛盾",
+        "嫌疑人"
+      ],
+      "connects_to_clue_ids": [
+        "tut_clue_04",
+        "tut_clue_05"
+      ],
+      "is_red_herring": false
     }
   ],
   "sites": [
@@ -747,6 +764,21 @@
       ],
       "result_clue_id": "tut_clue_10",
       "insight": "将作案机会与案发次日的异常现金存入连接起来，检查动机、机会和结果是否闭合。"
+    }
+  ],
+  "questionings": [
+    {
+      "id": "tut_question_01",
+      "title": "电脑包与现场记录",
+      "speaker": "张伟",
+      "site_type": "chat",
+      "statement": "两点到四点，我一直坐在桌边等朋友，没去过收银台。照片里的包是我自己的。",
+      "requires": [
+        "tut_clue_04",
+        "tut_clue_05"
+      ],
+      "result_clue_id": "tut_clue_11",
+      "response": "那个包确实能装电脑。老王走后，我到收银台旁看过那台笔记本……好吧，我没一直坐在桌边。你把照片和现场记录放在一起，我也没法再坚持刚才那句话。"
     }
   ]
 }

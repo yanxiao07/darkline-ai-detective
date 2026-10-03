@@ -82,7 +82,7 @@ def validate_case(case: Case) -> list[str]:
             issues.append(f"clue {clue.id} is not embedded in any site content block")
 
     # 联想链完整性：requires/result 引用必须存在，结果线索等级必须 >= 2
-    for chain in case.deductions:
+    for chain in [*case.deductions, *case.questionings]:
         if not 2 <= len(chain.requires) <= 3 or len(set(chain.requires)) != len(chain.requires):
             issues.append(f"deduction {chain.id} requires 2-3 distinct clues")
         for required_id in chain.requires:
@@ -95,12 +95,21 @@ def validate_case(case: Case) -> list[str]:
             if result_clue.tier < 2:
                 issues.append(f"deduction {chain.id} result clue must have tier >= 2")
 
+    if len({q.id for q in case.questionings}) != len(case.questionings):
+        issues.append("questioning ids must be unique")
+    for question in case.questionings:
+        if question.speaker not in character_names or question.site_type not in site_types:
+            issues.append(f"questioning {question.id} must reference a character and site")
+        if not all(text.strip() for text in [question.title, question.statement, question.response]):
+            issues.append(f"questioning {question.id} requires a statement and response")
+
     inferred_ids = {clue.id for clue in case.clues if clue.tier >= 2}
     if inferred_ids & embedded:
         issues.append("deduction results must not be embedded in site content")
     reachable = clue_ids - inferred_ids
     while True:
-        unlocked = {chain.result_clue_id for chain in case.deductions if set(chain.requires) <= reachable}
+        unlocked = {chain.result_clue_id for chain in [*case.deductions, *case.questionings]
+                    if set(chain.requires) <= reachable}
         updated = reachable | unlocked
         if updated == reachable:
             break

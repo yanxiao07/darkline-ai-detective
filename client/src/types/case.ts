@@ -193,6 +193,7 @@ export interface Case {
   sites: SimulatedSite[];
   scene_images?: Array<{ url: string; caption: string }>;
   deductions?: Deduction[];
+  questionings?: QuestioningView[];
   /** 所有推理链的数量；deductions 仅包含当前调查已经解锁的链。 */
   deduction_count?: number;
   total_clues?: number;
@@ -209,6 +210,21 @@ export interface Case {
   status: string;
   is_tutorial?: boolean;
 }
+
+export interface QuestioningView {
+  id: string;
+  title: string;
+  speaker: string;
+  site_type: SiteType;
+  statement: string;
+  completed: boolean;
+  response?: string;
+  result_clue_id?: string;
+}
+
+export type QuestioningResult = { hit: false; message: string } | {
+  hit: true; questioning_id: string; response: string; clue: Clue;
+};
 
 /** 大厅案件列表项（轻量版） */
 export interface CaseListItem {

@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useInvestigationStore } from '../stores/investigationStore'
 import { useTutorialStore } from '../stores/tutorialStore'
 import { playUiSound } from '../services/audioManager'
-import type { Clue, Deduction, DeductionRelation } from '../types'
+import type { Clue, Deduction } from '../types'
 
 export type DeductionScene = {
   sources: Clue[]
-  status: 'preparing' | 'linking' | 'success' | 'miss' | 'error'
-  relation?: DeductionRelation | null
+  status: 'linking' | 'success' | 'miss' | 'error'
   clue?: Clue
   insight?: string
   message?: string
@@ -48,7 +47,7 @@ export function useDeduction() {
 
   const closeScene = () => { sceneVersion.current++; setScene(null) }
 
-  const prepare = () => {
+  const run = async () => {
     const store = useInvestigationStore.getState()
     if (inFlight.current || !store.investigationId || store.phase === 'case_closed' || selection.length < 2) return
     const sources = selection.flatMap(id => {
@@ -56,26 +55,17 @@ export function useDeduction() {
       return clue ? [clue] : []
     })
     if (sources.length !== selection.length) return
-    sceneVersion.current++
-    setScene({ sources, status: 'preparing' })
-    setFeedback('')
-  }
-
-  const run = async (relation: DeductionRelation) => {
-    const store = useInvestigationStore.getState()
-    if (inFlight.current || !scene || scene.replay || scene.status === 'success' || !store.investigationId || store.phase === 'case_closed') return
-    const sources = scene.sources
     const version = ++sceneVersion.current
     inFlight.current = true
     setBusy(true)
     setFeedback('')
-    setScene({ sources, status: 'linking', relation })
+    setScene({ sources, status: 'linking' })
     playDeductionSound('connect')
     try {
-      const result = await store.deduceClues(sources.map(clue => clue.id), relation)
+      const result = await store.deduceClues(selection)
       if (!mounted.current || !result) return
       if (result.hit) {
-        if (sceneVersion.current === version) setScene({ sources, status: 'success', clue: result.clue, insight: result.insight, relation: result.relation })
+        if (sceneVersion.current === version) setScene({ sources, status: 'success', clue: result.clue, insight: result.insight })
         setSelection([])
         setFeedback(`已解锁「${result.clue.title}」，可以参与下一层联想。`)
         playDeductionSound('success')
@@ -84,13 +74,13 @@ export function useDeduction() {
           (tutorial.currentStep === 6 && result.deduction_id === 'tut_deduction_01')
           || (tutorial.currentStep === 7 && result.deduction_id === 'tut_deduction_02'))
       } else {
-        if (sceneVersion.current === version) setScene({ sources, status: 'miss', message: result.message, relation })
+        if (sceneVersion.current === version) setScene({ sources, status: 'miss', message: result.message })
         setFeedback(result.message)
       }
     } catch {
       if (!mounted.current) return
       const message = '未能取得推理结果，所选线索已保留，请稍后重试。'
-      if (sceneVersion.current === version) setScene({ sources, status: 'error', message, relation })
+      if (sceneVersion.current === version) setScene({ sources, status: 'error', message })
       setFeedback(message)
     } finally {
       inFlight.current = false
@@ -109,9 +99,9 @@ export function useDeduction() {
         const source = store.caseData?.clues.find(item => item.id === id && store.discoveredClueIds.includes(id))
         return source ? [source] : []
       }),
-      status: 'success', clue, insight: chain.insight, replay: true, relation: chain.relation,
+      status: 'success', clue, insight: chain.insight, replay: true,
     })
   }
 
-  return { selection, scene, busy, feedback, toggle, clear, prepare, run, replay, closeScene }
+  return { selection, scene, busy, feedback, toggle, clear, run, replay, closeScene }
 }

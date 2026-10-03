@@ -159,6 +159,13 @@ async def get_case(case_id: str, investigation_id: str | None = None,
     data["deduction_count"] = len(case.deductions)
     data["clues"] = [clue for clue in data["clues"] if clue["tier"] < 2 or clue["id"] in discovered]
     data["deductions"] = [chain for chain in data["deductions"] if chain["result_clue_id"] in discovered]
+    data["questionings"] = [{
+        "id": item.id, "title": item.title, "speaker": item.speaker,
+        "site_type": item.site_type, "statement": item.statement,
+        "completed": item.result_clue_id in discovered,
+        **({"response": item.response, "result_clue_id": item.result_clue_id}
+           if item.result_clue_id in discovered else {}),
+    } for item in case.questionings]
     data["sites"] = [player_site(case, site).model_dump() for site in case.sites]
     for character in data["characters"]:
         if character.get("role_in_case") == CharacterRole.PERPETRATOR.value:

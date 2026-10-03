@@ -14,50 +14,79 @@ async function openBoard(request: APIRequestContext, page: Page) {
   return id as string
 }
 
-test('interactive desk waits for a hypothesis and wrong relation can be corrected in place', async ({ page, request }) => {
-  const id = await openBoard(request, page)
-  let requests = 0
-  page.on('request', req => { if (req.url().endsWith('/deduce')) requests++ })
+async function unlockFirst(page: Page) {
   await page.getByRole('button', { name: '联想推理', exact: true }).click()
   await page.getByRole('button', { name: '选择线索 张伟的朋友圈', exact: true }).click()
   await page.getByRole('button', { name: '选择线索 现场勘查报告', exact: true }).click()
   await page.getByRole('button', { name: '开始联想', exact: true }).click()
-  const stage = page.getByRole('dialog', { name: '联想推理' })
-  await expect(stage.getByRole('button', { name: '验证关联', exact: true })).toBeDisabled()
+  await expect(page.getByRole('dialog').getByRole('heading', { name: '十分钟的作案窗口' })).toBeVisible()
+}
+
+test('success plays a decoded standalone film, supports skip, replay and ending', async ({ page, request }) => {
+  await openBoard(request, page)
+  await unlockFirst(page)
+  const video = page.getByLabel('暗线推理短片')
+  await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThan(.1)
+  const metadata = await video.evaluate((node: HTMLVideoElement) => ({ width: node.videoWidth, height: node.videoHeight, duration: node.duration }))
+  expect(metadata.width).toBe(1280); expect(metadata.height).toBe(720)
+  expect(metadata.duration).toBeGreaterThan(8.5); expect(metadata.duration).toBeLessThan(10)
+  await page.getByRole('button', { name: '跳过动画' }).click()
+  await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.paused)).toBe(true)
+  await page.screenshot({ path: 'test-results/preview-film-result.png' })
+  let requests = 0
+  page.on('request', req => { if (req.url().endsWith('/deduce')) requests++ })
+  await page.getByRole('button', { name: '播放短片' }).click()
+  await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.paused)).toBe(false)
+  await video.evaluate((node: HTMLVideoElement) => { node.currentTime = node.duration - .2 })
+  await expect(page.getByRole('button', { name: '播放短片' })).toBeVisible()
   expect(requests).toBe(0)
-  await stage.getByRole('button', { name: '查阅 张伟的朋友圈' }).click()
-  await expect(stage.getByLabel('证据全文')).toContainText('张伟')
-  for (const title of ['张伟的朋友圈', '现场勘查报告']) {
-    await stage.getByRole('button', { name: `接入 ${title}`, exact: true }).click()
-  }
-  await stage.getByRole('radio', { name: '存在矛盾', exact: true }).check()
-  await stage.getByRole('button', { name: '验证关联', exact: true }).click()
-  await expect(stage.getByRole('heading', { name: '尚缺一环' })).toBeVisible()
-  const progress = await (await request.get(`/api/investigations/${id}`)).json()
-  expect(progress.discovered_clue_ids).not.toContain('tut_clue_09')
-  await stage.getByRole('radio', { name: '相互印证', exact: true }).check()
-  await stage.getByRole('button', { name: '验证关联', exact: true }).click()
-  await expect(stage.getByRole('heading', { name: '十分钟的作案窗口' })).toBeVisible()
-  expect(requests).toBe(2)
 })
 
-async function verifyDesk(page: Page, relation = '相互印证', keyboard = false, clicks = 1) {
-  const stage = page.getByRole('dialog', { name: '联想推理' })
-  const pins = stage.locator('.association-pin')
-  for (let index = 0; index < await pins.count(); index++) {
-    if (keyboard) { await pins.nth(index).focus(); await page.keyboard.press('Enter') }
-    else await pins.nth(index).click()
-  }
-  const choice = stage.getByRole('radio', { name: relation, exact: true })
-  const verify = stage.getByRole('button', { name: '验证关联', exact: true })
-  if (keyboard) {
-    await choice.focus(); await page.keyboard.press('Space')
-    await verify.focus(); await page.keyboard.press('Enter')
-  } else {
-    await choice.check()
-    await verify.click({ clickCount: clicks })
-  }
-}
+test('video delivery failure preserves the conclusion and continuation', async ({ page, request }) => {
+  await page.route('**/video/*.mp4', route => route.abort())
+  await page.route('**/video/*.webm', route => route.abort())
+  const id = await openBoard(request, page)
+  await unlockFirst(page)
+  await expect(page.getByRole('dialog').getByRole('status')).toContainText('短片暂时无法播放')
+  await page.getByRole('button', { name: '继续推理' }).click()
+  await page.reload()
+  await expect(page.getByText('推理链 1/2', { exact: true })).toBeVisible()
+  const progress = await (await request.get(`/api/investigations/${id}`)).json()
+  expect(progress.discovered_clue_ids).toContain('tut_clue_09')
+})
+
+test('evidence questioning rejects a mismatch, retries offline and persists testimony', async ({ page, request }) => {
+  const id = await openBoard(request, page)
+  await page.addInitScript(() => sessionStorage.setItem('tutorial_dismissed', '1'))
+  await page.goto(`/case/tutorial_001?investigation=${id}`)
+  await page.getByRole('button', { name: '继续调查', exact: true }).click()
+  await page.locator('.dt-site-tile').filter({ hasText: '微信' }).click()
+  const panel = page.getByRole('region', { name: '张伟的举证追问' })
+  await panel.getByText('向张伟举证追问', { exact: true }).click()
+  await panel.getByRole('checkbox', { name: '举证 张伟的朋友圈', exact: true }).check()
+  await panel.getByRole('checkbox', { name: '举证 张伟的银行流水', exact: true }).check()
+  await panel.getByRole('button', { name: '提交证据追问' }).click()
+  await expect(panel.getByRole('alert')).toContainText('尚不足以核对')
+  const wrong = await (await request.get(`/api/investigations/${id}`)).json()
+  expect(wrong.discovered_clue_ids).not.toContain('tut_clue_11')
+  await panel.getByRole('checkbox', { name: '举证 张伟的银行流水', exact: true }).uncheck()
+  await panel.getByRole('checkbox', { name: '举证 现场勘查报告', exact: true }).check()
+  await page.route('**/questionings/*', route => route.fulfill({ status: 503, body: 'offline' }))
+  await panel.getByRole('button', { name: '提交证据追问' }).click()
+  await expect(panel.getByRole('alert')).toContainText('证据已保留')
+  await expect(panel.getByRole('checkbox', { name: '举证 现场勘查报告', exact: true })).toBeChecked()
+  await page.unroute('**/questionings/*')
+  await panel.getByRole('button', { name: '提交证据追问' }).click()
+  await expect(panel.getByRole('status')).toContainText('我没一直坐在桌边')
+  await expect(page.locator('.dt-sidebar-count').first()).toHaveText('4/11')
+  await page.screenshot({ path: 'test-results/preview-questioning.png' })
+  await page.reload()
+  await expect(panel.getByRole('status')).toContainText('补充证词 · 已记录')
+  const progress = await (await request.get(`/api/investigations/${id}`)).json()
+  expect(progress.discovered_clue_ids.filter((clue: string) => clue === 'tut_clue_11')).toHaveLength(1)
+  await page.goto(`/case/tutorial_001/board?investigation=${id}`)
+  await expect(page.getByRole('button', { name: '线索卡 张伟的补充证词', exact: true })).toBeVisible()
+})
 
 test('two levels, durable results and replay without another deduction request', async ({ page, request }) => {
   const errors: string[] = []
@@ -67,16 +96,14 @@ test('two levels, durable results and replay without another deduction request',
   await page.getByRole('button', { name: '选择线索 张伟的朋友圈', exact: true }).click()
   await page.getByRole('button', { name: '选择线索 现场勘查报告', exact: true }).click()
   await page.getByRole('button', { name: '开始联想', exact: true }).click()
-  await verifyDesk(page)
   const stage = page.getByRole('dialog', { name: '联想推理' })
   await expect(stage.getByRole('heading', { name: '十分钟的作案窗口' })).toBeVisible()
-  expect(await page.locator('.deduction-result').evaluate(node => getComputedStyle(node).animationName)).toBe('association-ink')
+  expect(await page.locator('.deduction-result').evaluate(node => getComputedStyle(node).animationName)).toBe('none')
   await page.screenshot({ path: 'test-results/preview-deduction-desktop.png', animations: 'disabled' })
   await stage.getByRole('button', { name: '继续推理' }).click()
   await page.getByRole('button', { name: '选择线索 十分钟的作案窗口', exact: true }).click()
   await page.getByRole('button', { name: '选择线索 张伟的银行流水', exact: true }).click()
   await page.getByRole('button', { name: '开始联想', exact: true }).click()
-  await verifyDesk(page, '解释原因')
   await expect(stage.getByRole('heading', { name: '销赃时间闭环' })).toBeVisible()
   await stage.getByRole('button', { name: '继续推理' }).click()
   await page.reload()
@@ -103,7 +130,6 @@ test('an unavailable audio device cannot block a deduction', async ({ page, requ
   await page.getByRole('button', { name: '选择线索 张伟的朋友圈', exact: true }).click()
   await page.getByRole('button', { name: '选择线索 现场勘查报告', exact: true }).click()
   await page.getByRole('button', { name: '开始联想', exact: true }).click()
-  await verifyDesk(page)
   await expect(page.getByRole('dialog').getByRole('heading', { name: '十分钟的作案窗口' })).toBeVisible()
 })
 
@@ -116,8 +142,7 @@ test('pending request can be dismissed, succeeds once and remains available', as
   await page.getByRole('button', { name: '联想推理', exact: true }).click()
   await page.getByRole('button', { name: '选择线索 张伟的朋友圈', exact: true }).click()
   await page.getByRole('button', { name: '选择线索 现场勘查报告', exact: true }).click()
-  await page.getByRole('button', { name: '开始联想', exact: true }).click()
-  await verifyDesk(page, '相互印证', false, 2)
+  await page.getByRole('button', { name: '开始联想', exact: true }).click({ clickCount: 2 })
   const stage = page.getByRole('dialog', { name: '联想推理' })
   await expect(stage.getByRole('heading', { name: '等待证据交汇' })).toBeVisible()
   await expect(stage.getByRole('heading', { name: '十分钟的作案窗口' })).toHaveCount(0)
@@ -139,14 +164,12 @@ test('network failure retains evidence and supports retry', async ({ page, reque
   await page.getByRole('button', { name: '选择线索 张伟的朋友圈', exact: true }).click()
   await page.getByRole('button', { name: '选择线索 现场勘查报告', exact: true }).click()
   await page.getByRole('button', { name: '开始联想', exact: true }).click()
-  await verifyDesk(page)
   const stage = page.getByRole('dialog', { name: '联想推理' })
   await expect(stage.getByRole('heading', { name: '暂未取得结果' })).toBeVisible()
   await stage.getByRole('button', { name: '调整组合' }).click()
   await expect(page.getByText('已选 2 / 3 条线索', { exact: true })).toBeVisible()
   await page.unroute('**/deduce')
   await page.getByRole('button', { name: '开始联想', exact: true }).click()
-  await verifyDesk(page)
   await expect(stage.getByRole('heading', { name: '十分钟的作案窗口' })).toBeVisible()
 })
 
@@ -157,7 +180,6 @@ test('a workspace failure preserves the unlocked conclusion and can be retried',
   await page.getByRole('button', { name: '选择线索 张伟的朋友圈', exact: true }).click()
   await page.getByRole('button', { name: '选择线索 现场勘查报告', exact: true }).click()
   await page.getByRole('button', { name: '开始联想', exact: true }).click()
-  await verifyDesk(page)
   const stage = page.getByRole('dialog')
   await expect(stage.getByRole('heading', { name: '十分钟的作案窗口' })).toBeVisible()
   await stage.getByRole('button', { name: '继续推理' }).click()
@@ -192,9 +214,10 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     }
     await page.getByRole('button', { name: '开始联想', exact: true }).focus()
     await page.keyboard.press('Enter')
-    await verifyDesk(page, '相互印证', true)
     const stage = page.getByRole('dialog', { name: '联想推理' })
     await expect(stage.getByRole('heading', { name: '十分钟的作案窗口' })).toBeVisible()
+    await expect.poll(() => stage.getByLabel('暗线推理短片').evaluate((node: HTMLVideoElement) => node.paused)).toBe(true)
+    await expect(stage.getByRole('button', { name: '播放短片' })).toBeVisible()
     const overflowing = await stage.evaluate(node => node.scrollWidth > node.clientWidth + 1)
     expect(overflowing).toBe(false)
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false)
@@ -214,64 +237,8 @@ test('failed association preserves selection for adjustment', async ({ page, req
   await page.getByRole('button', { name: '选择线索 张伟的朋友圈', exact: true }).click()
   await page.getByRole('button', { name: '选择线索 张伟的银行流水', exact: true }).click()
   await page.getByRole('button', { name: '开始联想', exact: true }).click()
-  await verifyDesk(page)
   const stage = page.getByRole('dialog', { name: '联想推理' })
   await expect(stage.getByRole('heading', { name: '尚缺一环' })).toBeVisible()
   await stage.getByRole('button', { name: '调整组合' }).click()
   await expect(page.getByText('已选 2 / 3 条线索', { exact: true })).toBeVisible()
-})
-
-test('dragging a thread follows the pointer, connects at the target and supports undo', async ({ page, request }) => {
-  await openBoard(request, page)
-  await page.getByRole('button', { name: '联想推理', exact: true }).click()
-  await page.getByRole('button', { name: '选择线索 张伟的朋友圈', exact: true }).click()
-  await page.getByRole('button', { name: '选择线索 现场勘查报告', exact: true }).click()
-  await page.getByRole('button', { name: '开始联想', exact: true }).click()
-  const stage = page.getByRole('dialog')
-  const pin = stage.getByRole('button', { name: '接入 张伟的朋友圈', exact: true })
-  const from = (await pin.boundingBox())!
-  const target = (await stage.getByTestId('association-target').boundingBox())!
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 12 })
-  await expect(stage.locator('.thread-loose')).toHaveAttribute('d', /^M /)
-  await page.screenshot({ path: 'test-results/preview-thread-drag.png' })
-  await page.mouse.up()
-  await expect(stage.getByRole('button', { name: '断开 张伟的朋友圈', exact: true })).toBeVisible()
-  await expect(stage.locator('.thread-fixed')).toHaveCount(1)
-  await stage.getByRole('button', { name: '断开 张伟的朋友圈', exact: true }).click()
-  await expect(stage.locator('.thread-fixed')).toHaveCount(0)
-  await stage.getByRole('button', { name: '暂停动态', exact: true }).click()
-  await expect(stage).toHaveClass(/motion-paused/)
-  await stage.getByRole('button', { name: '接入 张伟的朋友圈', exact: true }).click()
-  expect(await stage.locator('.thread-fixed').evaluate(node => getComputedStyle(node).animationPlayState)).toBe('paused')
-  expect(await stage.locator('.thread-fixed').evaluate(node => getComputedStyle(node).strokeDashoffset)).toBe('0px')
-  await stage.getByRole('button', { name: '接入 现场勘查报告', exact: true }).click()
-  await stage.getByRole('radio', { name: '相互印证', exact: true }).check()
-  await stage.getByRole('button', { name: '验证关联', exact: true }).click()
-  await expect(stage.getByRole('heading', { name: '十分钟的作案窗口' })).toBeVisible()
-  expect(await stage.locator('.deduction-result').evaluate(node => getComputedStyle(node).opacity)).toBe('1')
-})
-
-test('three evidence sources remain usable on a touch screen', async ({ request, browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
-  const touchPage = await context.newPage()
-  try {
-    await openBoard(request, touchPage)
-    await touchPage.getByRole('button', { name: '联想推理', exact: true }).tap()
-    for (const title of ['张伟的朋友圈', '现场勘查报告', '张伟的银行流水']) {
-      await touchPage.getByRole('button', { name: `选择线索 ${title}`, exact: true }).tap()
-    }
-    await touchPage.getByRole('button', { name: '开始联想', exact: true }).tap()
-    const stage = touchPage.getByRole('dialog')
-    for (const title of ['张伟的朋友圈', '现场勘查报告', '张伟的银行流水']) {
-      await stage.getByRole('button', { name: `接入 ${title}`, exact: true }).tap()
-    }
-    await stage.getByRole('radio', { name: '相互印证', exact: true }).tap()
-    await stage.getByRole('button', { name: '验证关联', exact: true }).tap()
-    await expect(stage.getByRole('heading', { name: '尚缺一环' })).toBeVisible()
-    await expect(stage.locator('.thread-fixed')).toHaveCount(3)
-    expect(await stage.evaluate(node => node.scrollWidth > node.clientWidth + 1)).toBe(false)
-    await touchPage.screenshot({ path: 'test-results/preview-three-sources-touch.png' })
-  } finally { await context.close() }
 })

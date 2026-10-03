@@ -23,6 +23,10 @@ class DeduceRequest(BaseModel):
     clue_ids: list[str] = []
     relation: DeductionRelation | None = None
 
+
+class QuestioningRequest(BaseModel):
+    clue_ids: list[str] = []
+
 router = APIRouter(prefix="/api/investigations", tags=["investigations"])
 
 
@@ -208,6 +212,31 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
         "hit": False,
         "message": "把这些线索放在一起暂时推不出新的东西，也许还缺少关键一环。",
     }
+
+@router.post("/{inv_id}/questionings/{question_id}")
+async def question_witness(inv_id: str, question_id: str, req: QuestioningRequest,
+                           db: AsyncSession = Depends(get_db)):
+    """Check authored testimony with 2-3 discovered clues; save its reward once."""
+    progress = await _get_open_investigation_or_404(db, inv_id)
+    case = await case_service.get_case(progress.case_id)
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found")
+    question = next((q for q in case.questionings if q.id == question_id), None)
+    if not question:
+        raise HTTPException(status_code=404, detail="Questioning not found")
+    submitted = set(req.clue_ids)
+    if (not 2 <= len(req.clue_ids) <= 3 or len(submitted) != len(req.clue_ids)
+            or not submitted <= set(progress.discovered_clue_ids)):
+        return {"hit": False, "message": "请选择两到三条不同的已发现证据。"}
+    if submitted != set(question.requires):
+        return {"hit": False, "message": "这些记录尚不足以核对这段说法，再看看时间和现场记录。"}
+    clue = next((c for c in case.clues if c.id == question.result_clue_id and c.tier >= 2), None)
+    if not clue:
+        raise HTTPException(status_code=409, detail="Questioning evidence is unavailable")
+    await investigation_service.add_clue(db, inv_id, clue.id)
+    return {"hit": True, "questioning_id": question.id,
+            "response": question.response, "clue": _player_clue_data(clue)}
+
 
 @router.post("/{inv_id}/analyze-connections")
 async def analyze_connections(inv_id: str, db: AsyncSession = Depends(get_db)):

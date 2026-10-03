@@ -2,12 +2,13 @@ import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { api } from '../../src/services/api'
 import { flushWorkspace, useInvestigationStore } from '../../src/stores/investigationStore'
-import type { Case, DeductionResult } from '../../src/types'
+import type { Case, DeductionResult, QuestioningResult } from '../../src/types'
 
 const fixture: Case = JSON.parse(readFileSync(new URL('../../../server/data/cases/tutorial_001.json', import.meta.url), 'utf8'))
 const originalDiscovery = api.discoverClue
 const originalDeduce = api.deduce
 const originalSave = api.saveWorkspace
+const originalQuestion = api.questionWitness
 const success: DeductionResult = {
   hit: true, clue: fixture.clues.find(clue => clue.id === 'tut_clue_09')!,
   requires: ['tut_clue_04', 'tut_clue_05'], insight: '在场与痕迹共同支持机会判断',
@@ -28,6 +29,7 @@ test.afterEach(() => {
   api.discoverClue = originalDiscovery
   api.deduce = originalDeduce
   api.saveWorkspace = originalSave
+  api.questionWitness = originalQuestion
   useInvestigationStore.getState().reset()
 })
 
@@ -120,4 +122,32 @@ test('a late deduction cannot update another investigation', async () => {
   expect(await deduction).toBeNull()
   expect(useInvestigationStore.getState().boardClues).toEqual([])
   expect(useInvestigationStore.getState().discoveredClueIds).toEqual([])
+})
+
+const testimony: QuestioningResult = {
+  hit: true, questioning_id: 'tut_question_01', response: '补充证词',
+  clue: fixture.clues.find(clue => clue.id === 'tut_clue_11')!,
+}
+
+test('an older image refresh cannot erase a completed questioning or its evidence', async () => {
+  const older = useInvestigationStore.getState().caseData!
+  api.questionWitness = async () => testimony
+  await useInvestigationStore.getState().questionWitness('tut_question_01', success.requires)
+  useInvestigationStore.getState().mergeCaseData(older)
+  const state = useInvestigationStore.getState()
+  expect(state.caseData?.questionings?.[0].completed).toBe(true)
+  expect(state.discoveredClueIds).toContain('tut_clue_11')
+  expect(state.caseData?.clues.some(clue => clue.id === 'tut_clue_11')).toBe(true)
+  expect(state.boardClues.filter(card => card.clueId === 'tut_clue_11')).toHaveLength(1)
+})
+
+test('a late questioning cannot contaminate a different investigation', async () => {
+  let complete!: (value: QuestioningResult) => void
+  api.questionWitness = () => new Promise(resolve => { complete = resolve })
+  const pending = useInvestigationStore.getState().questionWitness('tut_question_01', success.requires)
+  useInvestigationStore.setState({ investigationId: 'inv-2', discoveredClueIds: [] })
+  complete(testimony)
+  expect(await pending).toBeNull()
+  expect(useInvestigationStore.getState().discoveredClueIds).toEqual([])
+  expect(useInvestigationStore.getState().boardClues).toEqual([])
 })
