@@ -27,11 +27,11 @@
 
 > 当前版本：`v0.2.2`。项目仍在持续迭代中，欢迎通过 Issue 提交 bug、玩法建议和生成质量反馈。
 
-源码新增迭代（尚未发布）：多级联想现在通过「纸卡收拢 → 红线交汇 → 新判断揭示」呈现，已解锁判断可继续参与下一层推理，并可回看。大厅与推理舞台接入两张原创档案装饰图。详见 [实施与验收](docs/specs/animated-deduction.md)、[结构评估](docs/specs/architecture-review-2026-10-01.md) 和 [素材提示词](docs/specs/animated-deduction-assets.md)。
+源码新增迭代（尚未发布）：多级联想升级为可操作的关联桌。原创生图构成桌面空间，证据查阅、红线拖动、关系选择和结论显影由代码实时驱动。玩家将两至三条证据接入中央，提出「相互印证／存在矛盾／解释原因」的判断，再验证并解锁下一层。教程案已经配置关系判定；未标注关系的旧案卷仍按证据组合验证。结论可刷新恢复和回看。详见 [当前规格与验收](docs/specs/interactive-deduction.md)、[上一轮验收](docs/specs/animated-deduction.md) 和 [结构评估](docs/specs/architecture-review-2026-10-01.md)。
 
-![源码新增的联想推理舞台](docs/screenshots/13-animated-deduction.png)
+![可操作的关联桌](docs/screenshots/20-interactive-deduction.png)
 
-源码还提供「雪线旅馆」短篇音画试玩：从大厅进入，或访问前端的 `/atmosphere`。三张原创场景图配慢镜头、飘雪与独立风声，通过两份网页记录举证追问，获得一段补充证词。默认配乐改为跨场景持续的原创程序谱，设置页可分别调整音量与环境声。本段为固定剧本切片，完整案件和真实角色 Agent 尚待接入。见 [规格与验收](docs/specs/atmosphere-audio.md)、[素材与试听说明](docs/specs/atmosphere-assets.md)。
+「暴风雪山庄／雪线旅馆」方向已暂停后续规划。已有独立短篇试玩仍可从大厅或 `/atmosphere` 进入，作为历史音画实验保留；本轮重点回到网页取证、多级推理与游戏性。声音设置仍支持配乐与环境声独立控制。见 [历史试玩记录](docs/specs/atmosphere-audio.md)。
 
 ![雪线旅馆音画试玩](docs/screenshots/17-snowbound-preview.png)
 
