@@ -36,6 +36,28 @@ def make_db(*ids):
     return FakeDb(record)
 
 
+def test_relation_choice_must_match_authored_rule_without_revealing_answer(deduction_case):
+    deduction_case.deductions[0] = Deduction(
+        id="chain-1", requires=["clue-1", "clue-2"], result_clue_id="inference",
+        insight="第一层判断", relation="contradicts",
+    )
+    db = make_db("clue-1", "clue-2")
+    wrong = asyncio.run(investigations.deduce_clues("inv-1", investigations.DeduceRequest(
+        clue_ids=["clue-1", "clue-2"], relation="supports"), db))
+    assert not wrong["hit"]
+    assert "inference" not in json.loads(db.record.discovered_clue_ids)
+    assert "contradicts" not in json.dumps(wrong)
+    right = asyncio.run(investigations.deduce_clues("inv-1", investigations.DeduceRequest(
+        clue_ids=["clue-1", "clue-2"], relation="contradicts"), db))
+    assert right["hit"] and right["relation"] == "contradicts"
+
+
+def test_legacy_chain_accepts_player_relation_without_claiming_validation(deduction_case):
+    result = asyncio.run(investigations.deduce_clues("inv-1", investigations.DeduceRequest(
+        clue_ids=["clue-1", "clue-2"], relation="explains"), make_db("clue-1", "clue-2")))
+    assert result["hit"] and result["relation"] is None
+
+
 def deduce(db, *ids):
     return asyncio.run(investigations.deduce_clues("inv-1", investigations.DeduceRequest(clue_ids=list(ids)), db))
 

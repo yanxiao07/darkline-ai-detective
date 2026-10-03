@@ -1,6 +1,7 @@
 """Case-related Pydantic models."""
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 import uuid
 
@@ -125,12 +126,16 @@ class Clue(BaseModel):
     tier: int = 1
 
 
+DeductionRelation = Literal["supports", "contradicts", "explains"]
+
+
 class Deduction(BaseModel):
     """线索联想规则：集齐 requires 中的低级线索，可联想出 result 高级线索。"""
     id: str = Field(default_factory=new_id)
     requires: list[str] = []       # 2-3 条基础/低级线索 id
     result_clue_id: str = ""       # 联想产出的高等级线索 id（tier >= 2）
     insight: str = ""              # 联想引导语（未命中时的提示性描述）
+    relation: DeductionRelation | None = None  # None preserves legacy combination-only rules.
 
 
 class SiteContentBlock(BaseModel):

@@ -730,6 +730,7 @@
   "deductions": [
     {
       "id": "tut_deduction_01",
+      "relation": "supports",
       "requires": [
         "tut_clue_04",
         "tut_clue_05"
@@ -739,6 +740,7 @@
     },
     {
       "id": "tut_deduction_02",
+      "relation": "explains",
       "requires": [
         "tut_clue_09",
         "tut_clue_06"

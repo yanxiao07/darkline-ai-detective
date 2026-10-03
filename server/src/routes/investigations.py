@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.agent.investigation_agent import InvestigationAgent
 from src.db.engine import get_db
 from src.models.investigation import InvestigationPhase
+from src.models.case import DeductionRelation
 from src.models.schemas import (
     HintRequest,
     ParallelAnalysisResponse,
@@ -20,6 +21,7 @@ from src.services.case_service import case_service
 from src.services.investigation_service import investigation_service
 class DeduceRequest(BaseModel):
     clue_ids: list[str] = []
+    relation: DeductionRelation | None = None
 
 router = APIRouter(prefix="/api/investigations", tags=["investigations"])
 
@@ -178,6 +180,8 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
     for chain in case.deductions:
         required = set(chain.requires)
         if required == submitted and chain.result_clue_id not in discovered:
+            if req.relation is not None and chain.relation is not None and req.relation != chain.relation:
+                return {"hit": False, "message": "这些记录尚不能支持你选择的关系。重新核对它们是在印证、冲突，还是解释原因。"}
             result_clue = next(
                 (c for c in case.clues if c.id == chain.result_clue_id), None
             )
@@ -195,6 +199,7 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
                 "insight": chain.insight,
                 "deduction_id": chain.id,
                 "requires": chain.requires,
+                "relation": chain.relation,
                 "remaining": len(remaining),
                 "total_chains": len(case.deductions),
             }
