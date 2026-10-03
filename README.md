@@ -27,9 +27,9 @@
 
 > 当前版本：`v0.2.2`。项目仍在持续迭代中，欢迎通过 Issue 提交 bug、玩法建议和生成质量反馈。
 
-源码新增迭代（尚未发布）：多级联想恢复为选择两至三条证据后直接验证。成功后播放约 9 秒的暗线风格独立动画短片（MP4/WebM），可立即跳过、重播；具体结论及关联依据同时显示并保存。教程微信信息源新增「举证追问」：用已发现证据核对张伟的说法，成功后获得补充证词并加入推理板。详见 [当前规格与验收](docs/specs/deduction-film.md)。
+源码新增迭代（尚未发布）：联想恢复为两轮改版前的墨色纸卡界面，选择两至三条证据直接验证，来源与结论通过短过渡呈现；视频已移除。新判断可继续参与下一层推理。教程微信信息源的「举证追问」与线索即时同步修复保留。已实际查看《孙美琪》篇章的关联录像，观察与后续玩法方向见 [当前实现与参考调研](docs/specs/association-reference-review.md)。
 
-![可操作的关联桌](docs/screenshots/20-interactive-deduction.png)
+![纸卡联想推理](docs/screenshots/26-restored-deduction.png)
 
 「暴风雪山庄／雪线旅馆」方向已暂停后续规划。已有独立短篇试玩仍可从大厅或 `/atmosphere` 进入，作为历史音画实验保留；本轮重点回到网页取证、多级推理与游戏性。声音设置仍支持配乐与环境声独立控制。见 [历史试玩记录](docs/specs/atmosphere-audio.md)。
 
@@ -315,7 +315,7 @@ darkline-ai-detective/
 | `npm run lint` | 检查前端代码规范 |
 | `npm run build` | 构建前端静态文件 |
 | `npm run test:unit` | 运行调查状态与保存顺序回归 |
-| `npm run test:e2e` | 启动隔离服务，验证联想、短片播放、举证追问与五种屏幕尺寸 |
+| `npm run test:e2e` | 启动隔离服务，验证联想、即时同步、举证追问与五种屏幕尺寸 |
 | `python -m pytest -q` | 运行后端测试 |
 | `python -m compileall src` | 检查后端源码是否可编译 |
 
