@@ -89,11 +89,14 @@ export function playerVisibleClueTags(tags: string[]) {
 }
 
 /** 线索联想链：集齐 requires 的低级线索可联想出 result 高级线索 */
+export type DeductionRelation = 'supports' | 'contradicts' | 'explains';
+
 export interface Deduction {
   id: string;
   requires: string[];
   result_clue_id: string;
   insight: string;
+  relation?: DeductionRelation | null;
 }
 
 export type DeductionResult = {
@@ -104,6 +107,7 @@ export type DeductionResult = {
   requires: string[];
   remaining: number;
   total_chains: number;
+  relation?: DeductionRelation | null;
 } | {
   hit: false;
   message: string;

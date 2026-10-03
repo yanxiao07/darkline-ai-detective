@@ -126,13 +126,13 @@ export default function EvidenceWallPage() {
         <div className="evidence-dock-copy"><strong>已选 {deduction.selection.length} / 3 条线索</strong><p>基础记录 → 推理判断 → 核心线索</p></div>
         <button type="button" className="wb-button" disabled={deduction.busy || !deduction.selection.length} onClick={deduction.clear}>清空组合</button>
         <button type="button" className="wb-primary" disabled={deduction.selection.length < 2 || deduction.busy}
-          onClick={() => { void deduction.run() }}>{deduction.busy ? '联想中…' : '开始联想'}</button>
+          onClick={deduction.prepare}>{deduction.busy ? '联想中…' : '开始联想'}</button>
       </div>}
       {deduction.feedback && <div className="evidence-feedback" role="status">{deduction.feedback}</div>}
       {store.error === '工作区同步失败，请稍后重试。' && <div className="evidence-feedback" role="alert">
         {store.error} <button type="button" className="wb-button" onClick={() => { void flushWorkspace() }}>重试保存</button>
       </div>}
-      {deduction.scene && <DeductionStage scene={deduction.scene} onClose={deduction.closeScene} />}
+      {deduction.scene && <DeductionStage scene={deduction.scene} onClose={deduction.closeScene} onVerify={deduction.run} />}
     </div>
   )
 }

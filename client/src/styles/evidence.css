@@ -39,66 +39,6 @@
 .evidence-feedback { padding: 8px 24px; background: var(--wb-paper); color: var(--wb-blue); font: 12px/1.6 var(--wb-serif); }
 .evidence-loading { display: grid; place-content: center; gap: 16px; min-height: 100dvh; background: #f7f1e3; text-align: center; }
 
-/* Native modal keeps focus inside the association scene and restores it on close. */
-.deduction-stage {
-  --inference-text: #e8dfca;
-  --inference-muted: #beb6a5;
-  --inference-line: #d49586;
-  --inference-paper: #f7f1e3;
-  --inference-ink: #242a2b;
-  --inference-brass: #c9ad75;
-  width: min(1080px, calc(100vw - 48px)); max-width: none;
-  max-height: calc(100dvh - 48px); margin: auto; padding: 0;
-  border: 1px solid #8c7854; border-radius: 2px;
-  color: var(--inference-text); background: #121c1e url('/assets/evidence/inference-desk-v1.png') center/cover;
-  box-shadow: 0 32px 100px #0009; overflow: hidden;
-}
-.deduction-stage::backdrop { background: #111b20d9; backdrop-filter: blur(5px); }
-.deduction-stage-inner { display: flex; flex-direction: column; max-height: calc(100dvh - 50px); box-sizing: border-box; padding: 32px 48px 24px; background: #101c1de0; }
-.deduction-stage-header, .deduction-steps, .deduction-stage-footer { flex-shrink: 0; }
-.deduction-stage-header { display: flex; gap: 16px; justify-content: space-between; align-items: start; }
-.deduction-eyebrow { font: 10px/1.6 sans-serif; letter-spacing: .2em; color: var(--inference-brass); }
-.deduction-stage-header h2 { margin: 12px 0 0; font: 500 clamp(22px, 3vw, 32px)/1.5 var(--wb-serif); letter-spacing: .08em; }
-.deduction-close { width: 40px; height: 40px; display: grid; place-items: center; flex-shrink: 0; border: 1px solid #c9ad7555; border-radius: 50%; background: transparent; color: var(--inference-text); cursor: pointer; }
-.deduction-stage :focus-visible { outline: 2px solid var(--inference-brass); outline-offset: 4px; }
-.deduction-steps { display: flex; justify-content: center; gap: 40px; list-style: none; padding: 16px 0; margin: 18px 0 8px; border-top: 1px solid #c9ad7530; color: var(--inference-muted); }
-.deduction-steps li { display: flex; gap: 8px; align-items: center; font: 11px var(--wb-serif); }
-.deduction-steps span { color: var(--inference-brass); font: 11px sans-serif; }
-.deduction-steps .is-current { color: var(--inference-text); }
-.deduction-diagram { width: 100%; max-width: 840px; min-height: 0; margin: 0 auto; overflow: auto; padding-bottom: 8px; }
-.deduction-sources { display: grid; grid-template-columns: repeat(var(--source-count), minmax(0, 1fr)); gap: 24px; }
-.deduction-source { width: 100%; max-width: 252px; justify-self: center; padding: 18px; box-sizing: border-box; background: var(--inference-paper); color: var(--inference-ink); border-top: 2px solid var(--inference-brass); box-shadow: 4px 5px 0 #0005; animation: evidence-settle 600ms both; animation-delay: calc(var(--source-order) * 100ms); }
-.deduction-source-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid #242a2b30; color: #565a55; font: 10px/1.5 var(--wb-serif); }
-.deduction-source-meta span { display: inline-flex; align-items: center; gap: 5px; }
-.deduction-source h3 { margin: 12px 0 8px; font: 500 15px/1.6 var(--wb-serif); }
-.deduction-source p { margin: 0; font: 11px/1.8 var(--wb-serif); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.deduction-threads { display: block; width: 100%; height: 64px; overflow: visible; }
-.deduction-threads path { fill: none; stroke: var(--inference-line); stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-dasharray: 1; animation: evidence-thread 900ms 250ms both; }
-.deduction-threads circle { fill: var(--inference-brass); }
-.is-linking .deduction-threads { opacity: .65; }
-.is-linking .deduction-outcome-kicker { animation: evidence-wait 1400ms ease-in-out infinite; }
-.is-miss .deduction-threads path, .is-error .deduction-threads path { stroke-dasharray: .025 .025; animation: none; opacity: .65; }
-.deduction-outcome { max-width: 480px; margin: 0 auto; }
-.deduction-outcome-kicker { display: flex; justify-content: center; align-items: center; gap: 8px; margin-bottom: 16px; font: 11px/1.6 var(--wb-serif); letter-spacing: .12em; color: var(--inference-brass); }
-.deduction-result { position: relative; padding: 24px 28px; background: var(--inference-paper); color: var(--inference-ink); border-top: 3px solid #9e6258; box-shadow: 6px 7px 0 #0006; animation: evidence-reveal 900ms cubic-bezier(.2,.7,.2,1) both; }
-.deduction-result-level { font: 10px/1.5 var(--wb-serif); color: #844a42; letter-spacing: .12em; }
-.deduction-result h3 { margin: 10px 60px 12px 0; font: 500 23px/1.5 var(--wb-serif); }
-.deduction-result p { margin: 0; font: 12px/1.9 var(--wb-serif); white-space: pre-wrap; overflow-wrap: anywhere; }
-.deduction-insight { margin-top: 20px; padding-top: 14px; border-top: 1px solid #242a2b30; }
-.deduction-insight span { display: block; margin-bottom: 6px; color: #844a42; font: 10px var(--wb-serif); }
-.deduction-insight p { color: #565a55; font-size: 11px; }
-.deduction-result-stamp { position: absolute; top: 24px; right: 20px; padding: 4px 6px; border: 1px solid #844a42; color: #844a42; font: 12px var(--wb-serif); transform: rotate(-9deg); }
-.deduction-unresolved { min-height: 116px; display: grid; place-content: center; gap: 12px; text-align: center; padding: 24px; border: 1px dashed #c9ad7560; background: #121c1ea0; }
-.deduction-unresolved h3 { margin: 0; font: 500 21px/1.5 var(--wb-serif); }
-.deduction-unresolved p { margin: 0; font: 12px/1.8 var(--wb-serif); color: var(--inference-muted); }
-.deduction-stage-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: 20px; padding-top: 20px; border-top: 1px solid #c9ad7530; }
-.deduction-stage-footer p { margin: 0; font: 11px/1.8 var(--wb-serif); color: var(--inference-muted); }
-.deduction-continue { display: inline-flex; align-items: center; justify-content: center; gap: 14px; min-height: 40px; padding: 10px 20px; border: 1px solid var(--inference-brass); background: var(--inference-brass); color: var(--inference-ink); font: 500 12px var(--wb-serif); cursor: pointer; }
-.deduction-continue svg { transform: rotate(180deg); }
-@keyframes evidence-settle { from { opacity: 0; transform: translateY(-12px) rotate(-2deg); } to { opacity: 1; transform: none; } }
-@keyframes evidence-thread { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes evidence-reveal { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-@keyframes evidence-wait { 50% { opacity: .45; } }
 @media (max-width: 900px) { .evidence-workspace { grid-template-columns: minmax(0, 1fr) 260px; } .dt-board-header { gap: 12px; } }
 @media (max-width: 600px) {
   .evidence-workspace { grid-template-columns: 1fr; grid-template-rows: minmax(220px, 1fr) 240px; }
@@ -111,23 +51,7 @@
   .evidence-dock-copy { flex-basis: 100%; }
   .dt-board-title { font-size: 16px; }
   .dt-board-header .wb-button { padding-inline: 10px; }
-  .deduction-stage { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); }
-  .deduction-stage-inner { padding: 24px 16px; max-height: calc(100dvh - 22px); }
-  .deduction-stage-header h2 { font-size: 23px; }
-  .deduction-eyebrow { font-size: 8px; letter-spacing: .12em; }
-  .deduction-steps { gap: 16px; padding: 16px 0; }
-  .deduction-sources { gap: 8px; }
-  .deduction-source { padding: 12px 10px; }
-  .deduction-source h3 { font-size: 12px; }
-  .deduction-source p { font-size: 10px; -webkit-line-clamp: 2; }
-  .deduction-source-meta { font-size: 9px; }
-  .deduction-source-meta span:last-child { display: none; }
-  .deduction-threads { height: 56px; }
-  .deduction-result { padding: 20px; }
-  .deduction-result h3 { font-size: 20px; }
-  .deduction-stage-footer { margin-top: 24px; }
-  .deduction-continue { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .deduction-stage *, .deduction-threads path, .dt-board-pulse { animation: none !important; transition: none !important; }
+  .dt-board-pulse { animation: none !important; transition: none !important; }
 }

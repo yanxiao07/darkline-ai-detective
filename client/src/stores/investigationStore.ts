@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Case, Clue, DeductionResult, InvestigationPhase, PlayerNote, SiteType, Theory } from '../types'
+import type { Case, Clue, DeductionRelation, DeductionResult, InvestigationPhase, PlayerNote, SiteType, Theory } from '../types'
 import { api } from '../services/api'
 
 const WORKSPACE_PERSIST_DELAY_MS = 250
@@ -27,7 +27,7 @@ interface InvestigationStore {
   startInvestigation: (caseId: string) => Promise<void>
   loadInvestigation: (invId: string) => Promise<void>
   discoverClue: (clueId: string) => Promise<{ clue: Clue; analysis: string } | null>
-  deduceClues: (clueIds: string[]) => Promise<DeductionResult | null>
+  deduceClues: (clueIds: string[], relation?: DeductionRelation) => Promise<DeductionResult | null>
   mergeCaseData: (caseData: Case) => void
   submitTheory: (content: string) => Promise<Theory | null>
   requestHint: (area?: string) => Promise<string | null>
@@ -185,10 +185,10 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     }
   },
 
-  deduceClues: async (clueIds) => {
+  deduceClues: async (clueIds, relation) => {
     const { investigationId, phase } = get()
     if (!investigationId || phase === 'case_closed') return null
-    const result = await api.deduce(investigationId, clueIds)
+    const result = await api.deduce(investigationId, clueIds, relation)
     // A response from an investigation left by the player cannot update the new one.
     if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
     if (!result.hit) return result
@@ -207,7 +207,7 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
           boardConnections.push({ id: `${from}-${clue.id}`, from, to: clue.id, label: '推导' })
         }
       }
-      const deduction = { id: result.deduction_id, requires: result.requires, result_clue_id: clue.id, insight: result.insight }
+      const deduction = { id: result.deduction_id, requires: result.requires, result_clue_id: clue.id, insight: result.insight, relation: result.relation }
       return {
         caseData: {
           ...state.caseData,

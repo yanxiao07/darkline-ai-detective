@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
   testDir: './tests/e2e',
+  outputDir: process.env.CAPTURE_DEDUCTION === '1' ? './test-results/capture' : './test-results',
   fullyParallel: false,
   workers: 1,
   reporter: 'list',
@@ -11,6 +12,7 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    video: process.env.CAPTURE_DEDUCTION === '1' ? { mode: 'on', size: { width: 1440, height: 900 } } : 'off',
   },
   webServer: [
     {
