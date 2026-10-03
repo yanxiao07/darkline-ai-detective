@@ -27,7 +27,7 @@
 
 > 当前版本：`v0.2.2`。项目仍在持续迭代中，欢迎通过 Issue 提交 bug、玩法建议和生成质量反馈。
 
-源码新增迭代（尚未发布）：多级联想升级为可操作的关联桌。原创生图构成桌面空间，证据查阅、红线拖动、关系选择和结论显影由代码实时驱动。玩家将两至三条证据接入中央，提出「相互印证／存在矛盾／解释原因」的判断，再验证并解锁下一层。教程案已经配置关系判定；未标注关系的旧案卷仍按证据组合验证。结论可刷新恢复和回看。详见 [当前规格与验收](docs/specs/interactive-deduction.md)、[上一轮验收](docs/specs/animated-deduction.md) 和 [结构评估](docs/specs/architecture-review-2026-10-01.md)。
+源码新增迭代（尚未发布）：多级联想恢复为选择两至三条证据后直接验证。成功后播放约 9 秒的暗线风格独立动画短片（MP4/WebM），可立即跳过、重播；具体结论及关联依据同时显示并保存。教程微信信息源新增「举证追问」：用已发现证据核对张伟的说法，成功后获得补充证词并加入推理板。详见 [当前规格与验收](docs/specs/deduction-film.md)。
 
 ![可操作的关联桌](docs/screenshots/20-interactive-deduction.png)
 
@@ -315,7 +315,7 @@ darkline-ai-detective/
 | `npm run lint` | 检查前端代码规范 |
 | `npm run build` | 构建前端静态文件 |
 | `npm run test:unit` | 运行调查状态与保存顺序回归 |
-| `npm run test:e2e` | 启动隔离服务，验证联想推理与三个屏幕尺寸 |
+| `npm run test:e2e` | 启动隔离服务，验证联想、短片播放、举证追问与五种屏幕尺寸 |
 | `python -m pytest -q` | 运行后端测试 |
 | `python -m compileall src` | 检查后端源码是否可编译 |
 
