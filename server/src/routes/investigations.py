@@ -78,7 +78,7 @@ async def save_workspace(inv_id: str, req: SaveWorkspaceRequest,
 
 @router.post("/{inv_id}/clues")
 async def discover_clue(inv_id: str, clue_id: str,
-                        db: AsyncSession = Depends(get_db)):
+                        db: AsyncSession = Depends(get_db), analyze: bool = True):
     inv = await _get_open_investigation_or_404(db, inv_id)
     case = await case_service.get_case(inv.case_id)
     if not case:
@@ -95,7 +95,9 @@ async def discover_clue(inv_id: str, clue_id: str,
         item for item in case.clues
         if item.id in discovered_ids and item.id != clue_id
     ]
-    analysis = await InvestigationAgent().analyze_clue(case, clue, discovered_clues)
+    # Recording must not depend on an optional model call completing.
+    analysis = (await InvestigationAgent().analyze_clue(case, clue, discovered_clues)
+                if analyze else clue.analysis)
     await investigation_service.update_phase(db, inv_id, InvestigationPhase.EXPLORATION)
     return {
         "clue": _player_clue_data(clue),

@@ -105,6 +105,20 @@ def test_site_discovery_cannot_bypass_deduction(deduction_case):
     assert "core" not in json.loads(db.record.discovered_clue_ids)
 
 
+def test_recording_without_analysis_commits_without_waiting_for_model(deduction_case, monkeypatch):
+    class UnavailableAgent:
+        def __init__(self):
+            raise AssertionError("Recording must not wait for AI analysis")
+
+    monkeypatch.setattr(investigations, "InvestigationAgent", UnavailableAgent)
+    deduction_case.clues[0].analysis = "已编写的线索解读"
+    db = make_db()
+    result = asyncio.run(investigations.discover_clue("inv-1", "clue-1", db, analyze=False))
+    assert result["clue"]["id"] == "clue-1"
+    assert result["analysis"] == "已编写的线索解读"
+    assert "clue-1" in json.loads(db.record.discovered_clue_ids)
+
+
 def test_preview_does_not_reveal_inference_clues_or_recipes(deduction_case):
     visible = asyncio.run(cases.get_case(deduction_case.id))
     assert len(visible["clues"]) == 6
