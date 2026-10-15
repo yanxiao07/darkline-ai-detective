@@ -9,7 +9,7 @@ import { Icons } from '../components/ui/icons'
 import { EvidenceCard } from '../components/evidence/EvidenceCard'
 import { EvidenceLibrary } from '../components/evidence/EvidenceLibrary'
 import { DeductionStage } from '../components/evidence/DeductionStage'
-import { CARD_HEIGHT, CARD_WIDTH } from '../components/evidence/evidencePresentation'
+import { CARD_HEIGHT, CARD_WIDTH, clueLevel } from '../components/evidence/evidencePresentation'
 import '../styles/evidence.css'
 
 export default function EvidenceWallPage() {
@@ -123,7 +123,19 @@ export default function EvidenceWallPage() {
           onSelect={deduction.toggle} onPin={pin} onReplay={deduction.replay} />
       </div>
       {deduceMode && <div className="evidence-dock">
-        <div className="evidence-dock-copy"><strong>已选 {deduction.selection.length} / 3 条线索</strong><p>基础记录 → 推理判断 → 核心线索</p></div>
+        <div className="evidence-dock-copy">
+          <strong>已选 {deduction.selection.length} / 3 条线索</strong>
+          {deduction.selection.length > 0 ? <ul className="evidence-selected-list" aria-label="已选联想线索">
+            {deduction.selection.map(id => {
+              const clue = visibleClues.find(item => item.id === id)
+              return clue ? <li key={id}>
+                <span><strong>{clue.title}</strong><small>{clueLevel(clue)}</small></span>
+                <button type="button" aria-label={`移除所选线索 ${clue.title}`} disabled={deduction.busy}
+                  onClick={() => deduction.toggle(id)}><Icons.x size={14} /></button>
+              </li> : null
+            })}
+          </ul> : <p>基础记录 → 推理判断 → 核心线索</p>}
+        </div>
         <button type="button" className="wb-button" disabled={deduction.busy || !deduction.selection.length} onClick={deduction.clear}>清空组合</button>
         <button type="button" className="wb-primary" disabled={deduction.selection.length < 2 || deduction.busy}
           onClick={() => { void deduction.run() }}>{deduction.busy ? '联想中…' : '开始联想'}</button>
