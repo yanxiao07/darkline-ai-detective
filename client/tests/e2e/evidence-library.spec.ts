@@ -41,6 +41,9 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
     await openRegister(request, page)
+    const titleFits = await page.getByRole('heading', { name: '线索推理板', exact: true })
+      .evaluate(node => node.scrollWidth <= node.clientWidth + 1)
+    expect(titleFits).toBe(true)
     const register = page.getByRole('complementary', { name: '已发现的证据与推理链' })
     await page.getByRole('button', { name: '联想推理', exact: true }).click()
     await register.getByRole('button', { name: '筛选核心线索', exact: true }).click()

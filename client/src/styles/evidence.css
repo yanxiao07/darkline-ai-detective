@@ -56,7 +56,7 @@
 
 @media (max-width: 900px) { .evidence-workspace { grid-template-columns: minmax(0, 1fr) 260px; } .dt-board-header { gap: 12px; } }
 @media (max-width: 600px) {
-  .dt-board-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .dt-board-page .dt-board-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
   .dt-board-title-wrap { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
   .dt-board-title { white-space: nowrap; }
   .dt-board-subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
