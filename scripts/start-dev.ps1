@@ -11,7 +11,7 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
 
 $listeningPorts = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort)
 if ($listeningPorts -notcontains 8000) {
-  Start-Process -FilePath $python -ArgumentList @("-m", "uvicorn", "src.main:app", "--reload", "--port", "8000") -WorkingDirectory $serverDir -WindowStyle Hidden -RedirectStandardOutput (Join-Path $repositoryRoot ".scratch-backend.log") -RedirectStandardError (Join-Path $repositoryRoot ".scratch-backend-error.log")
+  Start-Process -FilePath $python -ArgumentList @("-m", "uvicorn", "src.main:app", "--reload", "--reload-dir", "src", "--port", "8000") -WorkingDirectory $serverDir -WindowStyle Hidden -RedirectStandardOutput (Join-Path $repositoryRoot ".scratch-backend.log") -RedirectStandardError (Join-Path $repositoryRoot ".scratch-backend-error.log")
 }
 if ($listeningPorts -notcontains 3000) {
   Start-Process -FilePath "npm.cmd" -ArgumentList @("run", "dev", "--", "--strictPort") -WorkingDirectory $clientDir -WindowStyle Hidden -RedirectStandardOutput (Join-Path $repositoryRoot ".scratch-frontend.log") -RedirectStandardError (Join-Path $repositoryRoot ".scratch-frontend-error.log")

@@ -98,6 +98,15 @@ async def lifespan(app: FastAPI):
                         character_count=len(tutorial_data.get("characters", [])),
                     )
                 )
+            else:
+                # The shipped tutorial can gain clues between versions. Refresh
+                # its index counts while preserving the player's investigations.
+                await conn.execute(
+                    CaseRecord.__table__.update().where(CaseRecord.id == "tutorial_001").values(
+                        clue_count=len(tutorial_data.get("clues", [])),
+                        character_count=len(tutorial_data.get("characters", [])),
+                    )
+                )
 
     yield  # 应用运行期间
 
