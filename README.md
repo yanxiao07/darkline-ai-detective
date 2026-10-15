@@ -27,9 +27,9 @@
 
 > 当前版本：`v0.2.2`。项目仍在持续迭代中，欢迎通过 Issue 提交 bug、玩法建议和生成质量反馈。
 
-源码新增迭代（尚未发布）：联想恢复为两轮改版前的墨色纸卡界面，选择两至三条证据直接验证，来源与结论通过短过渡呈现；视频已移除。新判断可继续参与下一层推理。教程微信信息源的「举证追问」与线索即时同步修复保留。已实际查看《孙美琪》篇章的关联录像，观察与后续玩法方向见 [当前实现与参考调研](docs/specs/association-reference-review.md)。
+源码新增迭代（尚未发布）：联想沿用墨色纸卡界面，选择两至三条证据直接验证。线索目录新增分层筛选、阅读全文与跨层组合保留；底部可查看和移除已选证据。教程新增使用推理判断的举证追问，成功后取得补充证词并立即上墙。详见 [当前实现与验收](docs/specs/layered-evidence-gameplay.md)；玩法依据见 [《孙美琪》关联录像的实际查看记录](docs/specs/association-reference-review.md)。
 
-![纸卡联想推理](docs/screenshots/26-restored-deduction.png)
+![分层线索目录与跨层联想](docs/screenshots/28-layered-evidence-register.png)
 
 「暴风雪山庄／雪线旅馆」方向已暂停后续规划。已有独立短篇试玩仍可从大厅或 `/atmosphere` 进入，作为历史音画实验保留；本轮重点回到网页取证、多级推理与游戏性。声音设置仍支持配乐与环境声独立控制。见 [历史试玩记录](docs/specs/atmosphere-audio.md)。
 
