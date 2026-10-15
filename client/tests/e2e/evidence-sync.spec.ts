@@ -27,7 +27,7 @@ test('pinning an unrecorded clue immediately updates the register and wall', asy
     }
   })
   await dialog.getByRole('button', { name: '贴到线索墙', exact: true }).click()
-  await expect(page.locator('.dt-sidebar-count').first()).toHaveText('1/11')
+  await expect(page.locator('.dt-sidebar-count').first()).toHaveText('1/12')
   await expect(dialog.getByText('已记录', { exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(page.locator('.clue-glow').filter({ hasText: '张伟的银行流水' })).toHaveClass(/discovered/)
@@ -68,14 +68,14 @@ test('a failed discovery remains retryable and cannot create an invisible pin', 
   await expect(dialog.getByRole('alert')).toContainText('未能记录')
   await dialog.getByRole('button', { name: '贴到线索墙', exact: true }).click()
   await expect(dialog.getByRole('button', { name: '贴到线索墙', exact: true })).toBeEnabled()
-  await expect(page.locator('.dt-sidebar-count').first()).toHaveText('0/11')
+  await expect(page.locator('.dt-sidebar-count').first()).toHaveText('0/12')
   const failed = await (await request.get(`/api/investigations/${id}`)).json()
   expect(failed.discovered_clue_ids).toEqual([])
   expect(failed.board_clues).toEqual([])
   await page.unroute('**/clues?*')
   await dialog.getByRole('button', { name: '记录线索', exact: true }).click()
   await expect(dialog.getByText('已记录', { exact: true })).toBeVisible()
-  await expect(page.locator('.dt-sidebar-count').first()).toHaveText('1/11')
+  await expect(page.locator('.dt-sidebar-count').first()).toHaveText('1/12')
 })
 
 test('a previously saved invisible pin can be recorded without creating a duplicate', async ({ page, request }) => {

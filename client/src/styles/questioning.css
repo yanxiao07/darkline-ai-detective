@@ -8,6 +8,7 @@
 .questioning-card label{display:flex;align-items:flex-start;gap:10px;padding:12px 0;border-bottom:1px solid #d3c8b3;cursor:pointer}
 .questioning-card label input{margin-top:4px;accent-color:#94483e}
 .questioning-card label strong{display:block;font-size:13px}
+.questioning-card label .questioning-clue-level{color:#8c5747;font-size:11px;margin-top:2px}
 .questioning-card label small{display:block;font-size:12px;line-height:1.8;margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}
 .questioning-card button{margin-top:16px;background:#27364a;color:#f1eadb;border:0;border-radius:4px;padding:10px 16px;cursor:pointer;font-size:13px}
 .questioning-card button:disabled{opacity:.5;cursor:default}

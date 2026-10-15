@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useInvestigationStore } from '../../stores/investigationStore'
 import type { QuestioningView, SiteType } from '../../types'
+import { clueLevel } from '../evidence/evidencePresentation'
 import '../../styles/questioning.css'
 
 function QuestioningCard({ question }: { question: QuestioningView }) {
@@ -19,7 +20,7 @@ function QuestioningCard({ question }: { question: QuestioningView }) {
     } catch { setMessage('追问未能提交，证据已保留，请重试。') }
     finally { pending.current = false; setBusy(false) }
   }
-  return <section className="questioning-card" aria-label={`${question.speaker}的举证追问`}>
+  return <section className="questioning-card" aria-label={`${question.speaker}的举证追问 · ${question.title}`}>
     <span className="questioning-kicker">证词核对 · {question.speaker}</span>
     <h3>{question.title}</h3><blockquote>{question.statement}</blockquote>
     {question.completed ? <div className="questioning-response" role="status"><strong>补充证词 · 已记录</strong><p>{question.response}</p><small>证词已加入线索与推理板。</small></div>
@@ -31,7 +32,7 @@ function QuestioningCard({ question }: { question: QuestioningView }) {
           {clues.map(clue => <label key={clue.id}><input type="checkbox" aria-label={`举证 ${clue.title}`} checked={selection.includes(clue.id)}
             disabled={!selection.includes(clue.id) && selection.length >= 3}
             onChange={() => { setMessage(''); setSelection(current => current.includes(clue.id) ? current.filter(id => id !== clue.id) : [...current, clue.id]) }} />
-            <span><strong>{clue.title}</strong><small>{clue.description}</small></span></label>)}
+            <span><strong>{clue.title}</strong><small className="questioning-clue-level">{clueLevel(clue)}</small><small>{clue.description}</small></span></label>)}
         </fieldset>
         {message && <p role="alert">{message}</p>}
         <button type="button" disabled={busy || selection.length < 2} onClick={() => { void submit() }}>{busy ? '正在核对…' : '提交证据追问'}</button>
