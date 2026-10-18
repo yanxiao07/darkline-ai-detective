@@ -175,7 +175,7 @@
 
 ### 方式二：Linux 云服务器
 
-Linux 云服务器也可使用前后端一体的测试版发布包，启动、自启与构建方式见 [Linux 发布说明](docs/linux-release.md)。该包目前尚未发布到 GitHub Releases；当前服务实例共享数据，多人独立游玩需要分别运行实例。
+Linux 云服务器也可使用前后端一体的测试版发布包，启动、自启与构建方式见 [Linux 发布说明](docs/linux-release.md)。可从 [Linux 测试版 Releases](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3-rc.2) 下载；当前服务实例共享数据，多人独立游玩需要分别运行实例。
 
 ### 方式三：从源码运行
 

@@ -9,9 +9,9 @@
 将 `.tar.gz` 和 `.sha256` 文件上传到服务器同一目录，执行：
 
 ```bash
-sha256sum -c Darkline-Linux-x86_64-v0.2.3-rc.1.tar.gz.sha256
-tar -xzf Darkline-Linux-x86_64-v0.2.3-rc.1.tar.gz
-cd Darkline-Linux-x86_64-v0.2.3-rc.1
+sha256sum -c Darkline-Linux-x86_64-v0.2.3-rc.2.tar.gz.sha256
+tar -xzf Darkline-Linux-x86_64-v0.2.3-rc.2.tar.gz
+cd Darkline-Linux-x86_64-v0.2.3-rc.2
 chmod +x Darkline
 ./Darkline --no-browser --host 127.0.0.1 --port 8000 --data-dir "$HOME/darkline-data"
 ```
@@ -53,11 +53,25 @@ sudo systemctl status darkline
 ```bash
 python3.11 -m venv .venv-release
 .venv-release/bin/python -m pip install -r server/requirements-release.txt
-.venv-release/bin/python scripts/build-linux-release.py --version 0.2.3-rc.1
+.venv-release/bin/python scripts/build-linux-release.py --version 0.2.3-rc.2
 ```
 
-构建脚本会构建网页、打包程序，并实际验证健康检查、静态页面、教程调查、模拟模型接口和重启后存档。模型检查不使用真实密钥，也不产生模型费用。产物位于 `release/`。包只包含教程案件，不包含 `server/.env`、本地数据库、生成案件或自定义音乐。
+构建脚本会构建网页、打包程序，并实际验证健康检查、静态页面、教程调查、全部教程图片、旧数据目录补图、模拟模型接口和重启后存档。模型检查不使用真实密钥，也不产生模型费用。产物位于 `release/`。包包含教程案件及其 10 张配图，不包含 `server/.env`、本地数据库、生成案件或自定义音乐。
 
 仓库中的 `Linux release` Actions 工作流也可构建包，产物位于运行结果的 Artifacts；工作流不会自动发布公开 Release。请先将新增构建文件推送到所用分支，默认分支包含工作流后才会显示手动运行入口。
 
 参考：[PyInstaller 的 Linux 兼容性](https://pyinstaller.org/en/stable/usage.html#making-gnu-linux-apps-forward-compatible)、[XDG 数据目录规范](https://specifications.freedesktop.org/basedir/latest/)。
+
+## 已安装 rc.1 的图片补丁
+
+v0.2.3-rc.1 漏带了教程图片，图片地址存在但访问返回 404。rc.2 已修复；升级后使用原来的 `--data-dir` 启动，会自动补齐缺失的教程图片，并保留案件、调查和已有图片。
+
+如果暂时继续使用 rc.1，也可从 [rc.2 发布页](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3-rc.2) 下载 `Darkline-tutorial-images-v1.tar.gz` 和同名 `.sha256`，在服务器执行：
+
+```bash
+sha256sum -c Darkline-tutorial-images-v1.tar.gz.sha256
+mkdir -p "$HOME/darkline-data"
+tar --skip-old-files -xzf Darkline-tutorial-images-v1.tar.gz -C "$HOME/darkline-data"
+```
+
+请将 `$HOME/darkline-data` 换成你启动时 `--data-dir` 的实际路径；systemd 示例使用 `/var/lib/darkline`，写入时需要 `sudo -u darkline`。补丁只包含教程图片，不覆盖现有文件，也不改数据库或调查进度。完成后刷新页面即可，不需要重新生图。
