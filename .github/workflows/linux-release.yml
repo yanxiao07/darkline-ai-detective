@@ -8,7 +8,7 @@ on:
     inputs:
       version:
         description: Package version
-        default: 0.2.3-rc.1
+        default: 0.2.3-rc.2
         required: true
         type: string
 

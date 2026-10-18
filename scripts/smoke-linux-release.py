@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 from pathlib import Path
 
 
@@ -30,6 +31,27 @@ def main() -> None:
                                                          method=method), timeout=20) as response:
             body = response.read().decode()
             return json.loads(body) if "application/json" in response.headers.get("Content-Type", "") else body
+
+    def check_image(url, expected):
+        with urllib.request.urlopen(base + quote(url, safe='/'), timeout=5) as response:
+            assert response.headers['Content-Type'].startswith('image/')
+            assert response.read() == expected, url
+
+    def media_urls(value):
+        if isinstance(value, dict):
+            for child in value.values():
+                yield from media_urls(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from media_urls(child)
+        elif isinstance(value, str) and value.startswith('/media/'):
+            yield value
+
+    seed = binary.parent / '_internal/seed'
+    tutorial = json.loads((seed / 'tutorial_001.json').read_text(encoding='utf-8'))
+    image_urls = sorted(set(media_urls(tutorial)))
+    assert len(image_urls) == 10
+    expected_images = {url: (seed / 'images' / url.removeprefix('/media/')).read_bytes() for url in image_urls}
 
     with tempfile.TemporaryDirectory(prefix="darkline-smoke-") as temporary:
         root = Path(temporary)
@@ -75,6 +97,8 @@ def main() -> None:
                 assert request("/api/cases")["cases"]
                 case = request("/api/cases/tutorial_001")
                 assert "solution" not in case
+                for url, expected in expected_images.items():
+                    check_image(url, expected)
                 investigation = request("/api/cases/tutorial_001/investigate", "POST")
                 inv_id = investigation["investigation_id"]
                 assert request(f"/api/investigations/{inv_id}")["case_id"] == "tutorial_001"
@@ -114,14 +138,20 @@ def main() -> None:
                         worker.join(timeout=5)
             finally:
                 stop(process)
+            # Simulate an older installation missing an image, with a player-owned replacement elsewhere.
+            missing, preserved = image_urls[:2]
+            (root / 'data/images' / missing.removeprefix('/media/')).unlink()
+            (root / 'data/images' / preserved.removeprefix('/media/')).write_bytes(b'player-owned-image')
             process = start()
             try:
                 assert request(f"/api/investigations/{inv_id}")["case_id"] == "tutorial_001"
                 assert (root / "data/game.db").is_file()
                 assert (root / "data/cases/tutorial_001.json").is_file()
+                check_image(missing, expected_images[missing])
+                check_image(preserved, b'player-owned-image')
             finally:
                 stop(process)
-    print("Frozen release passed: health, frontend, assets, tutorial, investigation, model gateway, restart persistence.")
+    print("Frozen release passed: health, frontend, assets, 10 tutorial images, image repair, investigation, model gateway, restart persistence.")
 
 
 if __name__ == "__main__":

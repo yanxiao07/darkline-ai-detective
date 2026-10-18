@@ -15,7 +15,7 @@ $releaseName = "Darkline-Windows-v$Version"
 $releaseDir = Join-Path $releaseRoot $releaseName
 $archivePath = Join-Path $releaseRoot "$releaseName.zip"
 $seedCase = Join-Path $serverDir "data\cases\tutorial_001.json"
-$seedDir = Split-Path -Parent $seedCase
+$seedDir = Join-Path $buildRoot "seed"
 
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
   throw "Python virtual environment not found. Create server/.venv, then run: .\\server\\.venv\\Scripts\\python.exe -m pip install -r server\\requirements-release.txt"
@@ -62,6 +62,11 @@ if ($LASTEXITCODE -ne 0) {
   throw "Python dependency installation failed with exit code $LASTEXITCODE"
 }
 
+& $python (Join-Path $serverDir "src\release_seed.py") --server-dir $serverDir --output-dir $seedDir
+if ($LASTEXITCODE -ne 0) {
+  throw "Tutorial seed staging failed with exit code $LASTEXITCODE"
+}
+
 $pyInstallerArgs = @(
   "--noconfirm",
   "--clean",
@@ -92,4 +97,4 @@ Copy-Item -LiteralPath (Join-Path $buildRoot "dist\Darkline") -Destination $rele
 Compress-Archive -LiteralPath $releaseDir -DestinationPath $archivePath -Force
 
 Write-Host "Release package created: $archivePath"
-Write-Host "The package has no .env, settings.json, database, generated images, or custom audio files."
+Write-Host "The package includes tutorial images, but no .env, settings.json, database, player-generated cases/images, or custom audio."

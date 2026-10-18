@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.2.3-rc.1")
+    parser.add_argument("--version", default="0.2.3-rc.2")
     parser.add_argument("--skip-frontend", action="store_true",
                         help="Use client/dist already built from this checkout")
     args = parser.parse_args()
@@ -52,7 +52,8 @@ def main() -> None:
             shutil.rmtree(custom_audio)
         seed = stage / "seed"
         seed.mkdir()
-        shutil.copy2(ROOT / "server/data/cases/tutorial_001.json", seed)
+        subprocess.run([sys.executable, str(ROOT / "server/src/release_seed.py"),
+                        "--server-dir", str(ROOT / "server"), "--output-dir", str(seed)], check=True)
         command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
                    "--name", "Darkline", "--onedir", "--console",
                    "--paths", str(ROOT / "server"),
