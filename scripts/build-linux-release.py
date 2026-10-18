@@ -55,8 +55,6 @@ def main() -> None:
         shutil.copy2(ROOT / "server/data/cases/tutorial_001.json", seed)
         command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
                    "--name", "Darkline", "--onedir", "--console",
-                   "--exclude-module", "pytest", "--exclude-module", "sqlalchemy.testing",
-                   "--exclude-module", "aiosqlite.tests",
                    "--paths", str(ROOT / "server"),
                    "--distpath", str(stage / "dist"),
                    "--workpath", str(stage / "work"), "--specpath", str(stage),
