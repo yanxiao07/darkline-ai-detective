@@ -1,2 +1,5 @@
 -r requirements.txt
 pyinstaller>=6.11,<7
+pip>=26.2
+setuptools>=83
+wheel>=0.46.2
