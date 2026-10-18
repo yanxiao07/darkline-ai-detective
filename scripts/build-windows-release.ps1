@@ -1,9 +1,14 @@
 [CmdletBinding()]
 param(
-  [string]$Version = "0.2.2"
+  [string]$Version = "0.2.3",
+  [switch]$SkipFrontend
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($Version -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$') {
+  throw "Invalid release version"
+}
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $clientDir = Join-Path $repositoryRoot "client"
@@ -16,6 +21,15 @@ $releaseDir = Join-Path $releaseRoot $releaseName
 $archivePath = Join-Path $releaseRoot "$releaseName.zip"
 $seedCase = Join-Path $serverDir "data\cases\tutorial_001.json"
 $seedDir = Join-Path $buildRoot "seed"
+
+# Resolve every computed cleanup target before deleting any previous build output.
+$workspacePrefix = [System.IO.Path]::GetFullPath($repositoryRoot).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+foreach ($target in @($buildRoot, $releaseDir, $archivePath)) {
+  $resolvedTarget = [System.IO.Path]::GetFullPath($target)
+  if (-not $resolvedTarget.StartsWith($workspacePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Release output must stay inside the repository: $resolvedTarget"
+  }
+}
 
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
   throw "Python virtual environment not found. Create server/.venv, then run: .\\server\\.venv\\Scripts\\python.exe -m pip install -r server\\requirements-release.txt"
@@ -36,18 +50,23 @@ if (Test-Path -LiteralPath $archivePath) {
 New-Item -ItemType Directory -Path $buildRoot -Force | Out-Null
 New-Item -ItemType Directory -Path $releaseRoot -Force | Out-Null
 
-Push-Location $clientDir
-try {
-  npm ci
-  if ($LASTEXITCODE -ne 0) {
-    throw "npm ci failed with exit code $LASTEXITCODE. Stop any running Vite process and retry."
+if (-not $SkipFrontend) {
+  Push-Location $clientDir
+  try {
+    npm ci
+    if ($LASTEXITCODE -ne 0) {
+      throw "npm ci failed with exit code $LASTEXITCODE. Stop any running Vite process and retry."
+    }
+    npm run build
+    if ($LASTEXITCODE -ne 0) {
+      throw "Frontend build failed with exit code $LASTEXITCODE"
+    }
+  } finally {
+    Pop-Location
   }
-  npm run build
-  if ($LASTEXITCODE -ne 0) {
-    throw "Frontend build failed with exit code $LASTEXITCODE"
-  }
-} finally {
-  Pop-Location
+}
+if (-not (Test-Path -LiteralPath (Join-Path $clientDir "dist\index.html") -PathType Leaf)) {
+  throw "Frontend output is missing. Run npm run build in client first."
 }
 
 $webDir = Join-Path $buildRoot "web"
@@ -94,7 +113,18 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Copy-Item -LiteralPath (Join-Path $buildRoot "dist\Darkline") -Destination $releaseDir -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $repositoryRoot "LICENSE") -Destination $releaseDir
+Copy-Item -LiteralPath (Join-Path $repositoryRoot "docs\windows-release.md") -Destination (Join-Path $releaseDir "README-Windows.md")
+$sourceRevision = git -C $repositoryRoot rev-parse HEAD
+@{ version = $Version; architecture = "x86_64"; source_commit = $sourceRevision } | ConvertTo-Json |
+  Set-Content -LiteralPath (Join-Path $releaseDir "build-info.json") -Encoding utf8
+& $python (Join-Path $repositoryRoot "scripts\smoke-linux-release.py") (Join-Path $releaseDir "Darkline.exe")
+if ($LASTEXITCODE -ne 0) {
+  throw "Frozen Windows release smoke test failed with exit code $LASTEXITCODE"
+}
 Compress-Archive -LiteralPath $releaseDir -DestinationPath $archivePath -Force
+$digest = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+"$digest  $releaseName.zip" | Set-Content -LiteralPath "$archivePath.sha256" -Encoding ascii
 
 Write-Host "Release package created: $archivePath"
 Write-Host "The package includes tutorial images, but no .env, settings.json, database, player-generated cases/images, or custom audio."

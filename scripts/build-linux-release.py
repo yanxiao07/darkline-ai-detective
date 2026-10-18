@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.2.3-rc.2")
+    parser.add_argument("--version", default="0.2.3")
     parser.add_argument("--skip-frontend", action="store_true",
                         help="Use client/dist already built from this checkout")
     args = parser.parse_args()

@@ -1,4 +1,4 @@
-# Linux 发布包（测试版）
+# Linux 版本
 
 这是前后端一体的命令行程序，适用于 Ubuntu 22.04 x86_64 云服务器。不需要桌面环境，运行发布包也不需要安装 Python、Node.js 或 Docker。请保持 `Darkline` 与 `_internal` 文件夹一起存在。其他架构需要在对应 Linux 架构上重新构建。
 
@@ -9,9 +9,9 @@
 将 `.tar.gz` 和 `.sha256` 文件上传到服务器同一目录，执行：
 
 ```bash
-sha256sum -c Darkline-Linux-x86_64-v0.2.3-rc.2.tar.gz.sha256
-tar -xzf Darkline-Linux-x86_64-v0.2.3-rc.2.tar.gz
-cd Darkline-Linux-x86_64-v0.2.3-rc.2
+sha256sum -c Darkline-Linux-x86_64-v0.2.3.tar.gz.sha256
+tar -xzf Darkline-Linux-x86_64-v0.2.3.tar.gz
+cd Darkline-Linux-x86_64-v0.2.3
 chmod +x Darkline
 ./Darkline --no-browser --host 127.0.0.1 --port 8000 --data-dir "$HOME/darkline-data"
 ```
@@ -53,7 +53,7 @@ sudo systemctl status darkline
 ```bash
 python3.11 -m venv .venv-release
 .venv-release/bin/python -m pip install -r server/requirements-release.txt
-.venv-release/bin/python scripts/build-linux-release.py --version 0.2.3-rc.2
+.venv-release/bin/python scripts/build-linux-release.py --version 0.2.3
 ```
 
 构建脚本会构建网页、打包程序，并实际验证健康检查、静态页面、教程调查、全部教程图片、旧数据目录补图、模拟模型接口和重启后存档。模型检查不使用真实密钥，也不产生模型费用。产物位于 `release/`。包包含教程案件及其 10 张配图，不包含 `server/.env`、本地数据库、生成案件或自定义音乐。
@@ -64,9 +64,9 @@ python3.11 -m venv .venv-release
 
 ## 已安装 rc.1 的图片补丁
 
-v0.2.3-rc.1 漏带了教程图片，图片地址存在但访问返回 404。rc.2 已修复；升级后使用原来的 `--data-dir` 启动，会自动补齐缺失的教程图片，并保留案件、调查和已有图片。
+v0.2.3-rc.1 漏带了教程图片，图片地址存在但访问返回 404。v0.2.3 已修复；升级后使用原来的 `--data-dir` 启动，会自动补齐缺失的教程图片，并保留案件、调查和已有图片。
 
-如果暂时继续使用 rc.1，也可从 [rc.2 发布页](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3-rc.2) 下载 `Darkline-tutorial-images-v1.tar.gz` 和同名 `.sha256`，在服务器执行：
+如果暂时继续使用 rc.1，也可从 [v0.2.3 发布页](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3) 下载 `Darkline-tutorial-images-v1.tar.gz` 和同名 `.sha256`，在服务器执行：
 
 ```bash
 sha256sum -c Darkline-tutorial-images-v1.tar.gz.sha256

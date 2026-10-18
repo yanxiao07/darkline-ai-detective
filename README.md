@@ -25,7 +25,7 @@
 
 ![暗线档案大厅](docs/screenshots/01-archive.png)
 
-> 当前版本：`v0.2.2`。项目仍在持续迭代中，欢迎通过 Issue 提交 bug、玩法建议和生成质量反馈。
+> 当前版本：`v0.2.3`。项目仍在持续迭代中，欢迎通过 Issue 提交 bug、玩法建议和生成质量反馈。
 
 源码新增迭代（尚未发布）：联想沿用墨色纸卡界面，选择两至三条证据直接验证。线索目录新增分层筛选、阅读全文与跨层组合保留；底部可查看和移除已选证据。教程新增使用推理判断的举证追问，成功后取得补充证词并立即上墙。详见 [当前实现与验收](docs/specs/layered-evidence-gameplay.md)；玩法依据见 [《孙美琪》关联录像的实际查看记录](docs/specs/association-reference-review.md)。
 
@@ -175,7 +175,7 @@
 
 ### 方式二：Linux 云服务器
 
-Linux 云服务器也可使用前后端一体的测试版发布包，启动、自启与构建方式见 [Linux 发布说明](docs/linux-release.md)。可从 [Linux 测试版 Releases](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3-rc.2) 下载；当前服务实例共享数据，多人独立游玩需要分别运行实例。
+Linux 云服务器也可使用前后端一体的测试版发布包，启动、自启与构建方式见 [Linux 发布说明](docs/linux-release.md)。可从 [统一版本 Releases](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3) 下载；当前服务实例共享数据，多人独立游玩需要分别运行实例。
 
 ### 方式三：从源码运行
 
@@ -359,7 +359,7 @@ Pydantic 数据校验 + 案件业务规则校验
 在 Windows 开发机上完成源码安装后执行：
 
 ```powershell
-.\scripts\build-windows-release.ps1 -Version 0.2.2
+.\scripts\build-windows-release.ps1 -Version 0.2.3
 ```
 
 脚本会：
@@ -367,7 +367,7 @@ Pydantic 数据校验 + 案件业务规则校验
 1. 构建 React 前端。
 2. 安装发布所需的 Python 依赖和 PyInstaller。
 3. 将前端、后端和教程案件打包成目录型 `Darkline.exe`。
-4. 输出 `release/Darkline-Windows-v0.2.2.zip`。
+4. 输出 `release/Darkline-Windows-v0.2.3.zip`。
 
 发布包只包含程序依赖、前端静态资源和教程案件，不包含：
 
