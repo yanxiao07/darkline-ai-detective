@@ -18,7 +18,22 @@ def test_release_uses_local_app_data_when_not_overridden(tmp_path):
         {"LOCALAPPDATA": str(tmp_path)},
         is_frozen=True,
         server_data_dir=Path("C:/app/data"),
+        platform_name="win32",
     ) == tmp_path / "Darkline" / "data"
+
+
+def test_linux_release_uses_xdg_data_home(tmp_path):
+    assert resolve_runtime_data_dir(
+        {"XDG_DATA_HOME": str(tmp_path), "LOCALAPPDATA": "ignored"},
+        is_frozen=True, server_data_dir=Path("/app/server/data"), platform_name="linux",
+    ) == tmp_path / "darkline"
+
+
+def test_linux_release_ignores_relative_xdg_data_home():
+    assert resolve_runtime_data_dir(
+        {"XDG_DATA_HOME": "relative/data"},
+        is_frozen=True, server_data_dir=Path("/app/server/data"), platform_name="linux",
+    ) == Path.home() / ".local" / "share" / "darkline"
 
 
 def test_source_checkout_keeps_its_local_data_directory():

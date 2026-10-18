@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Mapping
 
@@ -12,6 +13,7 @@ def resolve_runtime_data_dir(
     *,
     is_frozen: bool,
     server_data_dir: Path,
+    platform_name: str | None = None,
 ) -> Path:
     """Return a writable directory without putting user secrets in a release."""
     env = os.environ if environ is None else environ
@@ -21,6 +23,12 @@ def resolve_runtime_data_dir(
 
     if not is_frozen:
         return server_data_dir
+
+    if (platform_name or sys.platform) != "win32":
+        xdg_data_home = Path(env.get("XDG_DATA_HOME", ""))
+        if xdg_data_home.is_absolute():
+            return xdg_data_home / "darkline"
+        return Path.home() / ".local" / "share" / "darkline"
 
     local_app_data = env.get("LOCALAPPDATA", "").strip()
     if local_app_data:
