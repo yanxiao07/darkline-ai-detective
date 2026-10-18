@@ -72,8 +72,10 @@ async def lifespan(app: FastAPI):
     bundled_tutorial_path = BUNDLE_DIR / "seed" / "tutorial_001.json"
     source_tutorial_path = Path(__file__).parent.parent / "data" / "cases" / "tutorial_001.json"
     tutorial_path = app_settings.cases_dir / "tutorial_001.json"
-    from src.runtime_paths import copy_seed_file
+    from src.runtime_paths import copy_seed_file, restore_tutorial_images
     copy_seed_file(bundled_tutorial_path if bundled_tutorial_path.exists() else source_tutorial_path, tutorial_path)
+    seed_dir = BUNDLE_DIR / "seed" if bundled_tutorial_path.exists() else Path(__file__).parent.parent / "seed"
+    restore_tutorial_images(seed_dir, app_settings.data_dir)
     if tutorial_path.exists():
         from src.db.models import CaseRecord
         from src.services.case_service import case_service

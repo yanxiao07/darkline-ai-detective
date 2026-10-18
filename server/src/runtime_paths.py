@@ -45,6 +45,14 @@ def copy_seed_file(source: Path, destination: Path) -> bool:
     return True
 
 
+def restore_tutorial_images(seed_dir: Path, data_dir: Path) -> None:
+    """Repair missing starter images while preserving players' existing files."""
+    images = Path("images") / "tutorial_001"
+    for source in (seed_dir / images).glob("*"):
+        if source.is_file():
+            copy_seed_file(source, data_dir / images / source.name)
+
+
 def resolve_bundled_resource_dir(
     environ: Mapping[str, str] | None = None,
     *,
