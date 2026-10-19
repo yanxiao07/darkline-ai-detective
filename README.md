@@ -27,7 +27,7 @@
 
 > 当前版本：`v0.2.3`。项目仍在持续迭代中，欢迎通过 Issue 提交 bug、玩法建议和生成质量反馈。
 
-开发入口：[当前不足与开发计划（2026-10-19）](docs/development-plan.md) · [文档索引](docs/README.md)。M0 已完成玩家信息边界、调查恢复与缓存保护，见[实施记录](docs/specs/investigation-integrity.md)；M1 已加入[调查时间、教程离线举证结案与分级提示](docs/specs/evidence-verdict.md)。M2–M3 待实施，完成情况以各轮验收和当前源码为准。
+开发入口：[当前不足与开发计划（2026-10-19）](docs/development-plan.md) · [文档索引](docs/README.md)。M0 已完成玩家信息边界、调查恢复与缓存保护，见[实施记录](docs/specs/investigation-integrity.md)；M1 已加入[调查时间、教程离线举证结案与分级提示](docs/specs/evidence-verdict.md)。源码已新增固定短案[《慢了十分钟的出库单》](docs/specs/fixed-short-case.md)，其余 M2/M3 按计划推进；本轮未重新发布安装包。
 
 源码新增迭代（尚未发布）：联想沿用墨色纸卡界面，选择两至三条证据直接验证。线索目录新增分层筛选、阅读全文与跨层组合保留；底部可查看和移除已选证据。教程新增使用推理判断的举证追问，成功后取得补充证词并立即上墙。详见 [当前实现与验收](docs/specs/layered-evidence-gameplay.md)；玩法依据见 [《孙美琪》关联录像的实际查看记录](docs/specs/association-reference-review.md)。
 
@@ -420,7 +420,7 @@ Pexels 直接提供现成图片，通常比每张图调用生图模型更快、�
 
 当前路线图以“可玩性、可解释性和生成稳定性”为优先：
 
-按[开发计划](docs/development-plan.md)继续推进：信息可见性、调查恢复与教程离线举证已实现；下一轮为正式短案与生成追问，再改善手机操作和证据链复盘。原升级规格保留为历史设计依据。
+按[开发计划](docs/development-plan.md)继续推进：信息可见性、调查恢复与教程离线举证已实现；固定短案及共用发行种子已加入源码；下一轮为教程恢复与生成追问，再改善手机操作和证据链复盘。原升级规格保留为历史设计依据。
 
 - [x] 案件生成后的结构校验与失败隔离
 - [x] 案件生成记忆，减少标题、人物、地点和模式重复
