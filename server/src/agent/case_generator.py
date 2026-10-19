@@ -794,6 +794,7 @@ class CaseGenerator:
                 timestamp=d.get("timestamp", ""),
                 description=d.get("description", ""),
                 confirmed=d.get("confirmed", False),
+                source_clue_id=d.get("source_clue_id"),
             )
             for d in data
         ]
