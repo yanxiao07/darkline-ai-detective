@@ -27,7 +27,7 @@
 
 > 当前版本：`v0.2.3`。项目仍在持续迭代中，欢迎通过 Issue 提交 bug、玩法建议和生成质量反馈。
 
-开发入口：[当前不足与开发计划（2026-10-19）](docs/development-plan.md) · [文档索引](docs/README.md)。计划中的下一轮功能尚未实施，完成情况以各轮验收和当前源码为准。
+开发入口：[当前不足与开发计划（2026-10-19）](docs/development-plan.md) · [文档索引](docs/README.md)。M0 已完成玩家信息边界、调查恢复与缓存保护，见[实施记录](docs/specs/investigation-integrity.md)；离线举证结案等 M1–M3 功能尚未实施，完成情况以各轮验收和当前源码为准。
 
 源码新增迭代（尚未发布）：联想沿用墨色纸卡界面，选择两至三条证据直接验证。线索目录新增分层筛选、阅读全文与跨层组合保留；底部可查看和移除已选证据。教程新增使用推理判断的举证追问，成功后取得补充证词并立即上墙。详见 [当前实现与验收](docs/specs/layered-evidence-gameplay.md)；玩法依据见 [《孙美琪》关联录像的实际查看记录](docs/specs/association-reference-review.md)。
 
