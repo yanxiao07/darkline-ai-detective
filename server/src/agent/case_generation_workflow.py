@@ -5,7 +5,7 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from src.domain.case_validator import validate_case
+from src.domain.case_validator import CaseValidationError, validate_case
 from src.models.case import Case, CrimeType, Difficulty
 
 
@@ -94,7 +94,9 @@ class CaseGenerationWorkflow:
 
     async def _validate(self, state: GenerationState) -> dict[str, object]:
         try:
-            validate_case(state["case"])
+            if state["case"].difficulty != state["difficulty"]:
+                raise CaseValidationError(["generated case must match the requested difficulty"])
+            validate_case(state["case"], generated=True)
         except Exception as error:
             return self._record_failure(state, GenerationStage.VALIDATING, error)
         return self._record_stage(state, GenerationStage.VALIDATING)

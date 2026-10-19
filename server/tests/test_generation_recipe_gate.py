@@ -1,0 +1,93 @@
+import asyncio
+from copy import deepcopy
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from src.agent.case_generator import CaseGenerator
+from src.domain.case_validator import CaseValidationError, validate_case
+from src.models.case import Difficulty
+from tests.test_deduction_validation import make_generated_case
+
+
+def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
+    """Exercise the real generation pipeline; replace only external model/history I/O."""
+    case = make_generated_case(difficulty)
+    sites = ['email', 'bank', 'police_db', 'social', 'news'][:{Difficulty.EASY: 3, Difficulty.MEDIUM: 4, Difficulty.HARD: 5}[difficulty]]
+    basic = [clue.model_dump() for clue in case.clues if clue.tier == 1]
+    for index, clue in enumerate(basic):
+        clue['site_type'] = sites[index % len(sites)]
+    by_id = {clue.id: clue for clue in case.clues}
+    recipes = [{'requires': [by_id[id].title for id in chain.requires], 'result': by_id[chain.result_clue_id].model_dump()}
+               for chain in reversed(case.deductions)]
+    if broken == 'flat':
+        next(raw for raw in recipes if raw['result']['tier'] == 3)['requires'] = [basic[0]['title'], basic[2]['title']]
+    if broken == 'missing':
+        recipes = []
+    generator = CaseGenerator.__new__(CaseGenerator)
+    calls = []
+    prompts = {}
+
+    async def no_history(*args, **kwargs):
+        return []
+
+    async def previous():
+        return {'avoidance_context': '', 'titles': []}
+
+    async def generate(system, user, *, max_tokens=None, stage=''):
+        calls.append(stage)
+        prompts[stage] = user
+        if stage == 'skeleton':
+            return json.dumps({'title': '离线编译夹具', 'relevant_sites': sites,
+                               'hidden_truth': {'perpetrator': 'Lin Mei', 'motive': 'Debt', 'method': 'Forgery'}})
+        if stage == 'characters':
+            return json.dumps([person.model_dump() for person in case.characters])
+        if stage == 'timeline':
+            return '[]'
+        if stage.startswith('clues'):
+            payload = {'clues': basic[:3] if retry and stage == 'clues' else basic, 'deductions': deepcopy(recipes)}
+            if broken == 'initial-row' and stage == 'clues' or broken == 'retry-row' and stage == 'clues:retry':
+                payload['deductions'].append({'requires': [basic[0]['title'], basic[1]['title']]})
+            return json.dumps(payload)
+        if stage.startswith('site:'):
+            return '[{"block_type":"noise","title":"日常记录","raw_content":"无关背景","linked_clue_ids":[]}]'
+        return '离线夹具标题'
+
+    generator._agenerate = generate
+    generator._load_previous_cases = previous
+    generator.world_echo_service = SimpleNamespace(recent_echoes=no_history)
+    return generator, calls, prompts
+
+
+@pytest.mark.parametrize('difficulty', list(Difficulty))
+def test_full_offline_generation_keeps_reverse_order_recipes_and_hides_results_from_sources(difficulty):
+    generator, calls, _ = offline_generator(difficulty)
+    case = asyncio.run(generator.generate_case(difficulty))
+    assert validate_case(case, generated=True) == []
+    assert len(case.deductions) == {Difficulty.EASY: 1, Difficulty.MEDIUM: 2, Difficulty.HARD: 3}[difficulty]
+    inferred = {clue.id for clue in case.clues if clue.tier >= 2}
+    assert all(not inferred.intersection(block.linked_clue_ids) for site in case.sites for block in site.content_blocks)
+    assert 'title' in calls
+
+
+@pytest.mark.parametrize(('broken', 'retry', 'error'), [
+    ('initial-row', False, 'result'), ('retry-row', True, 'result'),
+    ('missing', False, 'at least 1 deduction'), ('flat', False, 'two-round'),
+])
+def test_invalid_or_shrunken_recipes_fail_before_requesting_website_content(broken, retry, error):
+    difficulty = Difficulty.MEDIUM if broken == 'flat' else Difficulty.EASY
+    generator, calls, _ = offline_generator(difficulty, broken=broken, retry=retry)
+    with pytest.raises(CaseValidationError, match=error):
+        asyncio.run(generator.generate_case(difficulty))
+    assert not any(stage.startswith('site:') for stage in calls)
+
+
+def test_quantity_retry_keeps_the_recipe_object_contract_and_all_valid_results():
+    generator, calls, prompts = offline_generator(retry=True)
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert calls.count('clues:retry') == 1
+    assert 'JSON 对象' in prompts['clues:retry']
+    assert 'deductions' in prompts['clues:retry']
+    assert len(case.deductions) == 1
+    assert len([clue for clue in case.clues if clue.tier == 2]) == 1

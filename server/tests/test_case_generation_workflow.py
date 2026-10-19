@@ -1,12 +1,15 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 
+import pytest
+
 from src.agent.case_generation_workflow import (
     CaseGenerationWorkflow,
     GenerationStage,
 )
 from src.models.case import Difficulty
 from tests.test_case_validator import make_case
+from tests.test_deduction_validation import make_generated_case
 
 
 class StubGenerator:
@@ -38,7 +41,7 @@ def recording_publisher(
 
 
 def test_workflow_tracks_generation_validation_and_publication():
-    case = make_case()
+    case = make_generated_case()
     generator = StubGenerator(case)
     published: list[str] = []
     workflow = CaseGenerationWorkflow(
@@ -62,7 +65,7 @@ def test_workflow_tracks_generation_validation_and_publication():
 
 
 def test_workflow_does_not_publish_an_invalid_case():
-    generator = StubGenerator(make_case(key_clue_ids=[]))
+    generator = StubGenerator(make_generated_case(key_clue_ids=[]))
     published: list[str] = []
     workflow = CaseGenerationWorkflow(
         generator=generator,
@@ -87,7 +90,7 @@ def test_workflow_reports_publication_failure():
         raise OSError("database unavailable")
 
     workflow = CaseGenerationWorkflow(
-        generator=StubGenerator(make_case()),
+        generator=StubGenerator(make_generated_case()),
         publisher=failing_publisher,
     )
 
@@ -103,7 +106,7 @@ def test_workflow_reports_publication_failure():
 
 
 def test_workflow_retries_transient_generation_failure_before_failing():
-    case = make_case()
+    case = make_generated_case()
     generator = RetryOnceGenerator(case)
     published: list[str] = []
     workflow = CaseGenerationWorkflow(
@@ -115,4 +118,34 @@ def test_workflow_retries_transient_generation_failure_before_failing():
 
     assert state["stage"] == GenerationStage.COMPLETED
     assert generator.calls == 2
+    assert published == [case.id]
+
+
+def test_workflow_refuses_to_publish_an_otherwise_valid_case_without_deductions():
+    published = []
+    workflow = CaseGenerationWorkflow(StubGenerator(make_case()), recording_publisher(published))
+    state = asyncio.run(workflow.run(difficulty=Difficulty.EASY, db=object()))
+    assert state['stage'] == GenerationStage.FAILED
+    assert state['failed_stage'] == GenerationStage.VALIDATING
+    assert 'deduction' in state['error']
+    assert published == []
+
+
+@pytest.mark.parametrize('difficulty', [Difficulty.MEDIUM, Difficulty.HARD])
+def test_workflow_cannot_publish_a_case_downgraded_below_the_requested_difficulty(difficulty):
+    published = []
+    workflow = CaseGenerationWorkflow(StubGenerator(make_generated_case()), recording_publisher(published))
+    state = asyncio.run(workflow.run(difficulty=difficulty, db=object()))
+    assert state['stage'] == GenerationStage.FAILED
+    assert state['failed_stage'] == GenerationStage.VALIDATING
+    assert 'requested difficulty' in state['error']
+    assert published == []
+
+
+@pytest.mark.parametrize('difficulty', list(Difficulty))
+def test_workflow_publishes_a_case_with_the_requested_difficulty_and_inference_budget(difficulty):
+    published = []
+    case = make_generated_case(difficulty)
+    state = asyncio.run(CaseGenerationWorkflow(StubGenerator(case), recording_publisher(published)).run(difficulty=difficulty, db=object()))
+    assert state['stage'] == GenerationStage.COMPLETED
     assert published == [case.id]

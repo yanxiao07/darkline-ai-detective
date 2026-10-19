@@ -43,7 +43,7 @@ from src.models.case import (
     TruthGraph, Deduction,
 )
 from src.domain.case_validator import CaseValidationError, validate_case
-from src.domain.deduction_graph import blocked_by_cycles
+from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho, WorldEchoService
 
@@ -465,10 +465,7 @@ class CaseGenerator:
         if isinstance(parsed_clues, dict) and isinstance(parsed_clues.get("clues"), list):
             # 新格式：{clues: [...], deductions: [...]}
             clues_data = parsed_clues["clues"]
-            deductions_raw = [
-                d for d in (parsed_clues.get("deductions") or [])
-                if isinstance(d, dict) and d.get("result")
-            ]
+            deductions_raw = parsed_clues.get("deductions", [])
         else:
             clues_data = parsed_clues
         if isinstance(clues_data, dict):
@@ -480,14 +477,16 @@ class CaseGenerator:
         # 带明确缺口提示重试一次，仍不达标则交由 validator 拒绝发布。
         import logging
         logger = logging.getLogger("case_generator")
-        if sum(clue.tier < 2 for clue in clues) < max(3, int(clue_count * 0.6)):
+        base_clue_count = sum(clue.tier < 2 for clue in clues)
+        if base_clue_count < max(3, int(clue_count * 0.6)):
             logger.warning(
-                f"Clue count too low ({len(clues)}/{clue_count}) — retrying with explicit deficit"
+                f"Clue count too low ({base_clue_count}/{clue_count}) — retrying with explicit deficit"
             )
             retry_user = (
                 user_clue
-                + f"\n\n## ⚠️ 上一次输出只有 {len(clues)} 条线索，不满足要求。"
-                f"必须严格输出恰好 {clue_count} 条线索组成的 JSON 数组，宁多勿少。"
+                + f"\n\n## ⚠️ 上一次输出只有 {base_clue_count} 条基础线索，不满足要求。"
+                f"必须输出包含 clues 和 deductions 的完整 JSON 对象；clues 中提供 {clue_count} 条基础线索，"
+                "deductions 中保留满足本难度数量与层数的全部联想配方。不要改成单独的 JSON 数组。"
             )
             raw_clues = await self._agenerate(
                 system_clue,
@@ -498,10 +497,7 @@ class CaseGenerator:
             parsed_retry = _parse_json_response(raw_clues)
             if isinstance(parsed_retry, dict) and isinstance(parsed_retry.get("clues"), list):
                 clues_data = parsed_retry["clues"]
-                retry_deductions = [
-                    d for d in (parsed_retry.get("deductions") or [])
-                    if isinstance(d, dict) and d.get("result")
-                ]
+                retry_deductions = parsed_retry.get("deductions", [])
             else:
                 clues_data = parsed_retry
                 retry_deductions = []
@@ -509,6 +505,11 @@ class CaseGenerator:
                 clues_data = [clues_data]
             clues = self._build_clues(clues_data)
             deductions = self._build_deductions(retry_deductions, clues)
+
+        # Reject a shrunken graph before spending calls on website content.
+        budget_issues = deduction_budget_issues(clues, deductions, difficulty)
+        if budget_issues:
+            raise CaseValidationError(budget_issues)
 
         # ── 事后验证：检查每个 relevant_site 是否有足够线索 ──
         import logging
@@ -641,7 +642,7 @@ class CaseGenerator:
         }
         totals["total_tokens"] = totals["input_tokens"] + totals["output_tokens"]
         case.generation_usage = {"stages": self.stage_usage, "totals": totals}
-        validate_case(case)
+        validate_case(case, generated=True)
         return case
 
     # ── 构建辅助方法 ──
