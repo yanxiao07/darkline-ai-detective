@@ -1,0 +1,77 @@
+import { expect, test } from '@playwright/test'
+
+for (const width of [390, 1440]) {
+  test(`fixed short case supports source reading, a revised testimony and offline closure at ${width}px`, async ({ page, request }) => {
+    test.setTimeout(60_000)
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    const listed = await (await request.get('/api/cases')).json()
+    expect(listed.cases.some((item: { id: string }) => item.id === 'short_001')).toBe(true)
+    const { investigation_id: id } = await (await request.post('/api/cases/short_001/investigate')).json()
+    await page.goto(`/case/short_001?investigation=${id}`)
+    await page.getByRole('button', { name: '继续调查', exact: true }).click()
+    await expect(page.getByText('正在整理图片资料', { exact: true })).toHaveCount(0)
+    const record = async (title: string) => {
+      await page.locator('.clue-glow').filter({ hasText: title }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('button', { name: '记录线索', exact: true }).click()
+      await expect(dialog.getByText('已记录', { exact: true })).toBeVisible()
+      await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+    }
+    await page.locator('.dt-site-tile').filter({ hasText: '公安系统' }).click()
+    for (const title of ['出库终端校时记录', '18:10的出库单', '门禁与前台使用记录', 'S-17相机目录与报失']) await record(title)
+    await page.getByRole('tab', { name: /时间线/ }).click()
+    await expect(page.locator('.dt-timeline-row').filter({ hasText: '18:20' })).toHaveCount(0)
+    await page.getByRole('button', { name: '后退', exact: true }).click()
+    await page.locator('.dt-site-tile').filter({ hasText: '网上银行' }).click()
+    await record('两笔6800元的流水')
+    await page.getByRole('button', { name: '后退', exact: true }).click()
+    await page.locator('.dt-site-tile').filter({ hasText: '微信' }).click()
+    await page.getByText('青禾器材', { exact: true }).first().click()
+    await record('青禾器材的买卖对话')
+    await page.getByRole('button', { name: '线索墙', exact: true }).click()
+    await page.getByRole('button', { name: '联想推理', exact: true }).click()
+    for (const titles of [['出库终端校时记录', '18:10的出库单'], ['校正后的交接时间', '门禁与前台使用记录']]) {
+      for (const title of titles) await page.getByRole('button', { name: `选择线索 ${title}`, exact: true }).click()
+      await page.getByRole('button', { name: '开始联想', exact: true }).click()
+      await page.getByRole('dialog').getByRole('button', { name: '继续推理' }).click()
+    }
+    await page.getByRole('button', { name: '返回调查', exact: true }).click()
+    await page.locator('.bf-tab').filter({ hasText: '微信' }).click()
+    const question = page.getByRole('region', { name: '陈默的举证追问 · 前台交接与器材店来款', exact: true })
+    await question.getByText('向陈默举证追问', { exact: true }).click()
+    for (const title of ['共享账号之外的经手人', '两笔6800元的流水']) await question.getByRole('checkbox', { name: `举证 ${title}`, exact: true }).check()
+    await question.getByRole('button', { name: '提交证据追问' }).click()
+    await expect(question.getByRole('status')).toContainText('不是材料报销')
+    await question.scrollIntoViewIfNeeded()
+    await expect(question).toBeInViewport({ ratio: 0.5 })
+    expect(await question.evaluate(node => node.scrollWidth > node.clientWidth + 1)).toBe(false)
+    await page.screenshot({ path: `test-results/preview-short-questioning-${width}.png` })
+    await page.getByRole('button', { name: '提交推理', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '提交推理', exact: true })
+    await dialog.getByLabel('责任人物').selectOption({ label: '林岚' })
+    for (const [claim, titles] of [
+      ['人物与失窃编号的联系', ['S-17相机目录与报失', '青禾器材的买卖对话']],
+      ['校正后的经手时间与位置', ['共享账号之外的经手人']],
+      ['交接与收款的关联', ['两笔6800元的流水', '补充的寄件说法']],
+    ] as const) for (const title of titles) await dialog.getByRole('group', { name: claim }).getByLabel(title, { exact: true }).check()
+    await dialog.getByRole('button', { name: '提交推理', exact: true }).click()
+    await expect(dialog.getByText('推理尚未闭合', { exact: true })).toBeVisible()
+    await dialog.getByRole('button', { name: '继续补充', exact: true }).click()
+    await dialog.getByLabel('责任人物').selectOption({ label: '陈默' })
+    await dialog.getByRole('button', { name: '提交推理', exact: true }).click()
+    await expect(dialog.getByText('案件破解', { exact: true })).toBeVisible()
+    await dialog.getByRole('button', { name: '查看案件档案', exact: true }).click()
+    await page.reload()
+    await page.getByRole('tab', { name: /时间线/ }).click()
+    await expect(page.getByText('完整案件时间线', { exact: true })).toBeVisible()
+    await expect(page.locator('.dt-timeline-row')).toHaveCount(8)
+    const saved = await (await request.get(`/api/investigations/${id}`)).json()
+    expect(saved.outcome.solved).toBe(true)
+    expect(saved.discovered_clue_ids).toHaveLength(9)
+    expect(saved.theories).toHaveLength(2)
+    expect(errors).toEqual([])
+  })
+}
