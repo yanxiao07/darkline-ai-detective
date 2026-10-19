@@ -225,3 +225,40 @@ def test_successful_theory_returns_the_newly_visible_timeline(monkeypatch):
     response = asyncio.run(investigations.submit_theory("inv-1", SubmitTheoryRequest(content="举证推理"), FakeDb(make_record())))
     assert response["case_solved"] is True
     assert response["timeline"] == [event.model_dump() for event in case.timeline]
+
+
+@pytest.mark.parametrize("ids, expected", [([], []), (["clue-1"], ["known-1"]),
+                                         (["clue-1", "clue-2"], ["known-1", "known-2"])])
+def test_active_timeline_only_contains_confirmed_events_from_discovered_sources(monkeypatch, ids, expected):
+    case = make_case()
+    case.timeline = [
+        TimelineEvent(id="known-1", timestamp="12:00", description="记录一的时间事实", confirmed=True, source_clue_id="clue-1"),
+        TimelineEvent(id="known-2", timestamp="12:30", description="记录二的时间事实", confirmed=True, source_clue_id="clue-2"),
+        TimelineEvent(id="unknown", timestamp="13:00", description="UNSEEN_SOURCE_EVENT", confirmed=True, source_clue_id="clue-3"),
+        TimelineEvent(id="speculation", timestamp="13:30", description="UNCONFIRMED_EVENT", confirmed=False, source_clue_id="clue-1"),
+        TimelineEvent(id="author", timestamp="14:00", description="AUTHOR_ONLY_EVENT", confirmed=True),
+    ]
+
+    async def load_case(case_id):
+        return case
+
+    monkeypatch.setattr(cases_route.case_service, "get_case", load_case)
+    record = make_record()
+    record.discovered_clue_ids = json.dumps(ids)
+    result = asyncio.run(cases_route.get_case(case.id, "inv-1", FakeDb(record)))
+    assert [event["id"] for event in result["timeline"]] == expected
+    assert all(hidden not in json.dumps(result) for hidden in ["UNSEEN_SOURCE_EVENT", "UNCONFIRMED_EVENT", "AUTHOR_ONLY_EVENT"])
+
+
+def test_recording_a_source_returns_its_time_facts_immediately(monkeypatch):
+    from src.routes import investigations
+
+    case = make_case()
+    case.timeline = [TimelineEvent(id="known-1", timestamp="12:00", description="来源时间事实", confirmed=True, source_clue_id="clue-1")]
+
+    async def load_case(case_id):
+        return case
+
+    monkeypatch.setattr(cases_route.case_service, "get_case", load_case)
+    result = asyncio.run(investigations.discover_clue("inv-1", "clue-1", FakeDb(make_record()), analyze=False))
+    assert [event["id"] for event in result["timeline"]] == ["known-1"]

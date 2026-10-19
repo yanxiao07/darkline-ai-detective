@@ -13,6 +13,8 @@
 JSON 字段：手动序列化/反序列化（SQLite 无原生 JSON 列）
 """
 import json
+import asyncio
+from weakref import WeakValueDictionary
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +26,18 @@ from src.models.investigation import (
     InvestigationProgress, InvestigationPhase, InvestigationListItem,
     PlayerNote, Theory, CaseOutcome,
 )
+
+# The desktop backend runs one process. Share locks across its request sessions;
+# weak values release idle investigations instead of accumulating forever.
+_mutation_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+def _mutation_lock(inv_id: str) -> asyncio.Lock:
+    lock = _mutation_locks.get(inv_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _mutation_locks[inv_id] = lock
+    return lock
 
 
 class InvestigationService:
@@ -151,6 +165,7 @@ class InvestigationService:
     async def get_record(self, db: AsyncSession, inv_id: str) -> InvestigationRecord | None:
         result = await db.execute(
             select(InvestigationRecord).where(InvestigationRecord.id == inv_id)
+            .execution_options(populate_existing=True)
         )
         return result.scalar_one_or_none()
 
@@ -164,10 +179,11 @@ class InvestigationService:
 
     async def update_phase(self, db: AsyncSession, inv_id: str, phase: InvestigationPhase):
         """更新调查阶段"""
-        record = await self.get_record(db, inv_id)
-        if record:
-            record.phase = phase.value
-            await db.commit()
+        async with _mutation_lock(inv_id):
+            record = await self.get_record(db, inv_id)
+            if record and record.phase != InvestigationPhase.CASE_CLOSED.value:
+                record.phase = phase.value
+                await db.commit()
 
     async def add_clue(self, db: AsyncSession, inv_id: str, clue_id: str) -> list[str]:
         """添加已发现线索（去重）"""
@@ -278,6 +294,11 @@ class InvestigationService:
         record = await self.get_record(db, inv_id)
         if not record:
             return
+        self._apply_completion(record, outcome, time_seconds, score, solved)
+        await db.commit()
+
+    @staticmethod
+    def _apply_completion(record, outcome, time_seconds, score, solved):
         record.phase = InvestigationPhase.CASE_CLOSED.value
         record.completed_at = datetime.now()
         record.solved = solved if outcome is None else outcome.solved
@@ -291,7 +312,24 @@ class InvestigationService:
             outcome.model_dump() if outcome else {"auto_solved": True, "score": score, "solved": solved},
             ensure_ascii=False,
         )
-        await db.commit()
+
+    async def record_verdict(self, db: AsyncSession, inv_id: str, theory: Theory,
+                             elapsed_seconds: float | None = None):
+        """Persist a verdict and its outcome together, with closure as a one-way state."""
+        async with _mutation_lock(inv_id):
+            record = await self.get_record(db, inv_id)
+            if record is None:
+                raise ValueError("Investigation not found")
+            if record.phase == InvestigationPhase.CASE_CLOSED.value:
+                raise RuntimeError("Investigation already closed")
+            theories = self._load_json_list(record.theories_json)
+            theories.append(theory.model_dump())
+            record.theories_json = self._dump_json(theories)
+            if theory.case_solved:
+                self._apply_completion(record, None, elapsed_seconds, int((theory.score or 0) * 10), True)
+            else:
+                record.phase = InvestigationPhase.THEORY_BUILDING.value
+            await db.commit()
 
     async def add_hint(self, db: AsyncSession, inv_id: str, hint_text: str) -> int:
         record = await self.get_record(db, inv_id)

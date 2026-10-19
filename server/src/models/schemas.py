@@ -24,6 +24,8 @@ class DiscoverClueRequest(BaseModel):
 class SubmitTheoryRequest(BaseModel):
     content: str
     elapsed_seconds: float | None = None
+    suspect_id: str | None = None
+    claim_evidence: dict[str, list[str]] | None = None
 
 
 class CreateNoteRequest(BaseModel):

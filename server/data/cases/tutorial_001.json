@@ -737,6 +737,26 @@
     }
   ],
   "solution": {
+    "verdict_claims": [
+      {
+        "id": "identity",
+        "title": "人物与案件的关联、动机",
+        "category": "identity",
+        "evidence_sets": [["tut_clue_03"], ["tut_clue_08"]]
+      },
+      {
+        "id": "opportunity",
+        "title": "作案机会与现场依据",
+        "category": "opportunity",
+        "evidence_sets": [["tut_clue_09"], ["tut_clue_04", "tut_clue_05"]]
+      },
+      {
+        "id": "result",
+        "title": "失窃物品与事后资金的联系",
+        "category": "result",
+        "evidence_sets": [["tut_clue_10"], ["tut_clue_06", "tut_clue_12"]]
+      }
+    ],
     "perpetrator": "张伟",
     "motive": "因半年前投资纠纷怀恨在心，同时急需用钱偿还赌博债务。知道王建国的电脑里存有重要财务数据和债务记录，想通过盗窃电脑来销毁对自己不利的证据并变卖换钱。",
     "method": "案发当天以等朋友为借口在咖啡馆逗留，趁小李去后厨时撬开收银台抽屉偷走笔记本电脑，然后故意破坏后门制造外部入侵假象。案发后迅速将电脑变卖，次日存入10000元现金。",

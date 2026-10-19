@@ -117,6 +117,34 @@ def validate_case(case: Case) -> list[str]:
     for clue_id in inferred_ids - reachable:
         issues.append(f"deduction result {clue_id} is unreachable from base clues")
 
+    claims = case.solution.verdict_claims
+    if claims:
+        matches = [person for person in case.characters
+                   if case.solution.perpetrator in {person.id, person.name}]
+        if len(matches) != 1:
+            issues.append("local verdict perpetrator must reference a unique character")
+        if len({claim.id for claim in claims}) != len(claims) or any(not claim.id.strip() for claim in claims):
+            issues.append("verdict claim ids must be nonempty and unique")
+        if {claim.category for claim in claims} != {"identity", "opportunity", "result"}:
+            issues.append("verdict categories must cover identity, opportunity and result")
+        for claim in claims:
+            if not claim.title.strip():
+                issues.append(f"verdict claim {claim.id} requires a title")
+            if not claim.evidence_sets:
+                issues.append(f"verdict claim {claim.id} requires nonempty evidence sets")
+            for evidence in claim.evidence_sets:
+                if not 1 <= len(evidence) <= 3:
+                    issues.append(f"verdict claim {claim.id} evidence set requires 1-3 clues")
+                if len(set(evidence)) != len(evidence):
+                    issues.append(f"verdict claim {claim.id} requires distinct clues")
+                for clue_id in evidence:
+                    if clue_id not in clue_ids:
+                        issues.append(f"verdict claim {claim.id} references missing clue {clue_id}")
+                    elif clue_id not in reachable:
+                        issues.append(f"verdict claim {claim.id} references unreachable clue {clue_id}")
+                    elif next(clue for clue in case.clues if clue.id == clue_id).is_red_herring:
+                        issues.append(f"verdict claim {claim.id} cannot use a red herring")
+
     for relation in (case.solution.truth_graph.supporting_edges
                      if case.solution.truth_graph else []):
         if relation.from_clue_id not in clue_ids or relation.to_clue_id not in clue_ids:

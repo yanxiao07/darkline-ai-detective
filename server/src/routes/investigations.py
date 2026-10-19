@@ -8,7 +8,10 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agent.investigation_agent import InvestigationAgent
-from src.domain.player_visibility import player_clue
+from src.domain.player_visibility import player_clue, player_timeline
+from src.domain.case_validator import CaseValidationError, validate_case
+from src.domain.verdict import evaluate_verdict
+from src.domain.investigation_hints import investigation_hint
 from src.db.engine import get_db
 from src.models.investigation import InvestigationPhase
 from src.models.case import DeductionRelation
@@ -99,6 +102,7 @@ async def discover_clue(inv_id: str, clue_id: str,
         "analysis": analysis,
         "discovered_count": len(discovered_ids),
         "total_clues": len(case.clues),
+        "timeline": player_timeline(case, set(discovered_ids)),
     }
 
 
@@ -110,25 +114,33 @@ async def submit_theory(inv_id: str, req: SubmitTheoryRequest,
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
 
-    theory = await InvestigationAgent().evaluate_theory(
-        case,
-        req.content,
-        [clue for clue in case.clues if clue.id in inv.discovered_clue_ids],
-    )
-    await investigation_service.add_theory(db, inv_id, theory)
-
-    case_solved = theory.score is not None and theory.score >= 7
-    if case_solved:
-        await investigation_service.complete(
-            db,
-            inv_id,
-            outcome=None,
-            time_seconds=req.elapsed_seconds,
-            score=int(theory.score * 10),
-            solved=True,
-        )
+    if case.solution.verdict_claims:
+        if req.suspect_id is None or req.claim_evidence is None:
+            raise HTTPException(status_code=422, detail="本案需要选择人物，并为结案主张举证。")
+        try:
+            validate_case(case)
+        except CaseValidationError as exc:
+            raise HTTPException(status_code=409, detail="案卷结案规则暂不可用。") from exc
+        try:
+            theory = evaluate_verdict(case, req.content, req.suspect_id, req.claim_evidence,
+                                      set(inv.discovered_clue_ids))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        case_solved = theory.case_solved is True
     else:
-        await investigation_service.update_phase(db, inv_id, InvestigationPhase.THEORY_BUILDING)
+        if req.suspect_id is not None or req.claim_evidence is not None:
+            raise HTTPException(status_code=409, detail="这份旧案使用文本评估，请提交推理叙述。")
+        theory = await InvestigationAgent().evaluate_theory(
+            case, req.content,
+            [clue for clue in case.clues if clue.id in inv.discovered_clue_ids],
+        )
+        case_solved = theory.score is not None and theory.score >= 7
+        theory.case_solved = case_solved
+        theory.verdict_mode = "model"
+    try:
+        await investigation_service.record_verdict(db, inv_id, theory, req.elapsed_seconds)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail="Investigation already closed") from exc
     return {
         **theory.model_dump(), "case_solved": case_solved,
         **({"timeline": [event.model_dump() for event in case.timeline]} if case_solved else {}),
@@ -142,7 +154,7 @@ async def request_hint(inv_id: str, req: HintRequest,
     case = await case_service.get_case(inv.case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
-    hint = await InvestigationAgent().generate_hint(case, inv.discovered_clue_ids, req.area)
+    hint = investigation_hint(case, inv.discovered_clue_ids, inv.hint_count, req.area)
     count = await investigation_service.add_hint(db, inv_id, hint)
     return {"hint": hint, "hints_used": count}
 
@@ -181,8 +193,11 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
     if not submitted <= discovered:
         return {"hit": False, "message": "请先记录所选线索，再展开联想。"}
 
+    known_chain = None
     for chain in case.deductions:
         required = set(chain.requires)
+        if required == submitted and chain.result_clue_id in discovered:
+            known_chain = chain
         if required == submitted and chain.result_clue_id not in discovered:
             if req.relation is not None and chain.relation is not None and req.relation != chain.relation:
                 return {"hit": False, "message": "这些记录尚不能支持你选择的关系。重新核对它们是在印证、冲突，还是解释原因。"}
@@ -206,8 +221,12 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
                 "relation": chain.relation,
                 "remaining": len(remaining),
                 "total_chains": len(case.deductions),
+                "timeline": player_timeline(case, discovered_now),
             }
 
+    if known_chain:
+        return {"hit": False, "already_discovered": True, "deduction_id": known_chain.id,
+                "message": "这个组合已有结论，可以回看已保存的推理链。"}
     return {
         "hit": False,
         "message": "把这些线索放在一起暂时推不出新的东西，也许还缺少关键一环。",
@@ -233,9 +252,10 @@ async def question_witness(inv_id: str, question_id: str, req: QuestioningReques
     clue = next((c for c in case.clues if c.id == question.result_clue_id and c.tier >= 2), None)
     if not clue:
         raise HTTPException(status_code=409, detail="Questioning evidence is unavailable")
-    await investigation_service.add_clue(db, inv_id, clue.id)
+    discovered_ids = await investigation_service.add_clue(db, inv_id, clue.id)
     return {"hit": True, "questioning_id": question.id,
-            "response": question.response, "clue": player_clue(clue)}
+            "response": question.response, "clue": player_clue(clue),
+            "timeline": player_timeline(case, set(discovered_ids))}
 
 
 @router.post("/{inv_id}/analyze-connections")

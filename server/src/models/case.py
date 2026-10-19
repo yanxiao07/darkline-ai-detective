@@ -176,6 +176,13 @@ class SimulatedSite(BaseModel):
     content_blocks: list[SiteContentBlock] = []
 
 
+class VerdictClaim(BaseModel):
+    id: str
+    title: str
+    category: Literal["identity", "opportunity", "result"]
+    evidence_sets: list[list[str]] = []
+
+
 class CaseSolution(BaseModel):
     perpetrator: str
     motive: str
@@ -183,6 +190,7 @@ class CaseSolution(BaseModel):
     key_clue_ids: list[str] = []
     full_explanation: str = ""
     truth_graph: TruthGraph | None = None
+    verdict_claims: list[VerdictClaim] = []
 
 
 class Case(BaseModel):

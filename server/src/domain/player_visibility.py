@@ -34,12 +34,19 @@ def player_character(character: Character) -> dict:
     return data
 
 
+def player_timeline(case: Case, discovered_ids: set[str], *, solved: bool = False) -> list[dict]:
+    """Only a discovered source can establish an investigation-time fact."""
+    return [event.model_dump() for event in case.timeline
+            if solved or (event.confirmed and event.source_clue_id in discovered_ids)]
+
+
 def player_case(case: Case, progress: InvestigationProgress | None = None) -> dict:
     """Project preview, active/unlocked and successfully archived investigation states."""
     discovered = set(progress.discovered_clue_ids) if progress else set()
     solved = bool(progress and progress.phase == InvestigationPhase.CASE_CLOSED and (
-        (progress.outcome and progress.outcome.solved)
-        or any(theory.score is not None and theory.score >= 7 for theory in progress.theories)
+        progress.outcome.solved if progress.outcome else
+        any(theory.case_solved if theory.case_solved is not None else
+            theory.score is not None and theory.score >= 7 for theory in progress.theories)
     ))
     data = case.model_dump(include={
         "id", "title", "crime_type", "difficulty", "location", "time_period", "briefing",
@@ -50,8 +57,12 @@ def player_case(case: Case, progress: InvestigationProgress | None = None) -> di
         **data,
         "total_clues": len(case.clues),
         "deduction_count": len(case.deductions),
+        "verdict": {
+            "mode": "local" if case.solution.verdict_claims else "model",
+            "claims": [{"id": claim.id, "title": claim.title} for claim in case.solution.verdict_claims],
+        },
         "characters": [player_character(character) for character in case.characters],
-        "timeline": [event.model_dump() for event in case.timeline] if solved else [],
+        "timeline": player_timeline(case, discovered, solved=solved),
         "clues": [player_clue(clue, discovered=clue.id in discovered)
                   for clue in case.clues if clue.tier < 2 or clue.id in discovered],
         "deductions": [chain.model_dump() for chain in case.deductions if chain.result_clue_id in discovered],

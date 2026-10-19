@@ -23,12 +23,23 @@ class PlayerNote(BaseModel):
     updated_at: str = Field(default_factory=now)
 
 
+class ClaimFeedback(BaseModel):
+    id: str
+    title: str
+    satisfied: bool
+
+
 class Theory(BaseModel):
     id: str = Field(default_factory=new_id)
     content: str
     ai_evaluation: str | None = None
     score: float | None = None
     submitted_at: str = Field(default_factory=now)
+    case_solved: bool | None = None
+    verdict_mode: str | None = None
+    suspect_id: str | None = None
+    claim_evidence: dict[str, list[str]] | None = None
+    claim_feedback: list[ClaimFeedback] = []
 
 
 class CaseOutcome(BaseModel):
