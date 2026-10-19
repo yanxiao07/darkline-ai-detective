@@ -48,6 +48,7 @@ export default function BrowserFrame() {
   } = useInvestigationStore()
   const [siteCache, setSiteCache] = useState<Record<string, SiteContent>>({})
   const [loading, setLoading] = useState<Record<string, boolean>>({})
+  const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({})
   const [retryingImages, setRetryingImages] = useState(false)
   const [imageRetryError, setImageRetryError] = useState('')
 
@@ -55,17 +56,20 @@ export default function BrowserFrame() {
   useEffect(() => {
     if (!activeSiteType || !investigationId) return
     if (siteCache[activeSiteType]) return
+    let active = true
     const load = async () => {
       setLoading(prev => ({ ...prev, [activeSiteType]: true }))
+      setSourceErrors(prev => ({ ...prev, [activeSiteType]: '' }))
       try {
         const data = await api.getSiteContent(investigationId, activeSiteType)
-        setSiteCache(prev => ({ ...prev, [activeSiteType]: data }))
+        if (active) setSiteCache(prev => ({ ...prev, [activeSiteType]: data }))
       } catch {
-        // site type might not exist for this case
+        if (active) setSourceErrors(prev => ({ ...prev, [activeSiteType]: '信息源加载失败，请检查连接后重试。' }))
       }
-      setLoading(prev => ({ ...prev, [activeSiteType]: false }))
+      if (active) setLoading(prev => ({ ...prev, [activeSiteType]: false }))
     }
     void load()
+    return () => { active = false }
   }, [activeSiteType, investigationId, siteCache])
 
   // Keep server content immutable; render player discovery state as a derived view.
@@ -83,15 +87,19 @@ export default function BrowserFrame() {
   const availableSites = caseData?.sites.map(s => s.site_type) || []
   const sceneImage = caseData?.scene_images?.find(image => image.caption)
   const imageGeneration = caseData?.image_generation
+  const currentCaseId = caseData?.id
+  const imageStatus = imageGeneration?.status
   const archived = phase === 'case_closed'
 
   useEffect(() => {
-    if (!caseData || !imageGeneration || !['queued', 'running'].includes(imageGeneration.status)) return
+    if (!currentCaseId || !imageStatus || !['queued', 'running'].includes(imageStatus)) return
     let cancelled = false
     const refreshCase = async () => {
       try {
-        const latest = await api.getCase(caseData.id, useInvestigationStore.getState().investigationId)
-        if (!cancelled) useInvestigationStore.getState().mergeCaseData(latest)
+        const latest = await api.getCase(currentCaseId, investigationId)
+        if (!cancelled && useInvestigationStore.getState().investigationId === investigationId) {
+          useInvestigationStore.getState().mergeCaseData(latest)
+        }
       } catch {
         // Keep the last known task state if the optional image refresh fails.
       }
@@ -99,7 +107,7 @@ export default function BrowserFrame() {
     void refreshCase()
     const timer = window.setInterval(() => { void refreshCase() }, 2_500)
     return () => { cancelled = true; window.clearInterval(timer) }
-  }, [caseData, imageGeneration])
+  }, [currentCaseId, imageStatus, investigationId])
 
   const handleOpenSite = (siteType: SiteType) => {
     addOpenSite(siteType)
@@ -125,10 +133,11 @@ export default function BrowserFrame() {
     setImageRetryError('')
     try {
       const result = await api.retryCaseImages(caseData.id)
+      if (useInvestigationStore.getState().investigationId !== investigationId) return
       const queuedState = result.image_generation
-      useInvestigationStore.setState({
-        caseData: {
-          ...caseData,
+      useInvestigationStore.setState(state => ({
+        caseData: state.caseData ? {
+          ...state.caseData,
           image_generation: {
             ...imageGeneration,
             ...queuedState,
@@ -138,8 +147,8 @@ export default function BrowserFrame() {
             tasks: queuedState.tasks ?? imageGeneration?.tasks ?? [],
             status: 'queued',
           },
-        },
-      })
+        } : null,
+      }))
     } catch {
       setImageRetryError('图片重试未能启动，请检查生图服务配置。')
     } finally {
@@ -208,6 +217,11 @@ export default function BrowserFrame() {
               siteType={activeSiteType}
               content={visibleSiteCache[activeSiteType]}
             /><QuestioningPanel siteType={activeSiteType} /></>
+          ) : sourceErrors[activeSiteType] ? (
+            <div className="bf-loading">
+              <p role="alert">{sourceErrors[activeSiteType]}</p>
+              <button className="wb-button" type="button" onClick={handleRefresh}>重试信息源</button>
+            </div>
           ) : (
             <div className="bf-loading">该网站在此案件中无可用内容</div>
           )
