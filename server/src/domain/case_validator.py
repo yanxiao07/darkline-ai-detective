@@ -4,6 +4,7 @@ LLM output is treated as untrusted input. A case must pass these rules before
 it is exposed as playable content.
 """
 from src.models.case import Case
+from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
 
 
 class CaseValidationError(ValueError):
@@ -14,8 +15,8 @@ class CaseValidationError(ValueError):
         super().__init__("Case validation failed: " + "; ".join(issues))
 
 
-def validate_case(case: Case) -> list[str]:
-    """Return validation issues, raising ``CaseValidationError`` when invalid."""
+def validate_case(case: Case, *, generated: bool = False) -> list[str]:
+    """Validate structure; new-generation difficulty budgets are explicitly opt-in."""
     issues: list[str] = []
     character_ids = {character.id for character in case.characters}
     character_names = {character.name for character in case.characters}
@@ -81,6 +82,17 @@ def validate_case(case: Case) -> list[str]:
         if clue.id not in embedded and clue.tier < 2:
             issues.append(f"clue {clue.id} is not embedded in any site content block")
 
+    if len({chain.id for chain in case.deductions}) != len(case.deductions) or any(not chain.id.strip() for chain in case.deductions):
+        issues.append("deduction ids must be nonempty and unique")
+    recipes = set()
+    for chain in case.deductions:
+        signature = (frozenset(chain.requires), chain.result_clue_id, chain.relation)
+        if signature in recipes:
+            issues.append(f"duplicate deduction recipe {chain.id}")
+        recipes.add(signature)
+    blocked = blocked_by_cycles([*case.deductions, *case.questionings])
+    if blocked:
+        issues.append(f"deduction dependency cycle or downstream of a cycle: {', '.join(blocked)}")
     # 联想链完整性：requires/result 引用必须存在，结果线索等级必须 >= 2
     for chain in [*case.deductions, *case.questionings]:
         if not 2 <= len(chain.requires) <= 3 or len(set(chain.requires)) != len(chain.requires):
@@ -156,6 +168,8 @@ def validate_case(case: Case) -> list[str]:
                 if clue_id not in clue_ids:
                     issues.append(f"site block {block.id} references missing clue {clue_id}")
 
+    if generated:
+        issues.extend(deduction_budget_issues(case.clues, case.deductions, case.difficulty))
     if issues:
         raise CaseValidationError(issues)
     return []
