@@ -32,7 +32,7 @@ def test_startup_refreshes_tutorial_counts_without_resetting_saved_progress(tmp_
         for _ in range(2):
             async with main.lifespan(main.app):
                 async with engine.connect() as conn:
-                    metadata = (await conn.execute(select(CaseRecord.__table__))).mappings().one()
+                    metadata = (await conn.execute(select(CaseRecord.__table__).where(CaseRecord.id == 'tutorial_001'))).mappings().one()
                     content = json.loads((cases_dir / 'tutorial_001.json').read_text(encoding='utf-8'))
                     assert metadata['clue_count'] == len(content['clues'])
                     assert metadata['character_count'] == len(content['characters'])

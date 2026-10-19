@@ -110,6 +110,10 @@ async def lifespan(app: FastAPI):
                     )
                 )
 
+    from src.services.seed_service import register_fixed_cases
+    async with engine.begin() as conn:
+        await register_fixed_cases(conn, seed_dir, app_settings.cases_dir)
+
     yield  # 应用运行期间
 
     # 关闭逻辑（如有需要在此添加）
