@@ -42,7 +42,8 @@ from src.models.case import (
     CrimeType, Difficulty, SiteType, CharacterRole,
     TruthGraph, Deduction,
 )
-from src.domain.case_validator import validate_case
+from src.domain.case_validator import CaseValidationError, validate_case
+from src.domain.deduction_graph import blocked_by_cycles
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho, WorldEchoService
 
@@ -999,52 +1000,88 @@ class CaseGenerator:
 
     @staticmethod
     def _build_deductions(data: list[dict], clues: list[Clue]) -> list[Deduction]:
-        """
-        构建联想推理链。requires 以标题引用（LLM 无法预知线索 id），
-        逐字匹配线索标题；匹配不到的条目整条丢弃，保证链条永远可解。
-        结果线索追加进 clues 列表（tier>=2，不出现在任何站点内容中）。
-        """
-        title_to_clue = {clue.title.strip(): clue for clue in clues if clue.title.strip()}
-        built: list[Deduction] = []
-        for d in data:
-            result_raw = d.get("result")
-            if not isinstance(result_raw, dict) or not result_raw.get("title"):
-                continue
-            required_ids: list[str] = []
-            for title in d.get("requires") or []:
-                clue = title_to_clue.get(str(title).strip())
-                if clue and clue.id not in required_ids:
-                    required_ids.append(clue.id)
-            if not 2 <= len(required_ids) <= 3 or len(required_ids) != len(d.get("requires") or []):
-                continue  # 两至三条不同且可解析的输入，与游玩规则一致
+        """Allocate every result, then resolve exact titles; never partially append."""
+        if not isinstance(data, list):
+            raise CaseValidationError(["deductions must be a list"])
+        issues: list[str] = []
+        title_to_clue: dict[str, Clue] = {}
+        for index, clue in enumerate(clues):
+            title = clue.title.strip()
+            if not title:
+                issues.append(f"clues[{index}].title must be nonempty")
+            elif title in title_to_clue:
+                issues.append(f"clues[{index}]: duplicate title {title!r}")
+            title_to_clue[title] = clue
 
-            result = Clue(
-                site_type=SiteType(next(
-                    (s.value for s in SiteType if s.value == result_raw.get("site_type")),
-                    "police_db",
-                )),
-                content_type="deduction",
-                title=result_raw.get("title", "推理线索"),
-                description=result_raw.get("description", ""),
-                analysis=result_raw.get("analysis", ""),
-                tags=result_raw.get("tags", []),
-                is_red_herring=bool(result_raw.get("is_red_herring", False)),
-                difficulty_to_find="hidden",
-                supports_truth=CaseGenerator._normalize_truth_targets(
-                    result_raw.get("supports_truth"), allow_tag_fallback=False,
-                ),
-                tier=int(result_raw.get("tier") or 2),
-            )
-            # 标题冲突保护
-            if result.title in title_to_clue:
-                result.title += "（推理）"
-            built.append(Deduction(
-                requires=required_ids,
-                result_clue_id=result.id,
-                insight=str(d.get("insight") or ""),
-            ))
-            clues.append(result)
-            title_to_clue[result.title] = result
+        pending: list[tuple[int, dict, Clue]] = []
+        signatures: set[tuple[frozenset[str], str]] = set()
+        for index, raw in enumerate(data):
+            path = f"deductions[{index}]"
+            if not isinstance(raw, dict) or not isinstance(raw.get("result"), dict):
+                issues.append(f"{path}.result must be an object")
+                continue
+            result_raw = raw["result"]
+            title = result_raw.get("title")
+            if not isinstance(title, str) or not title.strip():
+                issues.append(f"{path}.result.title must be a nonempty string")
+                continue
+            title = title.strip()
+            requires = raw.get("requires")
+            if isinstance(requires, list) and all(isinstance(ref, str) for ref in requires):
+                signature = (frozenset(ref.strip() for ref in requires), title)
+                if signature in signatures:
+                    issues.append(f"{path}: duplicate recipe for {title!r}")
+                signatures.add(signature)
+            if title in title_to_clue:
+                issues.append(f"{path}.result: duplicate title {title!r}")
+                continue
+            try:
+                tier = result_raw.get("tier", 2)
+                if isinstance(tier, bool) or tier not in (2, 3, '2', '3'):
+                    raise ValueError("tier must be 2 or 3")
+                result = Clue(
+                    site_type=SiteType(next((s.value for s in SiteType if s.value == result_raw.get("site_type")), "police_db")),
+                    content_type="deduction", title=title,
+                    description=result_raw.get("description", ""), analysis=result_raw.get("analysis", ""),
+                    tags=result_raw.get("tags", []), is_red_herring=bool(result_raw.get("is_red_herring", False)),
+                    difficulty_to_find="hidden", tier=int(tier),
+                    supports_truth=CaseGenerator._normalize_truth_targets(result_raw.get("supports_truth"), allow_tag_fallback=False),
+                )
+            except (ValueError, TypeError) as error:
+                issues.append(f"{path}.result: {error}")
+                continue
+            pending.append((index, raw, result))
+            title_to_clue[title] = result
+        if issues:
+            raise CaseValidationError(issues)
+
+        built: list[Deduction] = []
+        for index, raw, result in pending:
+            path = f"deductions[{index}].requires"
+            references = raw.get("requires")
+            if not isinstance(references, list):
+                issues.append(f"{path} must be a list")
+                continue
+            if not all(isinstance(ref, str) and ref.strip() for ref in references):
+                issues.append(f"{path}: each reference must be a nonempty string")
+                continue
+            titles = [ref.strip() for ref in references]
+            if not 2 <= len(titles) <= 3 or len(set(titles)) != len(titles):
+                issues.append(f"{path} requires 2-3 distinct titles")
+                continue
+            unknown = [title for title in titles if title not in title_to_clue]
+            if unknown:
+                issues.extend(f"{path}: unknown title {title!r}" for title in unknown)
+                continue
+            built.append(Deduction(requires=[title_to_clue[title].id for title in titles],
+                                   result_clue_id=result.id, insight=str(raw.get("insight") or "")))
+        blocked = blocked_by_cycles(built)
+        if blocked:
+            names = sorted(clue.title for clue in title_to_clue.values() if clue.id in blocked)
+            issues.append(f"deductions contain a cycle or depend on a cycle: {names}")
+        if issues:
+            raise CaseValidationError(issues)
+        clues.extend(result for _, _, result in pending)
         return built
 
     @staticmethod
