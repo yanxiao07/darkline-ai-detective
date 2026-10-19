@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../services/api'
 import { useInvestigationStore, useUIStore, useTimerStore, flushWorkspace } from '../stores/investigationStore'
@@ -34,18 +34,41 @@ function wasRecentlyGenerated(caseData: Case) {
 export default function InvestigationPage() {
   const { caseId } = useParams<{ caseId: string }>()
   const [searchParams] = useSearchParams()
+  return <InvestigationSession key={`${caseId}:${searchParams.get('investigation') || ''}`} />
+}
+
+function InvestigationSession() {
+  const { caseId } = useParams<{ caseId: string }>()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const store = useInvestigationStore()
   const activeCaseId = useInvestigationStore(state => state.caseData?.id)
+  const activeInvestigationId = useInvestigationStore(state => state.investigationId)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [isReturning, setIsReturning] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const [leaveError, setLeaveError] = useState('')
+  const activePage = useRef(true)
 
   const requestedInvestigationId = searchParams.get('investigation')
 
   // 回大厅时清理所有状态
-  const goToLobby = () => {
+  const goToLobby = async () => {
+    if (leaving) return
+    setLeaving(true)
+    setLeaveError('')
+    const wasRunning = useTimerStore.getState().isRunning
     useTimerStore.getState().stop()
-    flushWorkspace()
+    const saved = await flushWorkspace()
+    if (!activePage.current) return
+    if (!saved) {
+      setLeaving(false)
+      setLeaveError('保存失败，原调查和画板仍保留。请检查连接后重试。')
+      if (wasRunning) useTimerStore.getState().start(useTimerStore.getState().elapsed)
+      return
+    }
     useTimerStore.getState().reset()
     useInvestigationStore.getState().reset()
     useTutorialStore.getState().dismissTutorial()
@@ -64,7 +87,9 @@ export default function InvestigationPage() {
 
   // 离开页面时：停止计时 + 关闭弹窗 + 保存工作区
   useEffect(() => {
+    activePage.current = true
     return () => {
+      activePage.current = false
       useTimerStore.getState().stop()
       useUIStore.getState().closeClueDiscovery()
       flushWorkspace()
@@ -88,49 +113,26 @@ export default function InvestigationPage() {
           const current = useInvestigationStore.getState()
           // The active store includes edits whose workspace save may still be in flight.
           if (current.investigationId !== invIdToLoad || current.caseData?.id !== caseId) {
-            await loadInvestigation(invIdToLoad)
+            if (!await loadInvestigation(invIdToLoad, caseId)) throw new Error('未能恢复调查，请重试。')
           }
+          if (cancelled) return
           setIsReturning(true)
         } else {
-          await startInvestigation(caseId)
+          if (!await startInvestigation(caseId)) throw new Error('未能启动调查，请重试。')
+          if (cancelled) return
           setIsReturning(false)
         }
 
         if (cancelled) return
 
-        const activeInvId = useInvestigationStore.getState().investigationId
-        if (activeInvId) {
-          sessionStorage.setItem(`inv_${caseId}`, activeInvId)
-          useTimerStore.getState().reset()
-          const progress = await api.getInvestigation(activeInvId)
-          if (cancelled) return
-          useTimerStore.getState().setElapsed(progress.elapsed_seconds || 0)
-        }
-      } catch (e) {
-        // 加载失败 → 尝试只加载案件数据作为只读预览
-        console.error('Failed to load investigation:', e)
-        try {
-          const data = await api.getCase(caseId)
-          if (cancelled) return
-          useInvestigationStore.setState({
-            caseData: data,
-            characters: data.characters.map(c => ({
-              id: c.id, name: c.name, occupation: c.occupation,
-              role_in_case: c.role_in_case, personality: c.personality,
-            })),
-            totalClues: data.clues.length,
-            phase: 'briefing',
-          })
-          useTimerStore.getState().setElapsed(0)
-        } catch {
-          if (!cancelled) goToLobby()
-        }
+      } catch {
+        if (!cancelled) setLoadError('调查加载失败，请检查连接后重试。你的已保存进度仍在。')
       } finally {
         if (!cancelled) {
           setLoading(false)
           // 教程案件：清除旧进度并重新开始教程
           const caseData = useInvestigationStore.getState().caseData
-          if (caseData?.is_tutorial && !sessionStorage.getItem('tutorial_dismissed')) {
+          if (caseData?.id === caseId && caseData.is_tutorial && !sessionStorage.getItem('tutorial_dismissed')) {
             sessionStorage.removeItem('tutorial_step')
             sessionStorage.removeItem('tutorial_completed')
             useTutorialStore.getState().startTutorial()
@@ -141,9 +143,9 @@ export default function InvestigationPage() {
 
     return () => {
       cancelled = true
+      useInvestigationStore.getState().cancelPendingLoad()
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [caseId, requestedInvestigationId])
+  }, [caseId, requestedInvestigationId, loadAttempt])
 
   // 定期保存活跃调查时长，防止窗口意外关闭时丢失整段记录。
   useEffect(() => {
@@ -159,9 +161,9 @@ export default function InvestigationPage() {
     let active = true
     const refreshImages = async () => {
       try {
-        const latestCase = await api.getCase(initialCase.id, useInvestigationStore.getState().investigationId)
+        const latestCase = await api.getCase(initialCase.id, activeInvestigationId)
         const displayedCase = useInvestigationStore.getState().caseData
-        if (!active || !displayedCase || displayedCase.id !== latestCase.id) return
+        if (!active || useInvestigationStore.getState().investigationId !== activeInvestigationId || !displayedCase || displayedCase.id !== latestCase.id) return
         if (imageAssetCount(latestCase) > imageAssetCount(displayedCase)) {
           useInvestigationStore.getState().mergeCaseData(latestCase)
         }
@@ -177,23 +179,27 @@ export default function InvestigationPage() {
       window.clearInterval(intervalId)
       window.clearTimeout(timeoutId)
     }
-  }, [activeCaseId])
+  }, [activeCaseId, activeInvestigationId])
 
-  if (loading) {
+  if (loading || leaving) {
     return (
       <div className="inv-loading" role="status" aria-busy="true">
         <Icons.briefcase size={34} strokeWidth={1.4} />
         <strong>暗 线</strong>
-        <span>正在加载案件档案...</span>
+        <span>{leaving ? '正在保存调查进度...' : '正在加载案件档案...'}</span>
         <i />
       </div>
     )
   }
 
-  if (!store.caseData) {
+  if (loadError || !store.caseData || store.caseData.id !== caseId) {
     return (
       <div className="inv-error-screen">
         <strong>案件加载失败</strong>
+        <p role="alert">{leaveError || loadError || '这份调查不属于当前案卷。'}</p>
+        <button className="wb-primary" type="button" onClick={() => {
+          setLoading(true); setLoadError(''); setLoadAttempt(attempt => attempt + 1)
+        }}>重试加载</button>
         <button className="wb-button" type="button" onClick={goToLobby}>返回首页</button>
       </div>
     )
@@ -202,8 +208,12 @@ export default function InvestigationPage() {
   return (
     <div className="dt-investigation-page">
       <TopBar caseData={store.caseData} goToLobby={goToLobby} />
+      {leaveError && <div className="inv-briefing-hint" role="alert">
+        <p>{leaveError}</p>
+        <button className="wb-button" type="button" onClick={() => { void goToLobby() }}>重试保存并返回</button>
+      </div>}
       <div className="inv-workspace" style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        <BrowserFrame />
+        <BrowserFrame key={`${store.caseData.id}:${store.investigationId}`} />
         <Sidebar caseData={store.caseData} />
       </div>
       <ClueDiscoveryModal />

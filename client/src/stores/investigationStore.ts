@@ -24,8 +24,9 @@ interface InvestigationStore {
   reasoningDeadline: number | null
   boardClues: BoardClue[]
   boardConnections: BoardConnection[]
-  startInvestigation: (caseId: string) => Promise<void>
-  loadInvestigation: (invId: string) => Promise<void>
+  startInvestigation: (caseId: string) => Promise<boolean>
+  loadInvestigation: (invId: string, expectedCaseId?: string) => Promise<boolean>
+  cancelPendingLoad: () => void
   discoverClue: (clueId: string) => Promise<{ clue: Clue; analysis: string } | null>
   deduceClues: (clueIds: string[], relation?: DeductionRelation) => Promise<DeductionResult | null>
   questionWitness: (questionId: string, clueIds: string[]) => Promise<QuestioningResult | null>
@@ -58,10 +59,11 @@ function workspacePayload(state: InvestigationStore) {
 }
 
 let workspaceSaveTimer: number | null = null
-let workspaceSaveQueue: Promise<void> = Promise.resolve()
+let workspaceSaveQueue = Promise.resolve(true)
+let investigationRequest = 0
 function saveWorkspace(state: InvestigationStore) {
   const investigationId = state.investigationId
-  if (!investigationId || state.phase === 'case_closed') return Promise.resolve()
+  if (!investigationId || state.phase === 'case_closed') return Promise.resolve(true)
   const payload = workspacePayload(state)
   // Keep older snapshots from arriving after newer ones and overwriting the board.
   workspaceSaveQueue = workspaceSaveQueue.then(async () => {
@@ -70,10 +72,12 @@ function saveWorkspace(state: InvestigationStore) {
     if (current.investigationId === investigationId && current.error === '工作区同步失败，请稍后重试。') {
       useInvestigationStore.setState({ error: null })
     }
+    return true
   }).catch(() => {
     if (useInvestigationStore.getState().investigationId === investigationId) {
       useInvestigationStore.setState({ error: '工作区同步失败，请稍后重试。' })
     }
+    return false
   })
   return workspaceSaveQueue
 }
@@ -110,14 +114,30 @@ const initialState = {
   boardConnections: [],
 }
 
+async function prepareInvestigation(request: number) {
+  const saved = await flushWorkspace()
+  if (request !== investigationRequest) return false
+  if (!saved) throw new Error('切换前保存失败，原调查仍保留，请重试。')
+  useTimerStore.getState().reset()
+  useUIStore.getState().closeClueDiscovery()
+  useInvestigationStore.setState({ ...initialState, loading: true })
+  return true
+}
+
 export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
   ...initialState,
 
   startInvestigation: async (caseId) => {
+    const request = ++investigationRequest
+    useTimerStore.getState().stop()
     set({ loading: true, error: null })
     try {
+      if (!await prepareInvestigation(request)) return false
       const data = await api.startInvestigation(caseId)
+      if (request !== investigationRequest) return false
       const caseData = await api.getCase(caseId, data.investigation_id)
+      if (request !== investigationRequest) return false
+      if (data.case_id !== caseId || caseData.id !== caseId) throw new Error('案卷与调查不匹配，请重试。')
       sessionStorage.setItem(`inv_${caseId}`, data.investigation_id)
       set({
         investigationId: data.investigation_id,
@@ -127,16 +147,25 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
         totalClues: data.total_clues,
         loading: false,
       })
+      return true
     } catch (e: unknown) {
-      set({ error: (e as Error).message, loading: false })
+      if (request === investigationRequest) set({ error: (e as Error).message, loading: false })
+      return false
     }
   },
 
-  loadInvestigation: async (invId) => {
+  loadInvestigation: async (invId, expectedCaseId) => {
+    const request = ++investigationRequest
+    useTimerStore.getState().stop()
     set({ loading: true, error: null })
     try {
+      if (!await prepareInvestigation(request)) return false
       const inv = await api.getInvestigation(invId)
+      if (request !== investigationRequest) return false
+      if (inv.id !== invId || (expectedCaseId && inv.case_id !== expectedCaseId)) throw new Error('这份调查不属于当前案卷。')
       const caseData = await api.getCase(inv.case_id, invId)
+      if (request !== investigationRequest) return false
+      if (caseData.id !== inv.case_id) throw new Error('案卷与调查不匹配，请重试。')
       const validSiteTypes = new Set(caseData.sites.map(site => site.site_type))
       const openSiteTypes = (inv.open_site_types || []).filter(siteType => validSiteTypes.has(siteType))
       const activeSiteType = inv.active_site_type && openSiteTypes.includes(inv.active_site_type)
@@ -166,10 +195,17 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
         reasoningDeadline: inv.reasoning_deadline,
         loading: false,
       })
+      return true
     } catch (e: unknown) {
-      set({ error: (e as Error).message, loading: false })
-      throw e
+      if (request === investigationRequest) set({ error: (e as Error).message, loading: false })
+      return false
     }
+  },
+
+  cancelPendingLoad: () => {
+    if (!get().loading) return
+    investigationRequest += 1
+    set({ loading: false })
   },
 
   discoverClue: async (clueId) => {
@@ -266,42 +302,47 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
   mergeCaseData: (caseData) => set(state => {
     if (state.caseData?.id !== caseData.id) return state
     // Optional image refreshes may have started before a deduction completed.
-    const currentClues = state.caseData.clues.filter(clue => (clue.tier || 1) >= 2 && state.discoveredClueIds.includes(clue.id))
+    const currentClues = state.caseData.clues.filter(clue => state.discoveredClueIds.includes(clue.id))
     const clues = new Map(caseData.clues.map(clue => [clue.id, clue]))
     currentClues.forEach(clue => clues.set(clue.id, clue))
     const deductions = new Map((caseData.deductions || []).map(chain => [chain.id, chain]))
     state.caseData.deductions?.forEach(chain => deductions.set(chain.id, chain))
     const questionings = new Map((caseData.questionings || []).map(item => [item.id, item]))
     state.caseData.questionings?.filter(item => item.completed).forEach(item => questionings.set(item.id, item))
-    return { caseData: { ...caseData, clues: [...clues.values()], deductions: [...deductions.values()], questionings: [...questionings.values()] } }
+    const timeline = state.timelineUnlocked && state.caseData.timeline.length ? state.caseData.timeline : caseData.timeline
+    return { caseData: { ...caseData, timeline, clues: [...clues.values()], deductions: [...deductions.values()], questionings: [...questionings.values()] } }
   }),
 
   submitTheory: async (content) => {
     const { investigationId, theories, reasoningDeadline, phase } = get()
-    if (!investigationId || phase === 'case_closed') return null
+    const request = investigationRequest
+    if (!investigationId || phase === 'case_closed' || get().loading) return null
     if (reasoningDeadline && Date.now() > reasoningDeadline) {
       set({ error: '推理时限已过，请重新进行证据分析。', reasoningDeadline: null })
       return null
     }
     try {
       const result = await api.submitTheory(investigationId, content, useTimerStore.getState().elapsed)
+      if (request !== investigationRequest || get().investigationId !== investigationId || get().phase === 'case_closed') return null
       const theory = result as Theory & { case_solved?: boolean; autoSolved?: boolean }
       const solved = theory.case_solved === true
       set({
         phase: solved ? 'case_closed' : 'theory_building',
+        caseData: solved && result.timeline && get().caseData ? { ...get().caseData!, timeline: result.timeline } : get().caseData,
         theories: [...theories, theory],
         timelineUnlocked: (theory.score || 0) >= 7 || get().timelineUnlocked,
         reasoningDeadline: null,
         error: null,
       })
       if (solved) {
+        useTimerStore.getState().stop()
         const score = Math.round((theory.score || 0) * 10)
         const key = bestScoreKey(get().caseData?.id || '')
         if (score > Number(localStorage.getItem(key) || 0)) localStorage.setItem(key, String(score))
       }
       return theory
     } catch (e: unknown) {
-      set({ error: (e as Error).message })
+      if (request === investigationRequest && get().investigationId === investigationId) set({ error: (e as Error).message })
       return null
     }
   },
@@ -354,7 +395,12 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
   moveBoardClue: (clueId, x, y) => { set({ boardClues: get().boardClues.map(clue => clue.clueId === clueId ? { ...clue, x, y } : clue) }); persistWorkspaceSnapshot(get()) },
   addConnection: (from, to, label) => { set({ boardConnections: [...get().boardConnections, { id: `${from}-${to}`, from, to, label }] }); persistWorkspaceSnapshot(get()) },
   removeConnection: (id) => { set({ boardConnections: get().boardConnections.filter(connection => connection.id !== id) }); persistWorkspaceSnapshot(get()) },
-  reset: () => set(initialState),
+  reset: () => {
+    investigationRequest += 1
+    if (workspaceSaveTimer) window.clearTimeout(workspaceSaveTimer)
+    workspaceSaveTimer = null
+    set(initialState)
+  },
 }))
 
 interface NotebookStore {

@@ -12,10 +12,10 @@ export function useBoardInvestigation(caseId: string | undefined, requestedId: s
   useEffect(() => {
     if (ready || !savedId) return
     let active = true
-    void useInvestigationStore.getState().loadInvestigation(savedId).then(() => {
-      if (active && useInvestigationStore.getState().caseData?.id !== caseId) setError('这份调查不属于当前案卷。')
+    void useInvestigationStore.getState().loadInvestigation(savedId, caseId).then(success => {
+      if (active && !success) setError('未能恢复推理板，请返回调查后重试。')
     }).catch(() => { if (active) setError('未能恢复推理板，请返回调查后重试。') })
-    return () => { active = false }
+    return () => { active = false; useInvestigationStore.getState().cancelPendingLoad() }
   }, [ready, savedId, caseId])
 
   useEffect(() => {

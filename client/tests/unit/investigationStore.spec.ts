@@ -1,14 +1,54 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { api } from '../../src/services/api'
-import { flushWorkspace, useInvestigationStore } from '../../src/stores/investigationStore'
-import type { Case, DeductionResult, QuestioningResult } from '../../src/types'
+import { flushWorkspace, useInvestigationStore, useTimerStore } from '../../src/stores/investigationStore'
+import type { Case, DeductionResult, InvestigationProgress, QuestioningResult } from '../../src/types'
 
 const fixture: Case = JSON.parse(readFileSync(new URL('../../../server/data/cases/tutorial_001.json', import.meta.url), 'utf8'))
 const originalDiscovery = api.discoverClue
 const originalDeduce = api.deduce
 const originalSave = api.saveWorkspace
 const originalQuestion = api.questionWitness
+const originalStart = api.startInvestigation
+const originalGetCase = api.getCase
+const originalGetInvestigation = api.getInvestigation
+const originalSubmitTheory = api.submitTheory
+const storageDescriptors = ['sessionStorage', 'localStorage'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+
+function memoryStorage(): Storage {
+  const values = new Map<string, string>()
+  return {
+    get length() { return values.size },
+    clear: () => values.clear(),
+    getItem: key => values.get(key) ?? null,
+    key: index => [...values.keys()][index] ?? null,
+    removeItem: key => { values.delete(key) },
+    setItem: (key, value) => { values.set(key, String(value)) },
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((pass, fail) => { resolve = pass; reject = fail })
+  return { promise, resolve, reject }
+}
+
+function startResponse(caseId: string, investigationId: string): Awaited<ReturnType<typeof api.startInvestigation>> {
+  return {
+    investigation_id: investigationId, case_id: caseId, case_title: caseId, briefing: '',
+    total_clues: fixture.clues.length, characters: [], time_period: '', location: '',
+  }
+}
+
+function savedInvestigation(investigationId: string, caseId: string): InvestigationProgress {
+  return {
+    id: investigationId, case_id: caseId, phase: 'exploration', discovered_clue_ids: [],
+    visited_sites: [], open_site_types: [], active_site_type: null, search_history: [], notes: [],
+    theories: [], hint_count: 0, hints_used: [], board_clues: [], board_connections: [],
+    reasoning_deadline: null, elapsed_seconds: 123, started_at: '', completed_at: null, outcome: null,
+  }
+}
 const success: DeductionResult = {
   hit: true, clue: fixture.clues.find(clue => clue.id === 'tut_clue_09')!,
   requires: ['tut_clue_04', 'tut_clue_05'], insight: '在场与痕迹共同支持机会判断',
@@ -17,6 +57,8 @@ const success: DeductionResult = {
 
 test.beforeEach(() => {
   Object.defineProperty(globalThis, 'window', { value: globalThis, configurable: true })
+  Object.defineProperty(globalThis, 'sessionStorage', { value: memoryStorage(), configurable: true })
+  Object.defineProperty(globalThis, 'localStorage', { value: memoryStorage(), configurable: true })
   useInvestigationStore.setState({
     investigationId: 'inv-1', phase: 'exploration', error: null, discoveredClueIds: ['tut_clue_04', 'tut_clue_05'],
     caseData: { ...fixture, clues: fixture.clues.filter(clue => (clue.tier || 1) < 2), deductions: [] },
@@ -30,7 +72,16 @@ test.afterEach(() => {
   api.deduce = originalDeduce
   api.saveWorkspace = originalSave
   api.questionWitness = originalQuestion
+  api.startInvestigation = originalStart
+  api.getCase = originalGetCase
+  api.getInvestigation = originalGetInvestigation
+  api.submitTheory = originalSubmitTheory
   useInvestigationStore.getState().reset()
+  useTimerStore.getState().reset()
+  for (const [name, descriptor] of storageDescriptors) {
+    if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+    else Reflect.deleteProperty(globalThis, name)
+  }
 })
 
 test('failed workspace flush reports a recoverable error', async () => {
@@ -150,4 +201,171 @@ test('a late questioning cannot contaminate a different investigation', async ()
   expect(await pending).toBeNull()
   expect(useInvestigationStore.getState().discoveredClueIds).toEqual([])
   expect(useInvestigationStore.getState().boardClues).toEqual([])
+})
+
+test('a slower start cannot replace the latest case or its session entry', async () => {
+  const olderCase = deferred<Case>()
+  api.startInvestigation = async caseId => startResponse(caseId, `inv-${caseId}`)
+  api.getCase = caseId => caseId === 'case-a' ? olderCase.promise : Promise.resolve({ ...fixture, id: caseId })
+
+  const older = useInvestigationStore.getState().startInvestigation('case-a')
+  await Promise.resolve()
+  const latest = useInvestigationStore.getState().startInvestigation('case-b')
+  await latest
+  olderCase.resolve({ ...fixture, id: 'case-a' })
+  await older
+
+  expect(useInvestigationStore.getState().investigationId).toBe('inv-case-b')
+  expect(useInvestigationStore.getState().caseData?.id).toBe('case-b')
+  expect(sessionStorage.getItem('inv_case-a')).toBeNull()
+  expect(sessionStorage.getItem('inv_case-b')).toBe('inv-case-b')
+})
+
+test('a slower restore cannot replace the latest restored board or timer', async () => {
+  const olderProgress = deferred<InvestigationProgress>()
+  api.getInvestigation = id => id === 'inv-a' ? olderProgress.promise : Promise.resolve({
+    ...savedInvestigation(id, 'case-b'), elapsed_seconds: 456,
+    board_clues: [{ clueId: 'case-b-clue', x: 10, y: 20 }],
+  })
+  api.getCase = async caseId => ({ ...fixture, id: caseId })
+
+  const older = useInvestigationStore.getState().loadInvestigation('inv-a')
+  await useInvestigationStore.getState().loadInvestigation('inv-b')
+  olderProgress.resolve(savedInvestigation('inv-a', 'case-a'))
+  await older
+
+  expect(useInvestigationStore.getState().investigationId).toBe('inv-b')
+  expect(useInvestigationStore.getState().caseData?.id).toBe('case-b')
+  expect(useInvestigationStore.getState().boardClues).toEqual([{ clueId: 'case-b-clue', x: 10, y: 20 }])
+  expect(useTimerStore.getState().elapsed).toBe(456)
+  expect(sessionStorage.getItem('inv_case-a')).toBeNull()
+})
+
+test('a delayed start cannot overwrite a newer restored investigation', async () => {
+  const olderStart = deferred<Awaited<ReturnType<typeof api.startInvestigation>>>()
+  api.startInvestigation = () => olderStart.promise
+  api.getInvestigation = async id => savedInvestigation(id, 'case-b')
+  api.getCase = async caseId => ({ ...fixture, id: caseId })
+
+  const older = useInvestigationStore.getState().startInvestigation('case-a')
+  await useInvestigationStore.getState().loadInvestigation('inv-b')
+  olderStart.resolve(startResponse('case-a', 'inv-a'))
+  await older
+
+  expect(useInvestigationStore.getState().investigationId).toBe('inv-b')
+  expect(useInvestigationStore.getState().phase).toBe('exploration')
+  expect(useInvestigationStore.getState().caseData?.id).toBe('case-b')
+})
+
+test('a delayed restore cannot overwrite a newly started investigation', async () => {
+  const olderProgress = deferred<InvestigationProgress>()
+  api.getInvestigation = () => olderProgress.promise
+  api.startInvestigation = async caseId => startResponse(caseId, 'inv-b')
+  api.getCase = async caseId => ({ ...fixture, id: caseId })
+
+  const older = useInvestigationStore.getState().loadInvestigation('inv-a')
+  await useInvestigationStore.getState().startInvestigation('case-b')
+  olderProgress.resolve(savedInvestigation('inv-a', 'case-a'))
+  await older
+
+  expect(useInvestigationStore.getState().investigationId).toBe('inv-b')
+  expect(useInvestigationStore.getState().phase).toBe('briefing')
+  expect(useInvestigationStore.getState().caseData?.id).toBe('case-b')
+})
+
+test('a theory result from the previous case cannot close or score the current case', async () => {
+  const pendingTheory = deferred<Awaited<ReturnType<typeof api.submitTheory>>>()
+  api.submitTheory = () => pendingTheory.promise
+  const pending = useInvestigationStore.getState().submitTheory('上一案的推理')
+  const currentTheory = { id: 'current-theory', content: '当前案的假设', ai_evaluation: '', score: 2 }
+  useInvestigationStore.setState({
+    investigationId: 'inv-b', caseData: { ...fixture, id: 'case-b' },
+    phase: 'exploration', theories: [currentTheory], timelineUnlocked: false, reasoningDeadline: 12345,
+  })
+  pendingTheory.resolve({ id: 'old-theory', content: '上一案的推理', ai_evaluation: '结案', score: 10, case_solved: true })
+
+  expect(await pending).toBeNull()
+  expect(useInvestigationStore.getState()).toMatchObject({
+    investigationId: 'inv-b', phase: 'exploration', theories: [currentTheory],
+    timelineUnlocked: false, reasoningDeadline: 12345,
+  })
+  expect(localStorage.getItem('best_score_case-b')).toBeNull()
+})
+
+test('a failed theory from the previous case cannot replace the current error', async () => {
+  const pendingTheory = deferred<Awaited<ReturnType<typeof api.submitTheory>>>()
+  api.submitTheory = () => pendingTheory.promise
+  const pending = useInvestigationStore.getState().submitTheory('上一案的推理')
+  useInvestigationStore.setState({ investigationId: 'inv-b', error: '当前调查需要重试' })
+  pendingTheory.reject(new Error('上一案的请求失败'))
+
+  expect(await pending).toBeNull()
+  expect(useInvestigationStore.getState().error).toBe('当前调查需要重试')
+})
+
+test('a failed start leaves no previous workspace attached and can be retried cleanly', async () => {
+  useInvestigationStore.setState({
+    boardClues: [{ clueId: 'tut_clue_04', x: 10, y: 20 }],
+    boardConnections: [{ id: 'old-edge', from: 'tut_clue_04', to: 'tut_clue_05' }],
+    theories: [{ content: '旧推理', ai_evaluation: '', score: 8 }],
+    openSiteTypes: [fixture.sites[0].site_type], activeSiteType: fixture.sites[0].site_type,
+    timelineUnlocked: true, reasoningDeadline: 12345,
+  })
+  useTimerStore.getState().setElapsed(789)
+  api.startInvestigation = async caseId => startResponse(caseId, 'inv-b')
+  api.getCase = async () => { throw new Error('新案卷加载失败') }
+
+  await useInvestigationStore.getState().startInvestigation('case-b')
+  const { caseData, ...failedState } = useInvestigationStore.getState()
+  expect(failedState).toMatchObject({
+    investigationId: null, loading: false, error: '新案卷加载失败',
+    boardClues: [], boardConnections: [], discoveredClueIds: [], theories: [],
+    openSiteTypes: [], activeSiteType: null, timelineUnlocked: false, reasoningDeadline: null,
+  })
+  expect(caseData?.id ?? null).toBeNull()
+  expect(useTimerStore.getState().elapsed).toBe(0)
+  expect(sessionStorage.getItem('inv_case-b')).toBeNull()
+
+  api.getCase = async caseId => ({ ...fixture, id: caseId })
+  await useInvestigationStore.getState().startInvestigation('case-b')
+  expect(useInvestigationStore.getState()).toMatchObject({
+    investigationId: 'inv-b', caseData: { id: 'case-b' }, phase: 'briefing',
+    loading: false, error: null, boardClues: [], theories: [], discoveredClueIds: [],
+  })
+})
+
+test('a successful theory receives the newly visible timeline without a page refresh', async () => {
+  const timeline = [{ id: 'event-1', timestamp: '12:00', description: '结案后确认的事件', confirmed: true, source_clue_id: null }]
+  useInvestigationStore.setState({ caseData: { ...fixture, timeline: [] } })
+  api.submitTheory = async () => ({ id: 'theory-1', content: '有证据的推理', ai_evaluation: '成立', score: 8, case_solved: true, timeline })
+  await useInvestigationStore.getState().submitTheory('有证据的推理')
+  expect(useInvestigationStore.getState().caseData?.timeline).toEqual(timeline)
+  expect(useInvestigationStore.getState().phase).toBe('case_closed')
+})
+
+test('an older image snapshot cannot erase discovered analysis or an unlocked timeline', () => {
+  const older = useInvestigationStore.getState().caseData!
+  const timeline = [{ id: 'closed-event', timestamp: '12:00', description: '已确认事件', confirmed: true, source_clue_id: null }]
+  const known = { ...older.clues[0], analysis: '记录后得到的解读' }
+  useInvestigationStore.setState({
+    phase: 'case_closed', timelineUnlocked: true, discoveredClueIds: [known.id],
+    caseData: { ...older, clues: [known, ...older.clues.slice(1)], timeline },
+  })
+  useInvestigationStore.getState().mergeCaseData({ ...older, timeline: [] })
+  expect(useInvestigationStore.getState().caseData?.timeline).toEqual(timeline)
+  expect(useInvestigationStore.getState().caseData?.clues.find(clue => clue.id === known.id)?.analysis).toBe(known.analysis)
+})
+
+test('leaving a loading page invalidates its response even without another investigation', async () => {
+  const response = deferred<Case>()
+  const reachedCaseRequest = deferred<boolean>()
+  api.startInvestigation = async () => startResponse('case-a', 'inv-a')
+  api.getCase = () => { reachedCaseRequest.resolve(true); return response.promise }
+  const loading = useInvestigationStore.getState().startInvestigation('case-a')
+  await reachedCaseRequest.promise
+  useInvestigationStore.getState().cancelPendingLoad()
+  response.resolve({ ...fixture, id: 'case-a' })
+  expect(await loading).toBe(false)
+  expect(useInvestigationStore.getState().investigationId).toBeNull()
+  expect(sessionStorage.getItem('inv_case-a')).toBeNull()
 })
