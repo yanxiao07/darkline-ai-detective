@@ -1,13 +1,15 @@
 import asyncio
+import json
 
 import pytest
 from fastapi import HTTPException
 
 from src.agent.case_generation_workflow import GenerationStage
-from src.models.case import CharacterRole, CrimeType, Difficulty
+from src.models.case import CharacterRole, CrimeType, Difficulty, TimelineEvent
 from src.models.schemas import GenerateCaseRequest
 from src.routes import cases as cases_route
 from tests.test_case_validator import make_case
+from tests.test_investigation_service import FakeDb, make_record
 
 
 class StubWorkflow:
@@ -127,3 +129,77 @@ def test_start_investigation_hides_perpetrator_role(monkeypatch):
     response = asyncio.run(cases_route.start_investigation(case.id, object()))
 
     assert response["characters"][0]["role_in_case"] == "suspect"
+
+
+@pytest.mark.parametrize("state", ["preview", "investigating", "unlocked", "archived"])
+def test_case_visibility_follows_the_current_investigation(monkeypatch, state):
+    from src.models.case import Clue, Deduction, SiteType
+
+    case = make_case()
+    case.characters[0].secrets = ["HIDDEN_CHARACTER_SECRET"]
+    case.characters[0].background = "HIDDEN_BACKGROUND"
+    case.characters[0].alibi = "HIDDEN_ALIBI"
+    case.characters[0].avatar_prompt = "HIDDEN_AVATAR_PROMPT"
+    case.clues[0].analysis = "DISCOVERED_ANALYSIS"
+    case.clues[1].analysis = "UNRECORDED_ANALYSIS"
+    case.clues[0].tags = ["financial", "red_herring"]
+    case.clues[0].connects_to_clue_ids = ["hidden-inference"]
+    case.clues[0].prerequisite_clue_ids = ["hidden-inference"]
+    case.clues.append(Clue(id="hidden-inference", title="INFERENCE_TITLE", description="INFERENCE_TEXT",
+                           site_type=SiteType.EMAIL, tier=2, analysis="INFERENCE_ANALYSIS"))
+    case.deductions = [Deduction(id="private-recipe", requires=["clue-1", "clue-2"],
+                                result_clue_id="hidden-inference", insight="INFERENCE_EXPLANATION")]
+    case.timeline = [TimelineEvent(timestamp="12:00", description="AUTHOR_TIMELINE_SECRET")]
+    case.visual_bible = {"private": "HIDDEN_VISUAL_NOTES"}
+    original = case.model_dump_json()
+
+    async def load_case(case_id):
+        return case
+
+    monkeypatch.setattr(cases_route.case_service, "get_case", load_case)
+    record = make_record()
+    ids = [] if state == "preview" else ["clue-1"]
+    if state == "unlocked":
+        ids.append("hidden-inference")
+    record.discovered_clue_ids = json.dumps(ids)
+    if state == "archived":
+        record.phase = "case_closed"
+        record.outcome_json = json.dumps({"solved": True})
+    response = asyncio.run(cases_route.get_case(case.id, None if state == "preview" else "inv-1", FakeDb(record)))
+    encoded = json.dumps(response)
+
+    for hidden in ["HIDDEN_CHARACTER_SECRET", "HIDDEN_BACKGROUND", "HIDDEN_ALIBI", "HIDDEN_AVATAR_PROMPT",
+                   "HIDDEN_VISUAL_NOTES", "UNRECORDED_ANALYSIS", "supports_truth", "red_herring"]:
+        assert hidden not in encoded
+    base = next(item for item in response["clues"] if item["id"] == "clue-1")
+    assert base["analysis"] == ("" if state == "preview" else "DISCOVERED_ANALYSIS")
+    assert base["tags"] == ["financial"]
+    assert not base.get("connects_to_clue_ids")
+    assert not base.get("prerequisite_clue_ids")
+    assert ("AUTHOR_TIMELINE_SECRET" in encoded) == (state == "archived")
+    assert ("INFERENCE_TEXT" in encoded) == (state == "unlocked")
+    assert ("private-recipe" in encoded) == (state == "unlocked")
+    assert case.model_dump_json() == original
+
+
+def test_discovery_and_site_metadata_do_not_expose_truth_annotations(monkeypatch):
+    from src.routes import investigations, sites
+
+    case = make_case()
+    case.clues[0].tags = ["financial", "red_herring"]
+    case.clues[0].analysis = "已记录后可以查看的解读"
+    case.clues[0].connects_to_clue_ids = ["HIDDEN_RELATED_ID"]
+
+    async def load_case(case_id):
+        return case
+
+    monkeypatch.setattr(cases_route.case_service, "get_case", load_case)
+    db = FakeDb(make_record())
+    content = asyncio.run(sites.get_site_content("inv-1", "email", db))
+    assert content["clue_metadata"]["clue-1"]["tags"] == ["financial"]
+    result = asyncio.run(investigations.discover_clue("inv-1", "clue-1", db, analyze=False))
+    assert result["analysis"] == "已记录后可以查看的解读"
+    assert result["clue"]["analysis"] == result["analysis"]
+    assert result["clue"]["tags"] == ["financial"]
+    assert "supports_truth" not in result["clue"]
+    assert "HIDDEN_RELATED_ID" not in json.dumps(result)

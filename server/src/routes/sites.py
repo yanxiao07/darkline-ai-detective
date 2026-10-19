@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.engine import get_db
+from src.domain.player_visibility import player_clue
 from src.services.case_service import case_service
 from src.services.investigation_service import investigation_service
 from src.services.site_service import site_service
@@ -33,7 +34,7 @@ async def get_site_content(inv_id: str, site_type: str, db: AsyncSession = Depen
     content["discovered_clue_ids"] = list(discovered)
 
     # Add clue metadata for frontend
-    clue_map = {c.id: {"title": c.title, "difficulty": c.difficulty_to_find, "tags": c.tags}
+    clue_map = {c.id: {"title": c.title, "difficulty": c.difficulty_to_find, "tags": player_clue(c)["tags"]}
                 for c in case.clues if c.tier < 2 and c.site_type == st}
     content["clue_metadata"] = clue_map
 

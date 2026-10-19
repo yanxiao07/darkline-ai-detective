@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agent.investigation_agent import InvestigationAgent
+from src.domain.player_visibility import player_clue
 from src.db.engine import get_db
 from src.models.investigation import InvestigationPhase
 from src.models.case import DeductionRelation
@@ -28,12 +29,6 @@ class QuestioningRequest(BaseModel):
     clue_ids: list[str] = []
 
 router = APIRouter(prefix="/api/investigations", tags=["investigations"])
-
-
-def _player_clue_data(clue):
-    data = clue.model_dump()
-    data.pop("is_red_herring", None)
-    return data
 
 
 async def _get_open_investigation_or_404(db: AsyncSession, inv_id: str):
@@ -100,7 +95,7 @@ async def discover_clue(inv_id: str, clue_id: str,
                 if analyze else clue.analysis)
     await investigation_service.update_phase(db, inv_id, InvestigationPhase.EXPLORATION)
     return {
-        "clue": _player_clue_data(clue),
+        "clue": player_clue(clue),
         "analysis": analysis,
         "discovered_count": len(discovered_ids),
         "total_clues": len(case.clues),
@@ -201,7 +196,7 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
             ]
             return {
                 "hit": True,
-                "clue": _player_clue_data(result_clue),
+                "clue": player_clue(result_clue),
                 "insight": chain.insight,
                 "deduction_id": chain.id,
                 "requires": chain.requires,
@@ -237,7 +232,7 @@ async def question_witness(inv_id: str, question_id: str, req: QuestioningReques
         raise HTTPException(status_code=409, detail="Questioning evidence is unavailable")
     await investigation_service.add_clue(db, inv_id, clue.id)
     return {"hit": True, "questioning_id": question.id,
-            "response": question.response, "clue": _player_clue_data(clue)}
+            "response": question.response, "clue": player_clue(clue)}
 
 
 @router.post("/{inv_id}/analyze-connections")

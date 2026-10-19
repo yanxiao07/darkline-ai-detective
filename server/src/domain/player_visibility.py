@@ -1,5 +1,69 @@
-"""Project site records without publishing deduction results as source evidence."""
-from src.models.case import Case, SimulatedSite, SiteContentBlock
+"""Player-facing projections; author-only facts never cross this boundary."""
+from src.models.case import Case, Character, CharacterRole, Clue, SimulatedSite, SiteContentBlock
+from src.models.investigation import InvestigationPhase, InvestigationProgress
+
+
+INTERNAL_CLUE_TAGS = {
+    "red_herring", "red-herring", "red herring", "redherring", "红鲱鱼", "误导",
+    "perpetrator", "culprit", "key_clue", "真凶",
+}
+
+
+def player_clue(clue: Clue, *, discovered: bool = True) -> dict:
+    """Keep source facts readable before recording, withhold analysis and author annotations."""
+    data = clue.model_dump(include={
+        "id", "site_type", "site_url_path", "content_type", "title", "description",
+        "difficulty_to_find", "tier",
+    })
+    return {
+        **data,
+        "analysis": clue.analysis if discovered else "",
+        "tags": [tag for tag in clue.tags if tag.strip().lower() not in INTERNAL_CLUE_TAGS],
+        "discovered": discovered,
+        "connects_to_clue_ids": [],
+        "prerequisite_clue_ids": [],
+    }
+
+
+def player_character(character: Character) -> dict:
+    data = character.model_dump(include={
+        "id", "name", "age", "occupation", "role_in_case", "personality", "portrait_url",
+    })
+    if character.role_in_case == CharacterRole.PERPETRATOR:
+        data["role_in_case"] = CharacterRole.SUSPECT.value
+    return data
+
+
+def player_case(case: Case, progress: InvestigationProgress | None = None) -> dict:
+    """Project preview, active/unlocked and successfully archived investigation states."""
+    discovered = set(progress.discovered_clue_ids) if progress else set()
+    solved = bool(progress and progress.phase == InvestigationPhase.CASE_CLOSED and (
+        (progress.outcome and progress.outcome.solved)
+        or any(theory.score is not None and theory.score >= 7 for theory in progress.theories)
+    ))
+    data = case.model_dump(include={
+        "id", "title", "crime_type", "difficulty", "location", "time_period", "briefing",
+        "victim", "generated_at", "status", "is_tutorial", "scene_images", "generation_usage",
+        "image_generation",
+    })
+    return {
+        **data,
+        "total_clues": len(case.clues),
+        "deduction_count": len(case.deductions),
+        "characters": [player_character(character) for character in case.characters],
+        "timeline": [event.model_dump() for event in case.timeline] if solved else [],
+        "clues": [player_clue(clue, discovered=clue.id in discovered)
+                  for clue in case.clues if clue.tier < 2 or clue.id in discovered],
+        "deductions": [chain.model_dump() for chain in case.deductions if chain.result_clue_id in discovered],
+        "questionings": [{
+            "id": item.id, "title": item.title, "speaker": item.speaker,
+            "site_type": item.site_type, "statement": item.statement,
+            "completed": item.result_clue_id in discovered,
+            **({"response": item.response, "result_clue_id": item.result_clue_id}
+               if item.result_clue_id in discovered else {}),
+        } for item in case.questionings],
+        "sites": [player_site(case, site).model_dump() for site in case.sites],
+    }
 
 
 def player_site(case: Case, site: SimulatedSite) -> SimulatedSite:

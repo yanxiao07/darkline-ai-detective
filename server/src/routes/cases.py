@@ -15,29 +15,15 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.engine import get_db
-from src.domain.player_visibility import player_site
+from src.domain.player_visibility import player_case, player_character
 from src.services.case_service import case_service
 from src.services.investigation_service import investigation_service
 from src.agent.case_generator import CaseGenerator
 from src.agent.case_generation_workflow import CaseGenerationWorkflow, GenerationStage
-from src.models.case import Case, CharacterRole, Difficulty
+from src.models.case import Case, Difficulty
 from src.models.schemas import GenerateCaseRequest, CaseListResponse
 
 router = APIRouter(prefix="/api/cases", tags=["cases"])
-
-
-def _player_clue_data(clue):
-    data = clue.model_dump()
-    data.pop("is_red_herring", None)
-    return data
-
-
-def _player_character_data(character):
-    """Expose character facts without leaking the solution role."""
-    data = character.model_dump()
-    if data.get("role_in_case") == CharacterRole.PERPETRATOR.value:
-        data["role_in_case"] = CharacterRole.SUSPECT.value
-    return data
 
 
 def build_case_generation_workflow() -> CaseGenerationWorkflow:
@@ -147,32 +133,12 @@ async def get_case(case_id: str, investigation_id: str | None = None,
     case = await case_service.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
-    discovered = set()
+    progress = None
     if investigation_id:
         progress = await investigation_service.get(db, investigation_id)
         if not progress or progress.case_id != case_id:
             raise HTTPException(status_code=404, detail="Investigation not found for this case")
-        discovered = set(progress.discovered_clue_ids)
-    data = case.model_dump()
-    del data["solution"]  # 隐藏答案
-    data["total_clues"] = len(case.clues)
-    data["deduction_count"] = len(case.deductions)
-    data["clues"] = [clue for clue in data["clues"] if clue["tier"] < 2 or clue["id"] in discovered]
-    data["deductions"] = [chain for chain in data["deductions"] if chain["result_clue_id"] in discovered]
-    data["questionings"] = [{
-        "id": item.id, "title": item.title, "speaker": item.speaker,
-        "site_type": item.site_type, "statement": item.statement,
-        "completed": item.result_clue_id in discovered,
-        **({"response": item.response, "result_clue_id": item.result_clue_id}
-           if item.result_clue_id in discovered else {}),
-    } for item in case.questionings]
-    data["sites"] = [player_site(case, site).model_dump() for site in case.sites]
-    for character in data["characters"]:
-        if character.get("role_in_case") == CharacterRole.PERPETRATOR.value:
-            character["role_in_case"] = CharacterRole.SUSPECT.value
-    for clue in data["clues"]:
-        clue.pop("is_red_herring", None)
-    return data
+    return player_case(case, progress)
 
 
 @router.delete("/{case_id}")
@@ -208,7 +174,7 @@ async def start_investigation(case_id: str, db: AsyncSession = Depends(get_db)):
         "characters": [
             {
                 key: value
-                for key, value in _player_character_data(c).items()
+                for key, value in player_character(c).items()
                 if key in {"id", "name", "occupation", "role_in_case", "personality"}
             }
             for c in case.characters
