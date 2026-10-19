@@ -23,6 +23,7 @@ client/playwright-report/
 *.py[cod]
 
 # Local logs, temporary captures, and release output
+.local/
 *.log
 .pytest_cache/
 .scratch-*
