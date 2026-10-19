@@ -1,6 +1,6 @@
 # M1：调查时间与举证结案
 
-状态：T04–T07 的代码及自动验收已完成，新玩家试玩待验收。承接 `development-plan.md`。决策见 [ADR](../adr/0001-explicit-evidence-verdict.md)。
+状态：T04 带来源案卷投影、T05–T07 的代码及自动验收已完成；生成侧来源映射与新玩家试玩待验收。后续[严格复审](completed-plan-audit-2026-10-19.md)已收窄范围并修正教程内容。承接 `development-plan.md`。决策见 [ADR](../adr/0001-explicit-evidence-verdict.md)。
 
 ## 契约
 
