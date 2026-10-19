@@ -22,6 +22,7 @@ from src.agent.prompts.investigation import (
     USER_GENERATE_HINT,
 )
 from src.config import get_informant_config
+from src.domain.player_visibility import player_character, player_clue
 from src.models.case import Case, Clue
 from src.models.investigation import Theory
 
@@ -71,9 +72,9 @@ class InvestigationAgent:
                            discovered_clues: list[Clue]) -> str:
         user = USER_ANALYZE_CLUE.format(
             briefing=case.briefing,
-            clue_json=json.dumps(clue.model_dump(), ensure_ascii=False),
+            clue_json=json.dumps(player_clue(clue), ensure_ascii=False),
             discovered_json=json.dumps(
-                [item.model_dump() for item in discovered_clues], ensure_ascii=False
+                [player_clue(item) for item in discovered_clues], ensure_ascii=False
             ),
         )
         return await self._agenerate(SYSTEM_ANALYZE_CLUE, user)
@@ -84,7 +85,7 @@ class InvestigationAgent:
         user = USER_GENERATE_HINT.format(
             briefing=case.briefing,
             discovered=json.dumps(
-                [{"title": clue.title, "tags": clue.tags} for clue in discovered],
+                [{"title": clue.title, "tags": player_clue(clue)["tags"]} for clue in discovered],
                 ensure_ascii=False,
             ),
             area=area or "any direction",
@@ -114,8 +115,8 @@ class InvestigationAgent:
             briefing=case.briefing,
             total_discovered=len(discovered),
             total_clues=len(case.clues),
-            discovered_json=json.dumps([clue.model_dump() for clue in discovered], ensure_ascii=False),
-            characters_json=json.dumps([character.model_dump() for character in case.characters], ensure_ascii=False),
+            discovered_json=json.dumps([player_clue(clue) for clue in discovered], ensure_ascii=False),
+            characters_json=json.dumps([player_character(character) for character in case.characters], ensure_ascii=False),
             question=question,
             reliability_note=reliability_note,
         )
@@ -130,7 +131,7 @@ class InvestigationAgent:
         user = USER_ANALYZE_CONNECTIONS.format(
             briefing=case.briefing,
             discovered_json=json.dumps([
-                {"id": clue.id, "title": clue.title, "tags": clue.tags,
+                {"id": clue.id, "title": clue.title, "tags": player_clue(clue)["tags"],
                  "site_type": clue.site_type.value, "description": clue.description[:100]}
                 for clue in discovered
             ], ensure_ascii=False),
