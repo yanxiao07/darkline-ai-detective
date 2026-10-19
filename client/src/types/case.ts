@@ -43,11 +43,7 @@ export interface Character {
   occupation: string;
   role_in_case: CharacterRole;  // 注意：真凶在前端显示为 "suspect"
   personality: string;
-  background: string;
-  secrets: string[];            // 角色隐藏的秘密
-  alibi: string | null;         // 不在场证明
-  relationships: CharacterRelationship[];
-  avatar_prompt: string;        // 头像生成提示词（未使用）
+  // Author backgrounds, secrets, alibis and image prompts stay on the server.
   portrait_url?: string;
 }
 

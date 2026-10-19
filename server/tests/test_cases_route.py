@@ -203,3 +203,25 @@ def test_discovery_and_site_metadata_do_not_expose_truth_annotations(monkeypatch
     assert result["clue"]["tags"] == ["financial"]
     assert "supports_truth" not in result["clue"]
     assert "HIDDEN_RELATED_ID" not in json.dumps(result)
+
+
+def test_successful_theory_returns_the_newly_visible_timeline(monkeypatch):
+    from src.models.investigation import Theory
+    from src.models.schemas import SubmitTheoryRequest
+    from src.routes import investigations
+
+    case = make_case()
+    case.timeline = [TimelineEvent(timestamp="12:00", description="归档事件")]
+
+    async def load_case(case_id):
+        return case
+
+    class OfflineEvaluator:
+        async def evaluate_theory(self, *args):
+            return Theory(content="举证推理", score=8)
+
+    monkeypatch.setattr(cases_route.case_service, "get_case", load_case)
+    monkeypatch.setattr(investigations, "InvestigationAgent", OfflineEvaluator)
+    response = asyncio.run(investigations.submit_theory("inv-1", SubmitTheoryRequest(content="举证推理"), FakeDb(make_record())))
+    assert response["case_solved"] is True
+    assert response["timeline"] == [event.model_dump() for event in case.timeline]

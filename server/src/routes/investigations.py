@@ -129,7 +129,10 @@ async def submit_theory(inv_id: str, req: SubmitTheoryRequest,
         )
     else:
         await investigation_service.update_phase(db, inv_id, InvestigationPhase.THEORY_BUILDING)
-    return {**theory.model_dump(), "case_solved": case_solved}
+    return {
+        **theory.model_dump(), "case_solved": case_solved,
+        **({"timeline": [event.model_dump() for event in case.timeline]} if case_solved else {}),
+    }
 
 
 @router.post("/{inv_id}/hint")

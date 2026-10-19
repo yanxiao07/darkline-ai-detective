@@ -23,16 +23,17 @@ export default function ClueDiscoveryModal() {
 
 function ClueDiscoveryDialog() {
   const { clueDiscoveryModal, closeClueDiscovery } = useUIStore()
-  const { investigationId, discoveredClueIds, boardClues, addClueToBoard, phase } = useInvestigationStore()
+  const { investigationId, discoveredClueIds, boardClues, addClueToBoard, phase, caseData } = useInvestigationStore()
   const [pinning, setPinning] = useState(false)
   const [recording, setRecording] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef(false)
 
-  const { clue, analysis } = clueDiscoveryModal
+  const { clue } = clueDiscoveryModal
   if (!clue) return null
 
   const discovered = discoveredClueIds.includes(clue.id)
+  const analysis = discovered ? caseData?.clues.find(item => item.id === clue.id)?.analysis || clueDiscoveryModal.analysis : ''
   const pinned = discovered && boardClues.some(card => card.clueId === clue.id)
   const archived = phase === 'case_closed'
 

@@ -54,7 +54,7 @@ export const api = {
       body: JSON.stringify({ difficulty, crime_type: crimeType || null }),
     }),
 
-  /** 获取案件完整数据 */
+  /** 获取当前调查可见的数据；未知分析和作者事实不会下发。 */
   getCase: (id: string, investigationId?: string | null) => request<Case>(
     `/cases/${id}${investigationId ? `?investigation_id=${encodeURIComponent(investigationId)}` : ''}`,
   ),
@@ -111,7 +111,7 @@ export const api = {
 
   /** 提交推理假设 — AI 评分 (0-10)，case_solved=true 表示已破解 */
   submitTheory: (invId: string, content: string, elapsedSeconds = 0) =>
-    request<{ id: string; content: string; ai_evaluation: string; score: number; case_solved?: boolean }>(
+    request<{ id: string; content: string; ai_evaluation: string; score: number; case_solved?: boolean; timeline?: Case['timeline'] }>(
       `/investigations/${invId}/theory`,
       { method: 'POST', body: JSON.stringify({ content, elapsed_seconds: elapsedSeconds }) }
     ),
