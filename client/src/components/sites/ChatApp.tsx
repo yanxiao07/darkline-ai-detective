@@ -319,7 +319,7 @@ export default function ChatApp({ content }: { content: SiteContent }) {
 
       return (
         <div className="site-light" style={s.page}>
-          <WeChatRail tab="chats" onTab={handleBackToLobby} />
+          <WeChatRail tab="chats" onTab={tab => { handleBackToLobby(); setRailTab(tab) }} />
           {/* Left panel */}
           <div style={s.leftPanel}>
             <div style={s.panelHeader}>

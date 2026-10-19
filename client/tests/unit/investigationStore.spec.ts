@@ -13,6 +13,7 @@ const originalStart = api.startInvestigation
 const originalGetCase = api.getCase
 const originalGetInvestigation = api.getInvestigation
 const originalSubmitTheory = api.submitTheory
+const originalHint = api.requestHint
 const storageDescriptors = ['sessionStorage', 'localStorage'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
 
 function memoryStorage(): Storage {
@@ -76,6 +77,7 @@ test.afterEach(() => {
   api.getCase = originalGetCase
   api.getInvestigation = originalGetInvestigation
   api.submitTheory = originalSubmitTheory
+  api.requestHint = originalHint
   useInvestigationStore.getState().reset()
   useTimerStore.getState().reset()
   for (const [name, descriptor] of storageDescriptors) {
@@ -368,4 +370,119 @@ test('leaving a loading page invalidates its response even without another inves
   expect(await loading).toBe(false)
   expect(useInvestigationStore.getState().investigationId).toBeNull()
   expect(sessionStorage.getItem('inv_case-a')).toBeNull()
+})
+
+test('recording a clue reveals its confirmed timeline event without a case refresh', async () => {
+  const clue = fixture.clues.find(item => item.id === 'tut_clue_06')!
+  const event: Case['timeline'][number] = {
+    id: 'bank-event', timestamp: '3月13日 09:00', description: '记录中显示一笔现金存入',
+    confirmed: true, source_clue_id: clue.id,
+  }
+  useInvestigationStore.setState({
+    caseData: { ...fixture, timeline: [] }, discoveredClueIds: [], timelineUnlocked: false,
+  })
+  api.discoverClue = async () => ({
+    clue, analysis: clue.analysis, discovered_count: 1, total_clues: fixture.clues.length, timeline: [event],
+  })
+
+  expect(await useInvestigationStore.getState().discoverClue(clue.id)).not.toBeNull()
+
+  expect(useInvestigationStore.getState().caseData?.timeline).toEqual([event])
+  expect(useInvestigationStore.getState().phase).toBe('exploration')
+  expect(useInvestigationStore.getState().timelineUnlocked).toBe(false)
+})
+
+test('recording the first source moves the briefing into exploration', async () => {
+  useInvestigationStore.setState({ phase: 'briefing' })
+  api.discoverClue = async () => ({ clue: fixture.clues[0], analysis: '', discovered_count: 1, total_clues: 12 })
+  await useInvestigationStore.getState().discoverClue(fixture.clues[0].id)
+  expect(useInvestigationStore.getState().phase).toBe('exploration')
+})
+
+test('reversed ordinary discovery responses preserve both confirmed timeline events', async () => {
+  const firstClue = fixture.clues.find(item => item.id === 'tut_clue_06')!
+  const secondClue = fixture.clues.find(item => item.id === 'tut_clue_07')!
+  const firstEvent: Case['timeline'][number] = {
+    id: 'bank-event', timestamp: '3月13日 09:00', description: '银行记录中的现金存入',
+    confirmed: true, source_clue_id: firstClue.id,
+  }
+  const secondEvent: Case['timeline'][number] = {
+    id: 'news-event', timestamp: '3月13日 08:30', description: '新闻记录中的报案时间',
+    confirmed: true, source_clue_id: secondClue.id,
+  }
+  const firstResponse = deferred<Awaited<ReturnType<typeof api.discoverClue>>>()
+  const secondResponse = deferred<Awaited<ReturnType<typeof api.discoverClue>>>()
+  api.discoverClue = (_, clueId) => clueId === firstClue.id ? firstResponse.promise : secondResponse.promise
+  useInvestigationStore.setState({
+    caseData: { ...fixture, timeline: [] }, discoveredClueIds: [], timelineUnlocked: false,
+  })
+
+  const first = useInvestigationStore.getState().discoverClue(firstClue.id)
+  const second = useInvestigationStore.getState().discoverClue(secondClue.id)
+  secondResponse.resolve({
+    clue: secondClue, analysis: '', discovered_count: 1, total_clues: fixture.clues.length, timeline: [secondEvent],
+  })
+  await second
+  firstResponse.resolve({
+    clue: firstClue, analysis: '', discovered_count: 1, total_clues: fixture.clues.length, timeline: [firstEvent],
+  })
+  await first
+
+  expect(useInvestigationStore.getState().caseData?.timeline).toEqual(expect.arrayContaining([firstEvent, secondEvent]))
+  expect(useInvestigationStore.getState().caseData?.timeline).toHaveLength(2)
+  expect(useInvestigationStore.getState().discoveredClueIds).toEqual(expect.arrayContaining([firstClue.id, secondClue.id]))
+})
+
+test('an older image snapshot cannot erase confirmed timeline events before the case is solved', () => {
+  const older = { ...useInvestigationStore.getState().caseData!, timeline: [] }
+  const event: Case['timeline'][number] = {
+    id: 'bank-event', timestamp: '3月13日 09:00', description: '已经由银行记录证实的事件',
+    confirmed: true, source_clue_id: 'tut_clue_06',
+  }
+  useInvestigationStore.setState({
+    phase: 'exploration', timelineUnlocked: false, discoveredClueIds: ['tut_clue_06'],
+    caseData: { ...older, timeline: [event] },
+  })
+
+  useInvestigationStore.getState().mergeCaseData(older)
+
+  expect(useInvestigationStore.getState().caseData?.timeline).toEqual([event])
+  expect(useInvestigationStore.getState().phase).toBe('exploration')
+  expect(useInvestigationStore.getState().timelineUnlocked).toBe(false)
+})
+
+test('a high advisory score cannot unlock an explicitly unsuccessful verdict', async () => {
+  api.submitTheory = async () => ({ id: 'unclosed', content: '判断', score: 9, ai_evaluation: '缺少依据', case_solved: false })
+  await useInvestigationStore.getState().submitTheory('判断')
+  expect(useInvestigationStore.getState().timelineUnlocked).toBe(false)
+  expect(useInvestigationStore.getState().phase).toBe('theory_building')
+})
+
+test('an expired legacy assistance deadline never blocks a theory submission', async () => {
+  useInvestigationStore.setState({ reasoningDeadline: Date.now() - 1000 })
+  api.submitTheory = async () => ({ id: 'allowed', content: '判断', score: 2, ai_evaluation: '继续调查', case_solved: false })
+  expect((await useInvestigationStore.getState().submitTheory('判断'))?.id).toBe('allowed')
+})
+
+test('a late hint cannot clear the error of another investigation', async () => {
+  const pending = deferred<Awaited<ReturnType<typeof api.requestHint>>>()
+  api.requestHint = () => pending.promise
+  const response = useInvestigationStore.getState().requestHint()
+  useInvestigationStore.setState({ investigationId: 'inv-2', error: '保留新调查错误' })
+  pending.resolve({ hint: '旧调查建议', hints_used: 1 })
+  expect(await response).toBeNull()
+  expect(useInvestigationStore.getState().error).toBe('保留新调查错误')
+})
+
+test('an unavailable best-score cache cannot turn a successful verdict into a failure', async () => {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('storage blocked') } })
+  api.submitTheory = async () => ({ id: 'closed', content: '判断', score: 10, ai_evaluation: '依据成立', case_solved: true })
+  expect((await useInvestigationStore.getState().submitTheory('判断'))?.case_solved).toBe(true)
+  expect(useInvestigationStore.getState().phase).toBe('case_closed')
+})
+
+test('a late partial timeline cannot reorder the complete archived chronology', () => {
+  useInvestigationStore.setState({ phase: 'case_closed', timelineUnlocked: true, caseData: fixture })
+  useInvestigationStore.getState().mergeCaseData({ ...fixture, timeline: [fixture.timeline[5]] })
+  expect(useInvestigationStore.getState().caseData?.timeline).toEqual(fixture.timeline)
 })

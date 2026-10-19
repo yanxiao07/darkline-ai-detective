@@ -97,6 +97,7 @@ export interface Deduction {
 
 export type DeductionResult = {
   hit: true;
+  timeline?: TimelineEvent[];
   clue: Clue;
   insight: string;
   deduction_id: string;
@@ -107,6 +108,8 @@ export type DeductionResult = {
 } | {
   hit: false;
   message: string;
+  already_discovered?: boolean;
+  deduction_id?: string;
 };
 
 /** 单个文本生成阶段的服务商 token 统计。 */
@@ -190,6 +193,7 @@ export interface Case {
   scene_images?: Array<{ url: string; caption: string }>;
   deductions?: Deduction[];
   questionings?: QuestioningView[];
+  verdict?: { mode: 'local' | 'model'; claims: Array<{ id: string; title: string }> };
   /** 所有推理链的数量；deductions 仅包含当前调查已经解锁的链。 */
   deduction_count?: number;
   total_clues?: number;
@@ -219,7 +223,7 @@ export interface QuestioningView {
 }
 
 export type QuestioningResult = { hit: false; message: string } | {
-  hit: true; questioning_id: string; response: string; clue: Clue;
+  hit: true; questioning_id: string; response: string; clue: Clue; timeline?: TimelineEvent[];
 };
 
 /** 大厅案件列表项（轻量版） */

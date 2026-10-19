@@ -1751,14 +1751,6 @@ button.dt-sidebar-card:hover {
   background: linear-gradient(180deg, var(--dt-brass), var(--dt-teal));
 }
 
-.dt-theory-input {
-  min-height: 160px;
-  background:
-    linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
-    rgba(8, 8, 8, 0.42) !important;
-  background-size: 100% 28px !important;
-}
-
 .dt-review-card {
   border: 1px solid rgba(217, 207, 183, 0.16);
   border-radius: 8px;

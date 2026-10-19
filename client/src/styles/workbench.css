@@ -994,6 +994,21 @@
 
 /* 推理弹窗 */
 .inv-theory-layer { z-index: 100; }
+
+.inv-verdict-dialog { margin: auto; padding: 0; width: min(640px, calc(100% - 24px)); color: var(--wb-ink); }
+.inv-verdict-dialog::backdrop { background: rgba(26, 25, 24, 0.68); }
+.inv-verdict-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.inv-verdict-label { display: block; margin: 16px 0 8px; font-weight: 600; }
+.inv-verdict-fields select { width: 100%; min-height: 44px; padding: 8px; color: var(--wb-ink); background: var(--wb-paper); border: 1px solid var(--wb-line-strong); }
+.inv-verdict-claim { min-width: 0; margin: 20px 0; padding: 12px; border: 1px solid var(--wb-line-strong); }
+.inv-verdict-claim legend { padding: 0 4px; font-weight: 600; }
+.inv-verdict-claim small, .inv-verdict-save { color: var(--wb-muted); font-size: 12px; }
+.inv-verdict-evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 4px 12px; max-height: 220px; overflow-y: auto; margin-top: 8px; }
+.inv-verdict-evidence label { display: flex; gap: 8px; align-items: center; min-height: 44px; overflow-wrap: anywhere; cursor: pointer; }
+.inv-verdict-evidence input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--wb-blue); }
+.inv-verdict-submit { width: 100%; min-height: 44px; }
+.inv-verdict-error { color: var(--wb-rust); }
+.inv-verdict-result { line-height: 1.8; }
 .inv-theory-intro { color: var(--wb-ink-soft); font: 13px/1.85 var(--wb-serif); margin-bottom: 15px; }
 .inv-theory-intro b { color: var(--wb-blue); }
 .inv-theory-deadline { color: #a3663c; font-weight: 600; }

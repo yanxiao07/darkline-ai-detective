@@ -12,7 +12,7 @@
  *
  * 技术选择：使用原生 fetch 而非 axios — 减少依赖，现代浏览器完全支持。
  */
-import type { Case, CaseListItem, DeductionRelation, DeductionResult, QuestioningResult, SiteContent, InvestigationProgress, InvestigationListItem } from '../types';
+import type { Case, CaseListItem, DeductionRelation, DeductionResult, QuestioningResult, SiteContent, InvestigationProgress, InvestigationListItem, Theory, VerdictSubmission } from '../types';
 
 type ImageGenerationState = NonNullable<Case['image_generation']>;
 
@@ -101,7 +101,7 @@ export const api = {
 
   /** 记录线索立即返回；使用案卷已有解读，不等待额外模型分析。 */
   discoverClue: (invId: string, clueId: string) =>
-    request<{ clue: object; analysis: string; discovered_count: number; total_clues: number }>(
+    request<{ clue: object; analysis: string; discovered_count: number; total_clues: number; timeline?: Case['timeline'] }>(
       `/investigations/${invId}/clues?clue_id=${encodeURIComponent(clueId)}&analyze=false`, { method: 'POST' }
     ),
 
@@ -109,11 +109,11 @@ export const api = {
   // 推理
   // ══════════════════════════════
 
-  /** 提交推理假设 — AI 评分 (0-10)，case_solved=true 表示已破解 */
-  submitTheory: (invId: string, content: string, elapsedSeconds = 0) =>
-    request<{ id: string; content: string; ai_evaluation: string; score: number; case_solved?: boolean; timeline?: Case['timeline'] }>(
+  /** 以服务端 case_solved 裁定结案；显式规则案件不调用模型。 */
+  submitTheory: (invId: string, content: string, elapsedSeconds = 0, verdict?: VerdictSubmission) =>
+    request<Theory & { timeline?: Case['timeline'] }>(
       `/investigations/${invId}/theory`,
-      { method: 'POST', body: JSON.stringify({ content, elapsed_seconds: elapsedSeconds }) }
+      { method: 'POST', body: JSON.stringify({ content, elapsed_seconds: elapsedSeconds, ...verdict }) }
     ),
 
   // ══════════════════════════════

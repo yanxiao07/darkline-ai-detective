@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Case, Clue, DeductionRelation, DeductionResult, QuestioningResult, InvestigationPhase, PlayerNote, SiteType, Theory } from '../types'
+import type { Case, Clue, DeductionRelation, DeductionResult, QuestioningResult, InvestigationPhase, PlayerNote, SiteType, Theory, VerdictSubmission } from '../types'
 import { api } from '../services/api'
 
 const WORKSPACE_PERSIST_DELAY_MS = 250
@@ -7,6 +7,12 @@ export const bestScoreKey = (caseId: string) => `best_score_${caseId}`
 
 type BoardClue = { clueId: string; x: number; y: number }
 type BoardConnection = { id: string; from: string; to: string; label?: string }
+
+function mergeTimeline(current: Case['timeline'], incoming: Case['timeline'] = []) {
+  const events = new Map(incoming.map(event => [event.id, event]))
+  current.forEach(event => { if (!events.has(event.id)) events.set(event.id, event) })
+  return [...events.values()]
+}
 
 interface InvestigationStore {
   investigationId: string | null
@@ -31,7 +37,7 @@ interface InvestigationStore {
   deduceClues: (clueIds: string[], relation?: DeductionRelation) => Promise<DeductionResult | null>
   questionWitness: (questionId: string, clueIds: string[]) => Promise<QuestioningResult | null>
   mergeCaseData: (caseData: Case) => void
-  submitTheory: (content: string) => Promise<Theory | null>
+  submitTheory: (content: string, verdict?: VerdictSubmission) => Promise<Theory | null>
   requestHint: (area?: string) => Promise<string | null>
   setActiveSite: (siteType: SiteType | null) => void
   addOpenSite: (siteType: SiteType) => void
@@ -189,7 +195,8 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
         openSiteTypes,
         activeSiteType,
         theories: inv.theories || [],
-        timelineUnlocked: inv.theories?.some(theory => (theory.score || 0) >= 7) || false,
+        timelineUnlocked: inv.phase === 'case_closed' && (inv.outcome?.solved
+          ?? inv.theories?.some(theory => theory.case_solved ?? (theory.score || 0) >= 7) ?? false),
         boardClues: inv.board_clues || [],
         boardConnections: inv.board_connections || [],
         reasoningDeadline: inv.reasoning_deadline,
@@ -216,11 +223,13 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
       if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
       const clue = data.clue as Clue
       set(state => ({
+        phase: state.phase === 'briefing' ? 'exploration' : state.phase,
         discoveredClueIds: [...new Set([...state.discoveredClueIds, clue.id])],
         caseData: state.caseData ? {
           ...state.caseData,
           clues: [...state.caseData.clues.filter(item => item.id !== clue.id), { ...clue, discovered: true }],
           total_clues: data.total_clues,
+          timeline: mergeTimeline(state.caseData.timeline, data.timeline),
         } : null,
         totalClues: data.total_clues,
         error: null,
@@ -261,6 +270,7 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
           clues: [...state.caseData.clues.filter(item => item.id !== clue.id), clue],
           deductions: [...(state.caseData.deductions || []).filter(item => item.id !== deduction.id), deduction],
           deduction_count: result.total_chains,
+          timeline: mergeTimeline(state.caseData.timeline, result.timeline),
         },
         discoveredClueIds: [...new Set([...state.discoveredClueIds, clue.id])],
         boardClues,
@@ -288,6 +298,7 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
           clues: [...state.caseData.clues.filter(item => item.id !== clue.id), clue],
           questionings: state.caseData.questionings?.map(item => item.id === questionId
             ? { ...item, completed: true, response: result.response, result_clue_id: clue.id } : item),
+          timeline: mergeTimeline(state.caseData.timeline, result.timeline),
         },
         discoveredClueIds: [...new Set([...state.discoveredClueIds, clue.id])],
         boardClues: state.boardClues.some(item => item.clueId === clue.id) ? state.boardClues
@@ -309,36 +320,34 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     state.caseData.deductions?.forEach(chain => deductions.set(chain.id, chain))
     const questionings = new Map((caseData.questionings || []).map(item => [item.id, item]))
     state.caseData.questionings?.filter(item => item.completed).forEach(item => questionings.set(item.id, item))
-    const timeline = state.timelineUnlocked && state.caseData.timeline.length ? state.caseData.timeline : caseData.timeline
+    const timeline = state.timelineUnlocked ? state.caseData.timeline : mergeTimeline(state.caseData.timeline, caseData.timeline)
     return { caseData: { ...caseData, timeline, clues: [...clues.values()], deductions: [...deductions.values()], questionings: [...questionings.values()] } }
   }),
 
-  submitTheory: async (content) => {
-    const { investigationId, theories, reasoningDeadline, phase } = get()
+  submitTheory: async (content, verdict) => {
+    const { investigationId, phase } = get()
     const request = investigationRequest
     if (!investigationId || phase === 'case_closed' || get().loading) return null
-    if (reasoningDeadline && Date.now() > reasoningDeadline) {
-      set({ error: '推理时限已过，请重新进行证据分析。', reasoningDeadline: null })
-      return null
-    }
     try {
-      const result = await api.submitTheory(investigationId, content, useTimerStore.getState().elapsed)
+      const result = await api.submitTheory(investigationId, content, useTimerStore.getState().elapsed, verdict)
       if (request !== investigationRequest || get().investigationId !== investigationId || get().phase === 'case_closed') return null
       const theory = result as Theory & { case_solved?: boolean; autoSolved?: boolean }
       const solved = theory.case_solved === true
       set({
         phase: solved ? 'case_closed' : 'theory_building',
         caseData: solved && result.timeline && get().caseData ? { ...get().caseData!, timeline: result.timeline } : get().caseData,
-        theories: [...theories, theory],
-        timelineUnlocked: (theory.score || 0) >= 7 || get().timelineUnlocked,
+        theories: [...get().theories, theory],
+        timelineUnlocked: solved || get().timelineUnlocked,
         reasoningDeadline: null,
         error: null,
       })
       if (solved) {
         useTimerStore.getState().stop()
         const score = Math.round((theory.score || 0) * 10)
-        const key = bestScoreKey(get().caseData?.id || '')
-        if (score > Number(localStorage.getItem(key) || 0)) localStorage.setItem(key, String(score))
+        try {
+          const key = bestScoreKey(get().caseData?.id || '')
+          if (score > Number(localStorage.getItem(key) || 0)) localStorage.setItem(key, String(score))
+        } catch { /* The server outcome is authoritative; local score caching is optional. */ }
       }
       return theory
     } catch (e: unknown) {
@@ -349,13 +358,15 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
 
   requestHint: async (area) => {
     const { investigationId, phase } = get()
+    const request = investigationRequest
     if (!investigationId || phase === 'case_closed') return null
     try {
       const data = await api.requestHint(investigationId, area)
+      if (request !== investigationRequest || get().investigationId !== investigationId || get().phase === 'case_closed') return null
       set({ error: null })
       return data.hint
     } catch (e: unknown) {
-      set({ error: (e as Error).message })
+      if (request === investigationRequest && get().investigationId === investigationId) set({ error: (e as Error).message })
       return null
     }
   },

@@ -6,23 +6,17 @@ import type { Case } from '../../types'
 import { playerVisibleClueTags } from '../../types'
 import { Icons, SiteIcon } from '../ui/icons'
 import ImagePreviewDialog from '../sites/ImagePreviewDialog'
-import { formatRemaining, useCountdown } from '../../hooks/useCountdown'
 
 export default function Sidebar({ caseData }: { caseData: Case }) {
   const { activeSidebarTab, setActiveTab } = useUIStore()
-  const { discoveredClueIds, timelineUnlocked, theories } = useInvestigationStore()
-
-  const discovered = new Set(discoveredClueIds)
-  const timelineRevealed = timelineUnlocked
-    ? caseData.timeline.filter(e => !e.source_clue_id || discovered.has(e.source_clue_id)).length
-    : 0
+  const { discoveredClueIds, theories } = useInvestigationStore()
 
   const tabs = [
     { key: 'clues' as const, label: '线索', count: `${discoveredClueIds.length}/${caseData.total_clues ?? caseData.clues.length}`, icon: Icons.search },
     { key: 'characters' as const, label: '人物', count: String(caseData.characters.length), icon: Icons.users },
-    { key: 'timeline' as const, label: '时间线', count: timelineUnlocked ? `${timelineRevealed}/${caseData.timeline.length}` : '锁定', icon: Icons.clock },
+    { key: 'timeline' as const, label: '时间线', count: String(caseData.timeline.length), icon: Icons.clock },
     { key: 'theories' as const, label: '推理', count: String(theories.length), icon: Icons.brain },
-    { key: 'assist' as const, label: '线人', count: 'AI', icon: Icons.messageSquare },
+    { key: 'assist' as const, label: '提示', count: '', icon: Icons.messageSquare },
   ]
 
   return (
@@ -54,7 +48,7 @@ export default function Sidebar({ caseData }: { caseData: Case }) {
         {activeSidebarTab === 'characters' && <CharacterList caseData={caseData} />}
         {activeSidebarTab === 'timeline' && <TimelineList caseData={caseData} />}
         {activeSidebarTab === 'theories' && <TheoryHistory />}
-        {activeSidebarTab === 'assist' && <AIAssist caseData={caseData} />}
+        {activeSidebarTab === 'assist' && <AIAssist />}
       </div>
     </aside>
   )
@@ -213,59 +207,44 @@ function CharacterList({ caseData }: { caseData: Case }) {
 }
 
 function TimelineList({ caseData }: { caseData: Case }) {
-  const { discoveredClueIds, timelineUnlocked } = useInvestigationStore()
+  const { discoveredClueIds, timelineUnlocked, phase } = useInvestigationStore()
+  const { showClueDiscovery } = useUIStore()
   const discovered = new Set(discoveredClueIds)
+  const archived = phase === 'case_closed' && timelineUnlocked
 
-  if (!timelineUnlocked) {
+  if (caseData.timeline.length === 0) {
     return (
       <div className="dt-sidebar-empty">
-        <Icons.lock size={30} strokeWidth={1.5} />
-        <strong>时间线已锁定</strong>
-        <span>提交正确的推理后，将解锁完整案件时间线。</span>
+        <Icons.clock size={30} strokeWidth={1.5} />
+        <strong>还没有已证实的时间</strong>
+        <span>记录带有时间依据的线索后，这里会整理出有来源的事件。完整案情在结案后复盘。</span>
       </div>
     )
   }
 
-  const visibleEvents = caseData.timeline.map((event, i) => {
-    const isLocked = event.source_clue_id && !discovered.has(event.source_clue_id)
-    return { event, index: i, isLocked }
-  })
-
-  const revealedCount = visibleEvents.filter(e => !e.isLocked).length
-
   return (
     <div className="dt-sidebar-pane">
       <div className="dt-sidebar-section-head">
-        <span className="dt-icon-label"><Icons.unlock size={13} />时间线已解锁</span>
-        <span>{revealedCount}/{caseData.timeline.length}</span>
+        <span className="dt-icon-label"><Icons.clock size={13} />{archived ? '完整案件时间线' : '已证实时间'}</span>
+        <span>{caseData.timeline.length} 条事件</span>
       </div>
-      {revealedCount === 0 && (
-        <div className="dt-sidebar-empty">
-          <Icons.clock size={28} strokeWidth={1.5} />
-          <strong>等待更多事件</strong>
-          <span>发现相关线索后，这里会显示可确认的时间节点。</span>
-        </div>
-      )}
-      {visibleEvents.map(({ event, index: i, isLocked }) => (
+      {caseData.timeline.map((event, i) => (
         <div key={event.id} className="dt-timeline-row">
           <div className="dt-timeline-rail">
-            <div className={`dt-timeline-dot${isLocked ? ' dt-timeline-dot-locked' : event.confirmed ? ' dt-timeline-dot-confirmed' : ''}`} />
+            <div className={`dt-timeline-dot${event.confirmed ? ' dt-timeline-dot-confirmed' : ''}`} />
             {i < caseData.timeline.length - 1 && <div className="dt-timeline-line" />}
           </div>
           <div className="dt-timeline-body">
-            {isLocked ? (
-              <>
-                <div className="dt-timeline-time">未知时间</div>
-                <div className="dt-timeline-text dt-muted-text">未解锁，需要发现相关线索。</div>
-              </>
-            ) : (
-              <>
-                <div className="dt-timeline-time">{event.timestamp}</div>
-                <div className={`dt-timeline-text${event.confirmed ? ' dt-timeline-text-confirmed' : ''}`}>
-                  {event.description}
-                </div>
-              </>
-            )}
+            <div className="dt-timeline-time">{event.timestamp}</div>
+            <div className={`dt-timeline-text${event.confirmed ? ' dt-timeline-text-confirmed' : ''}`}>
+              {event.description}
+            </div>
+            {event.source_clue_id && discovered.has(event.source_clue_id) && (() => {
+              const source = caseData.clues.find(clue => clue.id === event.source_clue_id)
+              return source ? <button type="button" className="wb-button" onClick={() => showClueDiscovery(source, source.analysis)}>
+                查看来源：{source.title}
+              </button> : null
+            })()}
           </div>
         </div>
       ))}
@@ -292,8 +271,8 @@ function TheoryHistory() {
         <div key={t.id || i} className="dt-theory-history-card">
           <div className="dt-theory-history-score">
             <span>评分 {t.score}/10</span>
-            {i === 0 && (t.score || 0) >= 7 && <span className="dt-sidebar-tag dt-tag-green">正确</span>}
-            {i === 0 && (t.score || 0) < 7 && <span className="dt-sidebar-tag">可重试</span>}
+            {i === 0 && (t.case_solved ?? (t.score || 0) >= 7) && <span className="dt-sidebar-tag dt-tag-green">已结案</span>}
+            {i === 0 && !(t.case_solved ?? (t.score || 0) >= 7) && <span className="dt-sidebar-tag">可重试</span>}
           </div>
           <div className="dt-theory-content">{t.content}</div>
           {t.ai_evaluation && <div className="dt-theory-eval">{t.ai_evaluation}</div>}
@@ -309,21 +288,36 @@ function TheoryHistory() {
   )
 }
 
-function AIAssist({ caseData }: { caseData: Case }) {
+function AIAssist() {
   const {
     investigationId,
     discoveredClueIds,
     addClueToBoard,
     boardClues,
-    reasoningDeadline,
-    setReasoningDeadline,
+    requestHint,
   } = useInvestigationStore()
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
   const [loading, setLoading] = useState(false)
   const [analyzeLoading, setAnalyzeLoading] = useState(false)
   const [briefingLoading, setBriefingLoading] = useState(false)
-  const remaining = useCountdown(reasoningDeadline)
+  const [hint, setHint] = useState('')
+  const [hintError, setHintError] = useState('')
+  const [hintLoading, setHintLoading] = useState(false)
+  const isCurrent = () => {
+    const current = useInvestigationStore.getState()
+    return current.investigationId === investigationId && current.phase !== 'case_closed'
+  }
+  const handleHint = async () => {
+    if (hintLoading || !isCurrent()) return
+    setHintLoading(true); setHintError('')
+    const result = await requestHint()
+    if (isCurrent()) {
+      if (result) setHint(result)
+      else setHintError('提示暂未取得，请检查连接后重试。')
+    }
+    setHintLoading(false)
+  }
 
   const quickQuestions = [
     '这些线索有什么猫腻？',
@@ -340,6 +334,7 @@ function AIAssist({ caseData }: { caseData: Case }) {
     setAnswer('')
     try {
       const res = await api.assistPlayer(investigationId, qText.trim())
+      if (!isCurrent()) return
       setAnswer(res.answer)
     } catch {
       setAnswer('老鬼不在，回头再来找。')
@@ -352,6 +347,7 @@ function AIAssist({ caseData }: { caseData: Case }) {
     setAnalyzeLoading(true)
     try {
       const result = await api.analyzeConnections(investigationId)
+      if (!isCurrent()) return
       setAnswer(
         '老鬼翻了翻他的消息本...\n\n' +
         result.summary +
@@ -362,14 +358,12 @@ function AIAssist({ caseData }: { caseData: Case }) {
         (result.contradictions.length > 0
           ? '\n\n**有矛盾**:\n' + result.contradictions.map((c: { description: string }) => `• ${c.description}`).join('\n')
           : '') +
-        '\n\n抓紧时间，情报会过期的。'
+        '\n\n以上是线人意见，请回到原始记录核对。'
       )
-      const timeMap: Record<string, number> = { easy: 10, medium: 7, hard: 5 }
-      const minutes = timeMap[caseData.difficulty] || 8
-      const deadline = Date.now() + minutes * 60 * 1000
-      if (setReasoningDeadline) setReasoningDeadline(deadline)
       if (result.suggested_connections?.length > 0) {
         result.suggested_connections.forEach((conn: { from: string; to: string; reason: string }, i: number) => {
+          const known = useInvestigationStore.getState().discoveredClueIds
+          if (!known.includes(conn.from) || !known.includes(conn.to)) return
           const existingFrom = boardClues.find(bc => bc.clueId === conn.from)
           const existingTo = boardClues.find(bc => bc.clueId === conn.to)
           const col = i % 3
@@ -390,6 +384,7 @@ function AIAssist({ caseData }: { caseData: Case }) {
     setAnswer('')
     try {
       const result = await api.parallelAnalysis(investigationId)
+      if (!isCurrent()) return
       const agentLines = result.agents.map(agent => {
         const output = typeof agent.output === 'string'
           ? agent.output
@@ -410,18 +405,21 @@ function AIAssist({ caseData }: { caseData: Case }) {
 
   return (
     <div className="dt-assist-pane">
+      <section aria-label="调查提示" className="dt-review-card">
+        <strong>调查提示</strong>
+        <p>无需模型，逐步给出可执行的调查方向。求助不会增加时限或扣分。</p>
+        <button type="button" className="wb-button" onClick={handleHint} disabled={hintLoading || !isCurrent()}>
+          {hintLoading ? '整理提示中…' : '下一步提示（离线）'}
+        </button>
+        {hint && <p role="status">{hint}</p>}
+        {hintError && <p role="alert">{hintError}</p>}
+      </section>
       <div className="dt-assist-contact">
         <div className="dt-assist-avatar">OG</div>
         <div className="dt-person-main">
           <div className="dt-person-name">线人 · 老鬼</div>
           <div className="dt-person-sub">情报贩子，消息不一定可靠</div>
         </div>
-        {reasoningDeadline && remaining > 0 && (
-          <div className="dt-sidebar-tag">
-            <Icons.clock size={12} />
-            {formatRemaining(remaining)}
-          </div>
-        )}
       </div>
 
       <div className="dt-quick-list">
@@ -459,11 +457,6 @@ function AIAssist({ caseData }: { caseData: Case }) {
         </button>
       )}
 
-      {reasoningDeadline && remaining > 0 && (
-        <div className="dt-assist-deadline">
-          老鬼的情报有时效，请在 {Math.ceil(remaining / 60000)} 分钟内提交推理
-        </div>
-      )}
 
       {answer ? (
         <div className="dt-assist-answer">{answer}</div>

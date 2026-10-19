@@ -44,6 +44,15 @@ export interface Theory {
   case_solved?: boolean;
   autoSolved?: boolean;
   submitted_at?: string;
+  verdict_mode?: 'local' | 'model' | null;
+  suspect_id?: string | null;
+  claim_evidence?: Record<string, string[]> | null;
+  claim_feedback?: Array<{ id: string; title: string; satisfied: boolean }>;
+}
+
+export interface VerdictSubmission {
+  suspect_id: string;
+  claim_evidence: Record<string, string[]>;
 }
 
 // ── 调查进度 ──

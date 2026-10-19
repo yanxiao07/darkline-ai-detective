@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../services/api'
 import { useInvestigationStore, useUIStore, useTimerStore, flushWorkspace } from '../stores/investigationStore'
-import { getMuted, playInvestigationAmbient, toggleMute, playUiSound } from '../services/audioManager'
+import { getMuted, playInvestigationAmbient, toggleMute } from '../services/audioManager'
 import BrowserFrame from '../components/browser/BrowserFrame'
 import Sidebar from '../components/sidebar/Sidebar'
+import TheoryDialog from '../components/investigation/TheoryDialog'
 import ClueDiscoveryModal from '../components/browser/ClueDiscoveryModal'
 import TutorialOverlay from '../components/tutorial/TutorialOverlay'
 import { useTutorialStore } from '../stores/tutorialStore'
 import { Icons } from '../components/ui/icons'
-import type { Case, Theory } from '../types'
-import { formatRemaining, useCountdown } from '../hooks/useCountdown'
+import type { Case } from '../types'
 
 const CASE_IMAGE_REFRESH_INTERVAL_MS = 5_000
 const CASE_IMAGE_REFRESH_WINDOW_MS = 4 * 60_000
@@ -294,7 +294,7 @@ function BriefingOverlay({ caseData, goToLobby, isReturning }: { caseData: Case;
                 <div className="inv-briefing-section-title"><Icons.trophy size={14} />最近推理评分</div>
                 <div className={`inv-briefing-score ${lastScore >= 7 ? 'is-pass' : lastScore >= 4 ? 'is-mid' : 'is-low'}`}>
                   {lastScore}/10
-                  {lastScore >= 7 && <small style={{ marginLeft: 8 }}>推理正确，时间线已解锁</small>}
+                  {phase === 'case_closed' && <small style={{ marginLeft: 8 }}>已结案，完整时间线可复盘</small>}
                 </div>
               </div>
             )}
@@ -350,65 +350,11 @@ function BriefingOverlay({ caseData, goToLobby, isReturning }: { caseData: Case;
   )
 }
 
-// ── 胜利庆祝组件 ──
-function VictoryCelebration({ score, evaluation, onClose }: { score: number; evaluation: string; onClose: () => void }) {
-  const [phase, setPhase] = useState<'reveal' | 'score' | 'done'>('reveal')
-  useEffect(() => {
-    playUiSound('success')
-    const t1 = setTimeout(() => setPhase('score'), 600)
-    const t2 = setTimeout(() => setPhase('done'), 2000)
-    return () => { clearTimeout(t1); clearTimeout(t2) }
-  }, [])
-
-  const hidden = phase === 'reveal'
-
-  return (
-    <div className="inv-victory-glow">
-      <div style={{
-        opacity: hidden ? 0 : 1,
-        transform: hidden ? 'scale(0.94) translateY(8px)' : 'none',
-        transition: 'all 0.7s cubic-bezier(0.2, 0.72, 0.2, 1)',
-      }}>
-        <div className="inv-victory-icon"><Icons.trophy size={40} strokeWidth={1.4} /></div>
-        <div className="inv-victory-title">案件破解</div>
-        <div className="inv-victory-sub">真相已水落石出</div>
-      </div>
-
-      <div style={{
-        opacity: phase === 'score' || phase === 'done' ? 1 : 0,
-        transform: phase === 'reveal' ? 'translateY(16px)' : 'none',
-        transition: 'all 0.55s ease-out 0.25s',
-      }}>
-        <div className="inv-victory-score-plate">
-          <small>Final Score</small>
-          <b>{score}</b><span>/100</span>
-        </div>
-      </div>
-
-      <div style={{
-        opacity: phase === 'done' ? 1 : 0,
-        transition: 'opacity 0.5s ease-out 0.45s',
-      }}>
-        <div className="inv-victory-eval">{evaluation}</div>
-        <div className="inv-result-actions">
-          <button className="wb-primary" type="button" style={{ opacity: phase === 'done' ? 1 : 0.5 }} onClick={onClose}>
-            查看案件档案
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 function TopBar({ caseData, goToLobby }: { caseData: Case; goToLobby: () => void }) {
   const navigate = useNavigate()
-  const { discoveredClueIds, totalClues, phase, submitTheory, timelineUnlocked, reasoningDeadline } = useInvestigationStore()
+  const { discoveredClueIds, totalClues, phase, timelineUnlocked } = useInvestigationStore()
   const { elapsed } = useTimerStore()
   const [showTheoryModal, setShowTheoryModal] = useState(false)
-  const [theoryText, setTheoryText] = useState('')
-  const [theoryResult, setTheoryResult] = useState<Theory | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const remaining = useCountdown(reasoningDeadline)
   const [muted, setMuted] = useState(getMuted())
   const archived = phase === 'case_closed'
   const mins = Math.floor(elapsed / 60)
@@ -419,28 +365,6 @@ function TopBar({ caseData, goToLobby }: { caseData: Case; goToLobby: () => void
     briefing: '案件简报', exploration: '调查中', analysis: '分析中',
     theory_building: '推理中', case_closed: '已关闭',
   }
-
-  const handleSubmitTheory = async () => {
-    if (!theoryText.trim() || archived) return
-    setSubmitting(true)
-    const result = await submitTheory(theoryText)
-    setTheoryResult(result)
-    setSubmitting(false)
-    if (result) {
-      useTutorialStore.getState().checkAutoComplete(
-        'theory_submitted',
-        () => (result.score || 0) >= 7,
-      )
-    }
-  }
-
-  const handleCloseModal = () => {
-    setShowTheoryModal(false)
-    setTheoryText('')
-    setTheoryResult(null)
-  }
-
-  const score = theoryResult?.score ?? 0
 
   return (
     <>
@@ -456,9 +380,6 @@ function TopBar({ caseData, goToLobby }: { caseData: Case; goToLobby: () => void
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
-          {reasoningDeadline && remaining > 0 && (
-            <span className="inv-deadline">{formatRemaining(remaining)}</span>
-          )}
           <span className="inv-cluecount">线索 {discoveredClueIds.length}/{totalClues}</span>
           <div className="dt-progress-meter" aria-label="线索发现进度">
             <span style={{ width: `${totalClues > 0 ? Math.round((discoveredClueIds.length / totalClues) * 100) : 0}%` }} />
@@ -471,92 +392,13 @@ function TopBar({ caseData, goToLobby }: { caseData: Case; goToLobby: () => void
           <button className="wb-button" type="button" onClick={() => navigate(`/case/${caseData.id}/board`)}>
             <span className="dt-icon-label"><Icons.pin size={14} />线索墙</span>
           </button>
-          <button className="inv-theory-btn" type="button" disabled={archived} onClick={() => { setTheoryResult(null); setTheoryText(''); setShowTheoryModal(true) }}>
+          <button className="inv-theory-btn" type="button" disabled={archived} onClick={() => setShowTheoryModal(true)}>
             <span className="dt-icon-label"><Icons.brain size={14} />提交推理</span>
           </button>
         </div>
       </div>
 
-      {/* Theory Modal */}
-      {showTheoryModal && (
-        <div className="wb-layer inv-theory-layer" onClick={handleCloseModal}>
-          <div className="wb-sheet" role="dialog" aria-modal="true" aria-labelledby="theory-title" style={{ width: 'min(560px, 100%)' }} onClick={e => e.stopPropagation()}>
-            <div className="wb-sheet-head">
-              <div>
-                <span className="wb-eyebrow">SUBMIT THEORY</span>
-                <h2 className="wb-sheet-title" id="theory-title">提交推理</h2>
-              </div>
-              <button className="wb-round" type="button" onClick={handleCloseModal} aria-label="关闭"><Icons.x size={17} /></button>
-            </div>
-
-            {!theoryResult ? (
-              <div className="wb-sheet-body">
-                <p className="inv-theory-intro">
-                  {archived
-                    ? '案件已结案，无法继续提交推理。'
-                    : <>基于你发现的 {discoveredClueIds.length} 条线索，写下你的推理假设。<br />
-                      调查评估系统将评估你的推理并给出反馈。<b>得分≥7分将解锁完整时间线。</b></>}
-                  {reasoningDeadline && remaining > 0 && !archived && (
-                    <span className="inv-theory-deadline"><br />推理时限剩余：{formatRemaining(remaining)}</span>
-                  )}
-                  {reasoningDeadline && remaining <= 0 && !archived && (
-                    <span className="inv-theory-expired"><br />推理时限已过！请重新进行证据分析获取新时限。</span>
-                  )}
-                </p>
-                <textarea
-                  className="dt-theory-input"
-                  value={theoryText}
-                  onChange={e => setTheoryText(e.target.value)}
-                  placeholder="我认为凶手是...，动机是...，作案手法是..."
-                  rows={6}
-                  disabled={archived}
-                  aria-label="推理假设"
-                />
-                <button
-                  className="wb-primary"
-                  type="button"
-                  style={{ width: '100%', minHeight: 44 }}
-                  onClick={handleSubmitTheory}
-                  disabled={submitting || !theoryText.trim() || archived}
-                >
-                  {archived ? '案件已结案' : submitting ? 'AI 评估中...' : '提交推理'}
-                </button>
-              </div>
-            ) : (
-              <div className="wb-sheet-body">
-                {theoryResult.autoSolved || theoryResult.case_solved ? (
-                  <VictoryCelebration score={Math.round((theoryResult.score || 0) * 10)} evaluation={theoryResult.ai_evaluation || ''} onClose={handleCloseModal} />
-                ) : (
-                  <div>
-                    <div className="inv-result-head">
-                      {(theoryResult.score || 0) >= 7 ? <Icons.check size={38} strokeWidth={1.4} /> : (theoryResult.score || 0) >= 4 ? <Icons.warning size={38} strokeWidth={1.4} /> : <Icons.x size={38} strokeWidth={1.4} />}
-                      <div className={`inv-result-score ${score >= 7 ? 'is-pass' : score >= 4 ? 'is-mid' : 'is-low'}`}>
-                        {theoryResult.score}<small>/10</small>
-                      </div>
-                      <div className={`inv-result-verdict ${score >= 7 ? 'is-pass' : score >= 4 ? 'is-mid' : 'is-low'}`}>
-                        {(theoryResult.score || 0) >= 7 ? '推理成立，时间线已解锁' : '推理尚未闭合，继续寻找矛盾点'}
-                      </div>
-                    </div>
-                    {theoryResult.ai_evaluation && (
-                      <div className="dt-review-card">{theoryResult.ai_evaluation}</div>
-                    )}
-                    <div className="inv-theory-actions">
-                      {(theoryResult.score || 0) < 7 && (
-                        <button className="wb-button" type="button" style={{ minHeight: 42 }} onClick={() => setTheoryResult(null)}>
-                          重新推理
-                        </button>
-                      )}
-                      <button className="wb-primary" type="button" onClick={handleCloseModal}>
-                        {(theoryResult.score || 0) >= 7 ? '继续查看档案' : '关闭'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {showTheoryModal && <TheoryDialog caseData={caseData} onClose={() => setShowTheoryModal(false)} />}
     </>
   )
 }

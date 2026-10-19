@@ -1,0 +1,31 @@
+import { expect, test } from '@playwright/test'
+
+for (const width of [390, 768, 1440]) {
+  test(`recorded time facts are immediately useful and survive reload at ${width}px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 })
+    const { investigation_id: id } = await (await request.post('/api/cases/tutorial_001/investigate')).json()
+    await page.addInitScript(() => sessionStorage.setItem('tutorial_dismissed', '1'))
+    await page.goto(`/case/tutorial_001?investigation=${id}`)
+    await page.getByRole('button', { name: '继续调查', exact: true }).click()
+    await page.getByRole('tab', { name: /时间线/ }).click()
+    await expect(page.getByText('还没有已证实的时间', { exact: true })).toBeVisible()
+    await page.locator('.dt-site-tile').filter({ hasText: '微信' }).click()
+    await page.getByRole('button', { name: '发现', exact: true }).click()
+    await page.getByRole('button', { name: /^朋友圈/ }).click()
+    await page.locator('.clue-glow').filter({ hasText: '张伟的朋友圈' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '记录线索', exact: true }).click()
+    await expect(page.getByRole('dialog').getByRole('button', { name: '记录线索', exact: true })).toHaveCount(0)
+    await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click()
+    const facts = page.locator('.dt-sidebar-content')
+    await expect(facts.getByText('张伟发了一条朋友圈', { exact: true })).toBeVisible()
+    await expect(facts.locator('.dt-timeline-row')).toHaveCount(1)
+    await facts.getByRole('button', { name: '查看来源：张伟的朋友圈', exact: true }).click()
+    await expect(page.getByRole('dialog').getByText('张伟的朋友圈', { exact: true })).toBeVisible()
+    await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click()
+    await page.reload()
+    await page.getByRole('tab', { name: /时间线/ }).click()
+    await expect(facts.locator('.dt-timeline-row')).toHaveCount(1)
+    expect((await (await request.get(`/api/investigations/${id}`)).json()).phase).not.toBe('case_closed')
+    await page.screenshot({ path: `test-results/preview-timeline-${width}.png` })
+  })
+}

@@ -74,7 +74,14 @@ export function useDeduction() {
           (tutorial.currentStep === 6 && result.deduction_id === 'tut_deduction_01')
           || (tutorial.currentStep === 7 && result.deduction_id === 'tut_deduction_02'))
       } else {
-        if (sceneVersion.current === version) setScene({ sources, status: 'miss', message: result.message })
+        const knownChain = result.already_discovered
+          ? store.caseData?.deductions?.find(chain => chain.id === result.deduction_id) : undefined
+        const knownClue = knownChain && store.caseData?.clues.find(clue => clue.id === knownChain.result_clue_id)
+        if (sceneVersion.current === version) {
+          setScene(knownChain && knownClue
+            ? { sources, status: 'success', clue: knownClue, insight: knownChain.insight, replay: true }
+            : { sources, status: 'miss', message: result.message })
+        }
         setFeedback(result.message)
       }
     } catch {
