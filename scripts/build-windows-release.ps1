@@ -83,7 +83,7 @@ if ($LASTEXITCODE -ne 0) {
 
 & $python (Join-Path $serverDir "src\release_seed.py") --server-dir $serverDir --output-dir $seedDir
 if ($LASTEXITCODE -ne 0) {
-  throw "Tutorial seed staging failed with exit code $LASTEXITCODE"
+  throw "Authored case seed staging failed with exit code $LASTEXITCODE"
 }
 
 $pyInstallerArgs = @(
@@ -127,4 +127,4 @@ $digest = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowe
 "$digest  $releaseName.zip" | Set-Content -LiteralPath "$archivePath.sha256" -Encoding ascii
 
 Write-Host "Release package created: $archivePath"
-Write-Host "The package includes tutorial images, but no .env, settings.json, database, player-generated cases/images, or custom audio."
+Write-Host "The package includes authored tutorial and fixed cases, but no .env, settings.json, database, player-generated cases/images, or custom audio."
