@@ -1,0 +1,511 @@
+{
+  "id": "short_001",
+  "title": "慢了十分钟的出库单",
+  "crime_type": "theft",
+  "difficulty": "easy",
+  "location": "清溪街道档案室",
+  "time_period": "2024年10月18日傍晚",
+  "briefing": "档案室清点时发现登记号S-17的旧相机不见了。前台出库单盖着18:10的时间，操作账号是正与负责人争执报酬的林岚。她说自己18:16已经离馆；当晚维护设备的陈默则称18:20在工具间。先核对记录中的时间、人物和物品，判断谁的说法能由独立来源支持。",
+  "victim": "许闻",
+  "characters": [
+    {
+      "id": "short_char_xu",
+      "name": "许闻",
+      "age": 43,
+      "occupation": "档案室负责人",
+      "role_in_case": "victim",
+      "personality": "重视登记手续，习惯通过邮件留存批准记录"
+    },
+    {
+      "id": "short_char_lin",
+      "name": "林岚",
+      "age": 29,
+      "occupation": "展陈志愿者",
+      "role_in_case": "suspect",
+      "personality": "正在处理离任和报酬结算，对考勤记录很在意"
+    },
+    {
+      "id": "short_char_chen",
+      "name": "陈默",
+      "age": 34,
+      "occupation": "设备维护员",
+      "role_in_case": "suspect",
+      "personality": "当晚负责终端校时和设备维护"
+    }
+  ],
+  "timeline": [
+    {
+      "id": "short_tl_1",
+      "timestamp": "10月18日 18:16",
+      "description": "林岚离馆，当晚未再进入",
+      "confirmed": true,
+      "source_clue_id": "short_clue_04"
+    },
+    {
+      "id": "short_tl_2",
+      "timestamp": "10月18日 18:18",
+      "description": "陈默进入前台区",
+      "confirmed": true,
+      "source_clue_id": "short_clue_04"
+    },
+    {
+      "id": "short_tl_3",
+      "timestamp": "10月18日 18:20",
+      "description": "出库终端所记交接对应的标准时间",
+      "confirmed": true,
+      "source_clue_id": "short_clue_09"
+    },
+    {
+      "id": "short_tl_4",
+      "timestamp": "10月18日 18:20",
+      "description": "陈默未经批准将S-17交给快递员",
+      "confirmed": true
+    },
+    {
+      "id": "short_tl_5",
+      "timestamp": "10月18日 18:23",
+      "description": "陈默离开前台区",
+      "confirmed": true,
+      "source_clue_id": "short_clue_04"
+    },
+    {
+      "id": "short_tl_6",
+      "timestamp": "10月18日 18:27",
+      "description": "青禾器材向陈默支付6800元",
+      "confirmed": true,
+      "source_clue_id": "short_clue_06"
+    },
+    {
+      "id": "short_tl_7",
+      "timestamp": "10月18日 18:30",
+      "description": "档案室清点发现S-17不在库位",
+      "confirmed": true,
+      "source_clue_id": "short_clue_05"
+    },
+    {
+      "id": "short_tl_8",
+      "timestamp": "10月18日 18:35",
+      "description": "公共图书馆向林岚补发6800元报酬",
+      "confirmed": true,
+      "source_clue_id": "short_clue_06"
+    }
+  ],
+  "clues": [
+    {
+      "id": "short_clue_01",
+      "site_type": "email",
+      "title": "补发报酬的争执",
+      "description": "林岚在17日邮件中催要被扣的6800元报酬，表示本周将离开档案室。许闻回复会由公共图书馆统一补发，不能擅自拿馆内器材抵账。",
+      "analysis": "经济压力是一个值得核对的方向；金额相同还需要看付款方、用途和实际接触时间。",
+      "tier": 1,
+      "difficulty_to_find": "easy",
+      "tags": [
+        "记录"
+      ]
+    },
+    {
+      "id": "short_clue_02",
+      "site_type": "police_db",
+      "title": "出库终端校时记录",
+      "description": "10月18日18:30，维护人员用标准授时核对前台出库终端：标准时间18:30，终端显示18:20。时钟自17日断电后一直慢十分钟，之前的记录没有自动重写；门禁与银行使用独立标准时间。",
+      "analysis": "先确认是哪台设备发生偏差。校时只影响前台出库单，不能把门禁或银行时间也一起移动。",
+      "tier": 1,
+      "difficulty_to_find": "easy",
+      "tags": [
+        "记录"
+      ]
+    },
+    {
+      "id": "short_clue_03",
+      "site_type": "police_db",
+      "title": "18:10的出库单",
+      "description": "18日前台交接终端在快递员交接扫码时自动生成出库事件：设备时间18:10，操作账号“林岚”，收件方青禾器材，包裹类别“摄影器材”，封箱号B-12。事件时间不能补录，重打单据不会改变原始事件时间。操作账号不等于交接人，此单没有人工签名。",
+      "analysis": "账号可以定位一段登录会话，不能独自证明经手人。先核对这台机器使用的时间。",
+      "tier": 1,
+      "difficulty_to_find": "easy",
+      "tags": [
+        "记录"
+      ]
+    },
+    {
+      "id": "short_clue_04",
+      "site_type": "police_db",
+      "title": "门禁与前台使用记录",
+      "description": "门禁和前台录像均使用标准时间：林岚18:16从正门离馆，当晚未再进入；前台在18:16至18:18无人，陈默18:18进入、18:23离开，录像确认这五分钟内只有陈默在场。林岚的账号18:06登录后未退出，18:24才结束会话。",
+      "analysis": "把人的位置与账号会话分开。门禁使用标准时间，比较出库单时应先核对时钟偏差。",
+      "tier": 1,
+      "difficulty_to_find": "easy",
+      "tags": [
+        "记录"
+      ]
+    },
+    {
+      "id": "short_clue_05",
+      "site_type": "police_db",
+      "title": "S-17相机目录与报失",
+      "description": "档案室目录：旧相机登记号S-17，底部刻有S17-042，所有权归街道档案室。10月18日18:30清点发现原机不在；馆长许闻确认当天没有批准出借或出售。库位封箱材料登记为B-12批次。",
+      "analysis": "器材名称可能重复，独特编号更适合核对记录。报失与权限信息只能说明物品和授权状态，还需查谁经手。",
+      "tier": 1,
+      "difficulty_to_find": "easy",
+      "tags": [
+        "记录"
+      ]
+    },
+    {
+      "id": "short_clue_06",
+      "site_type": "bank",
+      "title": "两笔6800元的流水",
+      "description": "银行核验记录（标准时间）：陈默10月18日18:27收到青禾器材6800元，摘要“S17-042器材款”；林岚18:35收到公共图书馆6800元，摘要“补发劳务报酬”。两笔入账属于不同账户。",
+      "analysis": "不能仅按金额相同归为同一笔钱。分别核对收款人、付款方、编号、用途与时间。",
+      "tier": 1,
+      "difficulty_to_find": "easy",
+      "tags": [
+        "记录"
+      ]
+    },
+    {
+      "id": "short_clue_07",
+      "site_type": "chat",
+      "title": "青禾器材的买卖对话",
+      "description": "18日17:42，陈默向青禾器材发消息：“相机底部S17-042，今天封箱寄。”对方回复：“6800元，确认交快递后转给你。”陈默说：“催款的明早就要钱，今天办完。”18:22陈默又说：“B-12那箱已交接，款打我本人账户。”",
+      "analysis": "对话中的姓名、物品编号和封箱号可以分别与其它记录核对；卖家自己的说法还需要独立来源印证。",
+      "tier": 1,
+      "difficulty_to_find": "easy",
+      "tags": [
+        "记录"
+      ]
+    },
+    {
+      "id": "short_clue_08",
+      "site_type": "email",
+      "title": "出库权限与共享终端说明",
+      "description": "许闻17日群发：任何原件出借或出售必须有本人书面批准；操作账号仅用于打印单据，交接人另行签名，不能把未退出的账号当作本人到场证明。18日没有批准S-17出库。",
+      "analysis": "这份制度说明账号和授权的边界。它不能替代当天的门禁或具体物品记录。",
+      "tier": 1,
+      "difficulty_to_find": "easy",
+      "tags": [
+        "记录"
+      ]
+    },
+    {
+      "id": "short_clue_09",
+      "site_type": "police_db",
+      "title": "校正后的交接时间",
+      "description": "快递交接扫码触发的原始事件记为终端时间18:10，不能事后补录。校时记录证明终端慢十分钟，因此真实交接为标准时间18:20。单据显示的是登录账号，不是交接人的签名。",
+      "analysis": "只修正已证实偏慢的那台设备；不要改写门禁或银行的时间。",
+      "tier": 2,
+      "difficulty_to_find": "hidden",
+      "tags": [
+        "推理判断"
+      ]
+    },
+    {
+      "id": "short_clue_10",
+      "site_type": "police_db",
+      "title": "共享账号之外的经手人",
+      "description": "出库单的标准时间为18:20。林岚18:16已经离馆，陈默18:18至18:23独自在前台区；这与陈默声称18:20在工具间的说法冲突，登录账号本身不足以把交接归给林岚。",
+      "analysis": "时间与位置说明应向谁核对寄件，不单凭账号或欠薪争执认定责任。",
+      "tier": 2,
+      "difficulty_to_find": "hidden",
+      "tags": [
+        "推理判断"
+      ]
+    },
+    {
+      "id": "short_clue_11",
+      "site_type": "chat",
+      "title": "补充的寄件说法",
+      "description": "陈默补充：“18:20我确实在前台交了B-12那箱。青禾那6800元不是材料报销，是相机款。我原想等还完债再补上。我没拿到许闻的书面许可。”",
+      "analysis": "这份改口可与已记录的收款回单核对。补充证词有具体编号、金额和行为，不代替独立原始记录。",
+      "tier": 2,
+      "difficulty_to_find": "hidden",
+      "tags": [
+        "推理判断"
+      ]
+    },
+    {
+      "id": "short_clue_12",
+      "site_type": "chat",
+      "title": "物品编号的对应",
+      "description": "目录与买卖对话都指向底部刻号S17-042，封箱号亦为B-12；对话中的出售人是陈默。比起泛称“旧相机”，独特编号把交易谈及的物品与报失的S-17联系起来。",
+      "analysis": "编号的精确匹配需要两个来源；还要用交接时间和资金记录核对行为与结果。",
+      "tier": 3,
+      "difficulty_to_find": "hidden",
+      "tags": [
+        "推理判断"
+      ]
+    }
+  ],
+  "sites": [
+    {
+      "id": "short_site_police",
+      "site_type": "police_db",
+      "name": "档案核验系统",
+      "url_base": "https://police.local/",
+      "content_blocks": [
+        {
+          "id": "short_block_02",
+          "block_type": "search_result",
+          "title": "出库终端校时记录",
+          "raw_content": "10月18日18:30，维护人员用标准授时核对前台出库终端：标准时间18:30，终端显示18:20。时钟自17日断电后一直慢十分钟，之前的记录没有自动重写；门禁与银行使用独立标准时间。",
+          "linked_clue_ids": [
+            "short_clue_02"
+          ],
+          "metadata": {
+            "timestamp": "2024-10-18 19:00",
+            "officer": "案卷核验组",
+            "department": "资料核对",
+            "status": "核验记录"
+          }
+        },
+        {
+          "id": "short_block_03",
+          "block_type": "search_result",
+          "title": "18:10的出库单",
+          "raw_content": "18日前台交接终端在快递员交接扫码时自动生成出库事件：设备时间18:10，操作账号“林岚”，收件方青禾器材，包裹类别“摄影器材”，封箱号B-12。事件时间不能补录，重打单据不会改变原始事件时间。操作账号不等于交接人，此单没有人工签名。",
+          "linked_clue_ids": [
+            "short_clue_03"
+          ],
+          "metadata": {
+            "timestamp": "2024-10-18 19:00",
+            "officer": "案卷核验组",
+            "department": "资料核对",
+            "status": "核验记录"
+          }
+        },
+        {
+          "id": "short_block_04",
+          "block_type": "search_result",
+          "title": "门禁与前台使用记录",
+          "raw_content": "门禁和前台录像均使用标准时间：林岚18:16从正门离馆，当晚未再进入；前台在18:16至18:18无人，陈默18:18进入、18:23离开，录像确认这五分钟内只有陈默在场。林岚的账号18:06登录后未退出，18:24才结束会话。",
+          "linked_clue_ids": [
+            "short_clue_04"
+          ],
+          "metadata": {
+            "timestamp": "2024-10-18 19:00",
+            "officer": "案卷核验组",
+            "department": "资料核对",
+            "status": "核验记录"
+          }
+        },
+        {
+          "id": "short_block_05",
+          "block_type": "evidence_log",
+          "title": "S-17相机目录与报失",
+          "raw_content": "档案室目录：旧相机登记号S-17，底部刻有S17-042，所有权归街道档案室。10月18日18:30清点发现原机不在；馆长许闻确认当天没有批准出借或出售。库位封箱材料登记为B-12批次。",
+          "linked_clue_ids": [
+            "short_clue_05"
+          ],
+          "metadata": {
+            "timestamp": "2024-10-18 19:00",
+            "officer": "案卷核验组",
+            "department": "资料核对",
+            "status": "核验记录"
+          }
+        }
+      ]
+    },
+    {
+      "id": "short_site_chat",
+      "site_type": "chat",
+      "name": "微信",
+      "url_base": "https://wx.qq.com/",
+      "content_blocks": [
+        {
+          "id": "short_block_07",
+          "block_type": "chat_log",
+          "title": "青禾器材的买卖对话",
+          "raw_content": "17:42\n陈默：相机底部S17-042，今天封箱寄。\n青禾器材：6800元，确认交快递后转给你。\n陈默：催款的明早就要钱，今天办完。\n18:22\n陈默：B-12那箱已交接，款打我本人账户。",
+          "linked_clue_ids": [
+            "short_clue_07"
+          ],
+          "metadata": {
+            "account_owner": "陈默",
+            "participants": "青禾器材",
+            "last_time": "10月18日 18:22",
+            "start_date": "2024年10月18日",
+            "sender_0": "陈默",
+            "sender_1": "青禾器材",
+            "sender_2": "陈默",
+            "sender_3": "陈默"
+          }
+        }
+      ]
+    },
+    {
+      "id": "short_site_bank",
+      "site_type": "bank",
+      "name": "银行回单",
+      "url_base": "https://bank.local/",
+      "content_blocks": [
+        {
+          "id": "short_block_06",
+          "block_type": "transaction_list",
+          "title": "两笔6800元的流水",
+          "raw_content": "2024-10-18 18:27\t收入\t尾号 7712\t青禾器材\t+6800.00\t6912.30\t陈默收款 S17-042器材款\n2024-10-18 18:35\t收入\t尾号 0468\t公共图书馆\t+6800.00\t12430.60\t林岚收款 补发劳务报酬",
+          "linked_clue_ids": [
+            "short_clue_06"
+          ],
+          "metadata": {
+            "account_name": "核验记录：陈默 / 林岚",
+            "account_number": "分账户核验",
+            "timestamp": "2024-10-18"
+          }
+        }
+      ]
+    },
+    {
+      "id": "short_site_email",
+      "site_type": "email",
+      "name": "工作邮箱",
+      "url_base": "https://mail.qq.com/",
+      "content_blocks": [
+        {
+          "id": "short_block_01",
+          "block_type": "email_detail",
+          "title": "补发报酬的争执",
+          "raw_content": "林岚在17日邮件中催要被扣的6800元报酬，表示本周将离开档案室。许闻回复会由公共图书馆统一补发，不能擅自拿馆内器材抵账。",
+          "linked_clue_ids": [
+            "short_clue_01"
+          ],
+          "metadata": {
+            "from": "林岚",
+            "to": "许闻",
+            "date": "2024-10-17 16:40",
+            "subject": "补发报酬的争执"
+          }
+        },
+        {
+          "id": "short_block_08",
+          "block_type": "email_detail",
+          "title": "出库权限与共享终端说明",
+          "raw_content": "许闻17日群发：任何原件出借或出售必须有本人书面批准；操作账号仅用于打印单据，交接人另行签名，不能把未退出的账号当作本人到场证明。18日没有批准S-17出库。",
+          "linked_clue_ids": [
+            "short_clue_08"
+          ],
+          "metadata": {
+            "from": "许闻",
+            "to": "全体值班人员",
+            "date": "2024-10-17 18:00",
+            "subject": "出库权限与共享终端说明"
+          }
+        }
+      ]
+    }
+  ],
+  "solution": {
+    "perpetrator": "short_char_chen",
+    "motive": "陈默急于偿还个人债务",
+    "method": "利用前台共享账号的未退出会话打印出库单，未经批准把S-17卖给器材店；慢十分钟的终端时间使18:20的交接看似发生在林岚离馆前",
+    "key_clue_ids": [
+      "short_clue_02",
+      "short_clue_03",
+      "short_clue_04",
+      "short_clue_05",
+      "short_clue_06",
+      "short_clue_07",
+      "short_clue_09",
+      "short_clue_10"
+    ],
+    "full_explanation": "林岚的欠薪争执使她起初可疑，但出库单18:10来自慢十分钟的终端，实际交接为18:20。标准时间门禁显示她18:16离馆，陈默则18:18至18:23独自在前台。共享账号不能证明林岚本人交接。S17-042和B-12把陈默的买卖聊天与报失物品对应起来；青禾器材18:27向陈默支付6800元，与林岚18:35的补发报酬属于不同账户、不同付款方。追问还可获得陈默对寄件和款项用途的改口。许闻未批准S-17出库，陈默的经手、物品和收款共同说明了未经许可的出售。",
+    "verdict_claims": [
+      {
+        "id": "identity",
+        "title": "人物与失窃编号的联系",
+        "category": "identity",
+        "evidence_sets": [
+          [
+            "short_clue_12"
+          ],
+          [
+            "short_clue_05",
+            "short_clue_07"
+          ]
+        ]
+      },
+      {
+        "id": "opportunity",
+        "title": "校正后的经手时间与位置",
+        "category": "opportunity",
+        "evidence_sets": [
+          [
+            "short_clue_10"
+          ],
+          [
+            "short_clue_09",
+            "short_clue_04"
+          ]
+        ]
+      },
+      {
+        "id": "result",
+        "title": "交接与收款的关联",
+        "category": "result",
+        "evidence_sets": [
+          [
+            "short_clue_06",
+            "short_clue_07"
+          ],
+          [
+            "short_clue_06",
+            "short_clue_11"
+          ]
+        ]
+      }
+    ]
+  },
+  "deductions": [
+    {
+      "id": "short_deduction_clock",
+      "requires": [
+        "short_clue_02",
+        "short_clue_03"
+      ],
+      "result_clue_id": "short_clue_09",
+      "insight": "不同设备的时间能直接比较吗？"
+    },
+    {
+      "id": "short_deduction_opportunity",
+      "requires": [
+        "short_clue_09",
+        "short_clue_04"
+      ],
+      "result_clue_id": "short_clue_10",
+      "insight": "用校正后的时间核对人的位置，区分账号与经手人。"
+    },
+    {
+      "id": "short_deduction_serial",
+      "requires": [
+        "short_clue_05",
+        "short_clue_07"
+      ],
+      "result_clue_id": "short_clue_12",
+      "insight": "比较物品的独特编号，确认谈论的是不是同一台相机。"
+    }
+  ],
+  "questionings": [
+    {
+      "id": "short_question_01",
+      "title": "前台交接与器材店来款",
+      "speaker": "陈默",
+      "site_type": "chat",
+      "statement": "18:20我在工具间换灯泡，没到过前台。青禾那6800元是材料报销，不是器材款。",
+      "requires": [
+        "short_clue_10",
+        "short_clue_06"
+      ],
+      "result_clue_id": "short_clue_11",
+      "response": "门禁和那张回单对得上……18:20确实是我在前台交B-12那箱。那6800元是相机款，不是材料报销。我想先还债再补上，也没拿到许闻的书面许可。"
+    }
+  ],
+  "generated_at": "2024-10-18T20:00:00",
+  "status": "ready",
+  "is_tutorial": false,
+  "image_generation": {
+    "status": "completed",
+    "total": 0,
+    "completed": 0,
+    "failed": 0,
+    "tasks": []
+  }
+}
