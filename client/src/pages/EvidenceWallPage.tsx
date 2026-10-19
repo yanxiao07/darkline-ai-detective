@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { flushWorkspace, useInvestigationStore } from '../stores/investigationStore'
-import { useTutorialStore } from '../stores/tutorialStore'
+import { useTutorialProgress } from '../hooks/useTutorialProgress'
+import TutorialOverlay from '../components/tutorial/TutorialOverlay'
 import { useDeduction } from '../hooks/useDeduction'
 import { useEvidenceDrag } from '../hooks/useEvidenceDrag'
 import { useBoardInvestigation } from '../hooks/useBoardInvestigation'
@@ -24,9 +25,7 @@ export default function EvidenceWallPage() {
   const archived = store.phase === 'case_closed'
   const drag = useEvidenceDrag(archived || deduceMode || deduction.busy)
 
-  useEffect(() => {
-    if (session.ready) useTutorialStore.getState().checkAutoComplete('board_visited')
-  }, [session.ready])
+  useTutorialProgress(session.ready, true)
 
   if (!caseId || !session.hasInvestigation) return <Navigate to={caseId ? `/case/${caseId}` : '/'} replace />
   if (!session.ready || !store.caseData) return <div className="evidence-loading" role="status">
@@ -87,6 +86,7 @@ export default function EvidenceWallPage() {
             setDeduceMode(mode => !mode); deduction.clear(); setDrawingLine(null)
           }}><Icons.brain size={14} />{deduceMode ? '退出联想' : '联想推理'}</button>}
       </header>
+      <TutorialOverlay />
       <div className="evidence-workspace">
         <div className="dt-cork-board" aria-label="线索关系画布" tabIndex={0}>
           <div className="evidence-canvas" style={{

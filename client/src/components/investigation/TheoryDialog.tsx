@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Case, Theory, VerdictSubmission } from '../../types'
 import { useInvestigationStore } from '../../stores/investigationStore'
-import { useTutorialStore } from '../../stores/tutorialStore'
 import { Icons } from '../ui/icons'
 import VictoryCelebration from './VictoryCelebration'
 
@@ -62,7 +61,6 @@ export default function TheoryDialog({ caseData, onClose }: { caseData: Case; on
         ? { suspect_id: draft.suspect_id, claim_evidence: draft.claim_evidence } : undefined)
       if (!response) { setError('提交未完成，草稿已保留。请检查连接后重试。'); return }
       setResult(response)
-      useTutorialStore.getState().checkAutoComplete('theory_submitted', () => response.case_solved === true)
       if (response.case_solved) {
         try { localStorage.removeItem(draftKey(investigationId)) } catch { /* Completion is already saved by the server. */ }
       }

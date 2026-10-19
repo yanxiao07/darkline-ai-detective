@@ -8,7 +8,7 @@ export interface TutorialProgress {
   boardClueCount: number
 }
 
-export const emptyReading = () => ({ briefingRead: false, detailRead: false, boardVisited: false, archiveRead: false, questionSkipped: false })
+export const emptyReading = () => ({ briefingRead: false, chatOpened: false, detailRead: false, boardVisited: false, archiveRead: false, questionSkipped: false })
 export type TutorialReading = ReturnType<typeof emptyReading>
 type TutorialMemory = { reading: TutorialReading; dismissed: boolean }
 
@@ -20,7 +20,7 @@ export function completedLessons(progress: TutorialProgress, reading: TutorialRe
   const second = closed || found.has('tut_clue_10')
   const goals = [
     first || reading.briefingRead || progress.openSiteTypes.length > 0 || found.size > 0,
-    first || progress.openSiteTypes.includes('chat'),
+    first || reading.chatOpened || progress.openSiteTypes.includes('chat'),
     first || ['tut_clue_01', 'tut_clue_03', 'tut_clue_04'].some(id => found.has(id)),
     first || reading.detailRead,
     first || ['tut_clue_04', 'tut_clue_05', 'tut_clue_06'].every(id => found.has(id)),

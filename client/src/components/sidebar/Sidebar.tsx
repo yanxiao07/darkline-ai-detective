@@ -31,7 +31,7 @@ export default function Sidebar({ caseData }: { caseData: Case }) {
               className={`dt-sidebar-tab${activeSidebarTab === tab.key ? ' dt-sidebar-tab-active' : ''}`}
               onClick={() => {
                 setActiveTab(tab.key)
-                if (tab.key === 'timeline') useTutorialStore.getState().checkAutoComplete('timeline_viewed')
+                if (tab.key === 'timeline') useTutorialStore.getState().recordReading(useInvestigationStore.getState().investigationId, 'archiveRead')
               }}
               role="tab"
               aria-selected={activeSidebarTab === tab.key}
@@ -96,7 +96,7 @@ function ClueList({ caseData }: { caseData: Case }) {
 
   const handleClick = (clue: typeof caseData.clues[number]) => {
     showClueDiscovery(clue, clue.analysis || '暂无分析')
-    useTutorialStore.getState().checkAutoComplete('sidebar_clue_clicked')
+    useTutorialStore.getState().recordReading(useInvestigationStore.getState().investigationId, 'detailRead', clue.id)
   }
 
   return (

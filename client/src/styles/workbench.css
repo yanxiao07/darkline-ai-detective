@@ -1566,44 +1566,39 @@
 
 /* ══ 5b. 调查须知（教程浮卡） ════════════════════════════════════════════ */
 
-.tut-anchor {
-  position: fixed;
-  z-index: 200;
-  pointer-events: auto;
-  max-width: 420px;
+.tut-guide {
+  flex: 0 0 auto;
+  min-width: 0;
+  border-bottom: 1px solid var(--wb-line);
+  background: var(--wb-paper);
 }
-.tut-pill {
+.tut-toggle {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 14px;
-  border: 1px solid var(--wb-line-strong);
-  border-radius: 2px;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
   color: var(--wb-blue);
-  background: rgba(250, 245, 233, 0.95);
-  box-shadow: 0 8px 18px var(--wb-shadow);
+  background: transparent;
   cursor: pointer;
-  font: 600 12px/1 var(--wb-serif);
+  font: 600 12px/1.5 var(--wb-serif);
+  text-align: left;
 }
 .tut-card {
-  padding: 15px 18px 14px;
-  border: 1px solid var(--wb-line-strong);
-  border-top: 3px double var(--wb-line-strong);
-  border-radius: 2px;
-  background:
-    linear-gradient(135deg, rgba(255, 253, 246, 0.96), transparent 55%),
-    var(--wb-paper);
-  box-shadow: 0 18px 44px rgba(40, 32, 20, 0.28);
-  user-select: none;
+  padding: 0 16px 16px;
+  max-height: 40vh;
+  overflow-y: auto;
 }
 .tut-head {
   display: flex;
+  justify-content: space-between;
   align-items: center;
   gap: 8px;
   margin-bottom: 9px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--wb-line);
-  cursor: move;
   color: var(--wb-blue);
 }
 .tut-step-badge {
@@ -1614,37 +1609,26 @@
   background: rgba(46, 77, 131, 0.06);
   font: 600 10px/1.5 Inter, sans-serif;
 }
-.tut-icon-btn {
-  display: grid;
-  place-items: center;
-  min-width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: 2px;
-  color: var(--wb-muted);
-  background: transparent;
-  cursor: pointer;
-  font-size: 13px;
-  line-height: 1;
-}
-.tut-icon-btn:hover { color: var(--wb-blue); background: rgba(46, 77, 131, 0.07); }
-.tut-icon-btn-danger:hover { color: #8d5048; background: rgba(158, 98, 88, 0.1); }
 .tut-progress { height: 2px; margin-bottom: 11px; background: rgba(46, 77, 131, 0.16); }
 .tut-progress > div { height: 100%; background: var(--wb-blue); transition: width 0.4s ease; }
 .tut-body { margin-bottom: 9px; }
-.tut-title { margin-bottom: 5px; color: var(--wb-ink); font: 500 15px/1.5 var(--wb-serif); }
-.tut-content { color: var(--wb-ink-soft); font: 12px/1.8 var(--wb-serif); white-space: pre-wrap; }
+.tut-title { margin: 0 0 8px; color: var(--wb-ink); font: 500 16px/1.5 var(--wb-serif); }
+.tut-content { margin: 0; max-width: 80ch; color: var(--wb-ink-soft); font: 14px/1.8 var(--wb-serif); white-space: pre-wrap; }
+.tut-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .tut-footnote { color: var(--wb-muted); font: 10px/1.6 var(--wb-serif); text-align: center; }
 .tut-skip {
   border: 1px solid var(--wb-line);
   border-radius: 2px;
-  padding: 4px 13px;
-  color: var(--wb-muted);
+  min-height: 36px;
+  padding: 8px 12px;
+  color: var(--wb-blue);
   background: transparent;
   cursor: pointer;
   font: 11px/1.4 var(--wb-serif);
 }
 .tut-skip:hover { color: #8d5048; border-color: rgba(158, 98, 88, 0.4); }
+.tut-skip:disabled { opacity: 0.5; cursor: default; }
+.tut-guide :focus-visible { outline: 2px solid var(--wb-blue); outline-offset: 2px; }
 
 /* ══ 6. 响应式与降级 ═════════════════════════════════════════════════════ */
 

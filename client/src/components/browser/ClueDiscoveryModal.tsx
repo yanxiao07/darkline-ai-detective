@@ -1,5 +1,4 @@
 import { useUIStore, useInvestigationStore } from '../../stores/investigationStore'
-import { useTutorialStore } from '../../stores/tutorialStore'
 import { useRef, useState } from 'react'
 import { Icons } from '../ui/icons'
 import { playerVisibleClueTags } from '../../types'
@@ -45,10 +44,6 @@ function ClueDiscoveryDialog() {
     const result = await store.discoverClue(clue.id)
     setRecording(false)
     if (result) {
-      useTutorialStore.getState().checkAutoComplete('clue_discovered')
-      useTutorialStore.getState().checkAutoComplete('clues_enough',
-        () => useInvestigationStore.getState().discoveredClueIds.length >= 3
-      )
       return true
     }
     setError('线索未能记录，请重试。')

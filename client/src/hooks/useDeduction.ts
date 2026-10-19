@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useInvestigationStore } from '../stores/investigationStore'
-import { useTutorialStore } from '../stores/tutorialStore'
 import { playUiSound } from '../services/audioManager'
 import type { Clue, Deduction } from '../types'
 
@@ -69,10 +68,6 @@ export function useDeduction() {
         setSelection([])
         setFeedback(`已解锁「${result.clue.title}」，可以参与下一层联想。`)
         playDeductionSound('success')
-        const tutorial = useTutorialStore.getState()
-        tutorial.checkAutoComplete('deduction_unlocked', () =>
-          (tutorial.currentStep === 6 && result.deduction_id === 'tut_deduction_01')
-          || (tutorial.currentStep === 7 && result.deduction_id === 'tut_deduction_02'))
       } else {
         const knownChain = result.already_discovered
           ? store.caseData?.deductions?.find(chain => chain.id === result.deduction_id) : undefined

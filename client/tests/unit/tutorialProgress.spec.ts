@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { completedLessons, loadTutorial, saveTutorial, emptyReading, type TutorialProgress } from '../../src/stores/tutorialProgress'
+import { useTutorialStore } from '../../src/stores/tutorialStore'
 
 const initial: TutorialProgress = { investigationId: 'one', isTutorial: true, discoveredClueIds: [], openSiteTypes: [], phase: 'briefing', boardClueCount: 0 }
 
@@ -54,4 +55,61 @@ test('corrupt and unsupported tutorial storage fall back without throwing', () =
   const blocked = { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('full') } }
   expect(loadTutorial(blocked, 'one')).toEqual({ reading: emptyReading(), dismissed: false })
   expect(() => saveTutorial(blocked, 'one', { reading: emptyReading(), dismissed: false })).not.toThrow()
+})
+
+test('store ignores stale or undiscovered reading actions and consumes legacy skip only for the bound investigation', () => {
+  const descriptors = ['localStorage', 'sessionStorage'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  const local = memoryStorage(), session = memoryStorage()
+  Object.defineProperty(globalThis, 'localStorage', { value: local, configurable: true })
+  Object.defineProperty(globalThis, 'sessionStorage', { value: session, configurable: true })
+  try {
+    const guide = useTutorialStore.getState()
+    guide.syncProgress(null)
+    session.setItem('tutorial_dismissed', '1')
+    session.setItem('tutorial_completed', '[0,1,2,3,4,5,6,7,8,9,10]')
+    guide.syncProgress(initial)
+    expect(useTutorialStore.getState()).toMatchObject({ dismissed: true, currentStep: 0, completed: [] })
+    guide.recordReading('other', 'briefingRead')
+    guide.recordReading('one', 'detailRead', 'unknown')
+    guide.recordReading('one', 'archiveRead')
+    expect(useTutorialStore.getState().completed).toEqual([])
+    guide.recordReading('one', 'briefingRead')
+    guide.syncProgress({ ...initial, openSiteTypes: ['chat'] })
+    guide.syncProgress({ ...initial, investigationId: 'two' })
+    expect(useTutorialStore.getState()).toMatchObject({ dismissed: false, currentStep: 0, completed: [] })
+    guide.syncProgress(initial)
+    expect(useTutorialStore.getState()).toMatchObject({ dismissed: true, currentStep: 2 })
+    guide.reopen()
+    guide.review(10)
+    expect(useTutorialStore.getState()).toMatchObject({ currentStep: 2, reviewStep: 10, completed: [0, 1] })
+    guide.syncProgress(null)
+    guide.syncProgress(initial)
+    expect(useTutorialStore.getState()).toMatchObject({ dismissed: false, currentStep: 2 })
+  } finally {
+    useTutorialStore.getState().syncProgress(null)
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})
+
+test('even a throwing storage property does not interrupt teaching or skip', () => {
+  const descriptors = ['localStorage', 'sessionStorage'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  for (const [key] of descriptors) Object.defineProperty(globalThis, key, { configurable: true, get: () => { throw new Error('blocked') } })
+  try {
+    const guide = useTutorialStore.getState()
+    guide.syncProgress(null)
+    expect(() => guide.syncProgress(initial)).not.toThrow()
+    expect(() => guide.recordReading('one', 'briefingRead')).not.toThrow()
+    expect(() => guide.dismissTutorial()).not.toThrow()
+    expect(() => guide.reopen()).not.toThrow()
+    expect(useTutorialStore.getState().currentStep).toBe(1)
+  } finally {
+    useTutorialStore.getState().syncProgress(null)
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
 })

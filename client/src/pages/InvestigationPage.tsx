@@ -9,6 +9,7 @@ import TheoryDialog from '../components/investigation/TheoryDialog'
 import ClueDiscoveryModal from '../components/browser/ClueDiscoveryModal'
 import TutorialOverlay from '../components/tutorial/TutorialOverlay'
 import { useTutorialStore } from '../stores/tutorialStore'
+import { useTutorialProgress } from '../hooks/useTutorialProgress'
 import { Icons } from '../components/ui/icons'
 import type { Case } from '../types'
 
@@ -53,6 +54,7 @@ function InvestigationSession() {
   const activePage = useRef(true)
 
   const requestedInvestigationId = searchParams.get('investigation')
+  useTutorialProgress(!loading && !loadError && store.caseData?.id === caseId)
 
   // 回大厅时清理所有状态
   const goToLobby = async () => {
@@ -71,12 +73,9 @@ function InvestigationSession() {
     }
     useTimerStore.getState().reset()
     useInvestigationStore.getState().reset()
-    useTutorialStore.getState().dismissTutorial()
+    useTutorialStore.getState().syncProgress(null)
     if (caseId) {
       sessionStorage.removeItem(`inv_${caseId}`)
-      sessionStorage.removeItem('tutorial_step')
-      sessionStorage.removeItem('tutorial_completed')
-      sessionStorage.removeItem('tutorial_dismissed')
       // 清理简报已读标记：下次进入新调查时简报应重新显示
       Object.keys(sessionStorage)
         .filter(k => k.startsWith('briefing_dismissed_'))
@@ -130,13 +129,6 @@ function InvestigationSession() {
       } finally {
         if (!cancelled) {
           setLoading(false)
-          // 教程案件：清除旧进度并重新开始教程
-          const caseData = useInvestigationStore.getState().caseData
-          if (caseData?.id === caseId && caseData.is_tutorial && !sessionStorage.getItem('tutorial_dismissed')) {
-            sessionStorage.removeItem('tutorial_step')
-            sessionStorage.removeItem('tutorial_completed')
-            useTutorialStore.getState().startTutorial()
-          }
         }
       }
     })()
@@ -208,6 +200,7 @@ function InvestigationSession() {
   return (
     <div className="dt-investigation-page">
       <TopBar caseData={store.caseData} goToLobby={goToLobby} />
+      <TutorialOverlay />
       {leaveError && <div className="inv-briefing-hint" role="alert">
         <p>{leaveError}</p>
         <button className="wb-button" type="button" onClick={() => { void goToLobby() }}>重试保存并返回</button>
@@ -218,7 +211,6 @@ function InvestigationSession() {
       </div>
       <ClueDiscoveryModal />
       <BriefingOverlay caseData={store.caseData} goToLobby={goToLobby} isReturning={isReturning} />
-      <TutorialOverlay />
     </div>
   )
 }
@@ -240,7 +232,7 @@ function BriefingOverlay({ caseData, goToLobby, isReturning }: { caseData: Case;
   const handleDismiss = () => {
     sessionStorage.setItem(dismissedKey, '1')
     setDismissed(true)
-    useTutorialStore.getState().checkAutoComplete('briefing_dismissed')
+    useTutorialStore.getState().recordReading(useInvestigationStore.getState().investigationId, 'briefingRead')
     if (phase !== 'case_closed') {
       const timer = useTimerStore.getState()
       timer.start(timer.elapsed)

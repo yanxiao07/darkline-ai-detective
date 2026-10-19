@@ -1,164 +1,84 @@
-/**
- * 新手教程状态管理
- * ================
- * 跟踪教程步骤进度，持久化到 sessionStorage。
- */
 import { create } from 'zustand'
+import { completedLessons, emptyReading, loadTutorial, saveTutorial, type TutorialProgress, type TutorialReading } from './tutorialProgress'
 
-export interface TutorialStep {
-  id: number
-  title: string
-  content: string
-  highlight?: string        // CSS selector for element to highlight
-  position?: 'top' | 'bottom' | 'left' | 'right'
-  triggerAction?: string    // Action that triggers completion
-  autoComplete?: boolean    // Auto-complete when conditions met
-}
-
-const TUTORIAL_STEPS: TutorialStep[] = [
-  {
-    id: 0,
-    title: '欢迎来到暗线',
-    content: '这是一起咖啡馆失窃案。先别急着猜谁是凶手：动机只是一种假设，真正的判断要靠时间、现场和事后记录互相验证。\n\n先读完案件简报，然后点击下方"开始调查"。',
-    position: 'bottom',
-    triggerAction: 'briefing_dismissed',
-  },
-  {
-    id: 1,
-    title: '探索虚拟网站',
-    content: '信息被分散在不同来源里。微信能看到聊天和朋友圈，邮箱记录人物关系，公安系统记录现场，银行流水记录事后行为。\n\n从微信开始，先找一条能形成“动机”假设的记录。',
-    position: 'top',
-    triggerAction: 'site_opened',
-  },
-  {
-    id: 2,
-    title: '发现线索',
-    content: '发现高亮内容后，打开线索详情并点击“记录线索”。记录时先问自己：这条内容是事实，还是对事实的解释？\n\n先从微信里找到一条线索。',
-    position: 'bottom',
-    triggerAction: 'clue_discovered',
-  },
-  {
-    id: 3,
-    title: '查看线索详情',
-    content: '线索已记录。打开右侧“线索”标签页重新查看它，注意分析文字里的边界：一条记录可能支持动机，却还不能证明机会和实施行为。\n\n调查时把“已观察到的事实”和“暂时的推断”分开。',
-    position: 'left',
-    triggerAction: 'sidebar_clue_clicked',
-  },
-  {
-    id: 4,
-    title: '跨来源验证',
-    content: '现在开始交叉验证。去微信朋友圈确认人在什么位置，再去公安系统查看现场痕迹；如果还缺少结果记录，再查银行流水。\n\n不要寻找“最像凶手的人”，而要寻找能同时解释多个事实的假设。至少记录三条线索后，前往线索墙。',
-    position: 'top',
-    triggerAction: 'clues_enough',
-    autoComplete: true,
-  },
-  {
-    id: 5,
-    title: '把证据放上墙',
-    content: '线索墙不是答案列表，而是你的工作台。把刚发现的线索贴上墙，先用普通连线表示你认为有关联，再进入“联想推理”模式尝试组合线索。',
-    position: 'bottom',
-    triggerAction: 'board_visited',
-  },
-  {
-    id: 6,
-    title: '第一段联想：机会',
-    content: '现在挑选两条来自不同来源的线索，优先组合“人在现场”的记录和“现场留下的痕迹”。\n\n联想不是猜答案：你要找的是一个能被两条独立记录共同支持的新判断。成功后会生成一条新的推理线索。',
-    position: 'bottom',
-    triggerAction: 'deduction_unlocked',
-  },
-  {
-    id: 7,
-    title: '第二段联想：闭环',
-    content: '第一段结论已经把时间和现场接起来了。继续把它与银行流水放在一起，检查“动机—机会—结果”是否能连成闭环。\n\n如果组合失败，说明还缺少一环；回到网站继续调查，不要靠反复试答案。',
-    position: 'bottom',
-    triggerAction: 'deduction_unlocked',
-  },
-  {
-    id: 8,
-    title: '写出可检验的推理',
-    content: '现在点击顶部“提交推理”。用三段式写下你的判断：\n1. 谁可能实施了行为，以及依据是什么\n2. 他如何利用作案窗口\n3. 哪条事后记录支持结果\n\n把事实写清楚，评分达到 7 分后才能解锁完整时间线。',
-    position: 'bottom',
-    triggerAction: 'theory_submitted',
-  },
-  {
-    id: 9,
-    title: '解锁时间线',
-    content: '推理通过，时间线已解锁。去侧边栏查看完整事件顺序，并对照你刚才的三段式判断：哪些是已确认事实，哪些仍然是待验证的推断？',
-    position: 'left',
-    triggerAction: 'timeline_viewed',
-  },
+export const TUTORIAL_STEPS = [
+  { title: '欢迎来到暗线', content: '先读案件简报，再开始调查。动机是一种假设，判断要靠时间、现场和事后记录互相验证。' },
+  { title: '探索虚拟网站', content: '从微信开始。聊天与朋友圈呈现人物说法；其他信息源提供可以交叉核对的记录。打开微信继续。' },
+  { title: '发现线索', content: '在微信里打开一条聊天或朋友圈记录，阅读后点击“记录线索”。先分清内容写了什么，再判断它能说明什么。' },
+  { title: '查看线索详情', content: '在侧栏“线索”中重新打开一条已记录线索。一条记录可以支持动机，却还不能独自证明作案机会。' },
+  { title: '跨来源验证', content: '去微信朋友圈核对在场情况，到公安系统阅读现场勘查，再查银行流水。记录这三类事实，而不是只凑够三条线索。' },
+  { title: '把证据放上墙', content: '进入顶部“线索墙”。可以整理卡片，也可以点击“联想推理”，从目录中选择两到三条已记录的证据。' },
+  { title: '第一段联想：机会', content: '尝试把在场记录和现场痕迹联系起来。新的判断需要独立记录共同支持；成功后得到的推理线索也能用于后续调查。' },
+  { title: '第二段联想：闭环', content: '把第一段判断与资金记录交叉核对，检查作案窗口与事后行为是否一致。失败时保留问题，回到记录里查缺少的依据。' },
+  { title: '用判断追问（可选）', content: '回到微信，在“作案窗口与次日存款”说法下展开举证追问。把已得到的机会判断与银行记录一起用于核对；只提交无关记录不会改变说法。\n\n这是一项可选练习，可以稍后再学。' },
+  { title: '提交有依据的判断', content: '点击“提交推理”，选择责任人物，为每项主张勾选已记录的证据。可以补充叙述；教程按本地举证规则裁定。未通过时按反馈继续核对，草稿会保留。' },
+  { title: '查看完整时间线', content: '案件已归档。在侧栏打开“时间线”，对照完整事件顺序和自己的证据链。调查中的局部时间事实也可以随时回看。' },
 ]
 
 interface TutorialStore {
-  currentStep: number
+  progress: TutorialProgress | null
+  reading: TutorialReading
   completed: number[]
+  currentStep: number
   dismissed: boolean
-  isActive: boolean          // Whether tutorial mode is active (only for tutorial case)
-
-  startTutorial: () => void
-  completeStep: (stepId: number) => void
-  nextStep: () => void
+  expanded: boolean
+  reviewStep: number | null
+  syncProgress: (progress: TutorialProgress | null) => void
+  recordReading: (investigationId: string | null, action: keyof TutorialReading, clueId?: string) => void
   dismissTutorial: () => void
-  checkAutoComplete: (action: string, extraCheck?: () => boolean) => void
+  reopen: () => void
+  setExpanded: (expanded: boolean) => void
+  review: (step: number | null) => void
+}
+
+// Access inside guarded helpers: some browsers throw even when reading the property.
+const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) }
+function lessonState(progress: TutorialProgress, reading: TutorialReading) {
+  const completed = completedLessons(progress, reading)
+  const currentStep = TUTORIAL_STEPS.findIndex((_, id) => !completed.includes(id)
+    && !(id === 8 && (reading.questionSkipped || progress.phase === 'case_closed')))
+  return { completed, currentStep: currentStep < 0 ? TUTORIAL_STEPS.length : currentStep }
 }
 
 export const useTutorialStore = create<TutorialStore>((set, get) => ({
-  currentStep: 0,
-  completed: [],
-  dismissed: false,
-  isActive: false,
-
-  startTutorial: () => {
-    const saved = sessionStorage.getItem('tutorial_step')
-    const savedCompleted = sessionStorage.getItem('tutorial_completed')
-    set({
-      isActive: true,
-      dismissed: false,
-      currentStep: saved ? parseInt(saved) : 0,
-      completed: savedCompleted ? JSON.parse(savedCompleted) : [],
-    })
-  },
-
-  completeStep: (stepId: number) => {
-    const { completed } = get()
-    if (completed.includes(stepId)) return
-    const newCompleted = [...completed, stepId]
-    const nextStep = TUTORIAL_STEPS.find(s => s.id > stepId && !newCompleted.includes(s.id))
-    sessionStorage.setItem('tutorial_completed', JSON.stringify(newCompleted))
-    sessionStorage.setItem('tutorial_step', String(nextStep?.id ?? stepId))
-    set({ completed: newCompleted, currentStep: nextStep?.id ?? stepId })
-  },
-
-  nextStep: () => {
-    const { currentStep, completed } = get()
-    const newCompleted = [...completed, currentStep]
-    const next = TUTORIAL_STEPS.find(s => s.id > currentStep && !newCompleted.includes(s.id))
-    sessionStorage.setItem('tutorial_completed', JSON.stringify(newCompleted))
-    if (next) {
-      sessionStorage.setItem('tutorial_step', String(next.id))
-      set({ completed: newCompleted, currentStep: next.id })
-    } else {
-      set({ completed: newCompleted, isActive: false })
+  progress: null, reading: emptyReading(), completed: [], currentStep: 0, dismissed: false, expanded: false, reviewStep: null,
+  syncProgress: progress => {
+    if (!progress?.isTutorial) { set({ progress: null, expanded: false, reviewStep: null }); return }
+    const current = get()
+    const same = current.progress?.investigationId === progress.investigationId
+    const memory = same ? { reading: current.reading, dismissed: current.dismissed } : loadTutorial(storage, progress.investigationId)
+    if (progress.openSiteTypes.includes('chat')) memory.reading = { ...memory.reading, chatOpened: true }
+    if (!same) {
+      try {
+        if (sessionStorage.getItem('tutorial_dismissed') === '1') memory.dismissed = true
+        // Old global step numbers lack investigation identity and are not evidence.
+        for (const key of ['tutorial_step', 'tutorial_completed', 'tutorial_dismissed']) sessionStorage.removeItem(key)
+      } catch { /* Optional legacy preferences. */ }
     }
+    set({ progress, ...memory, ...lessonState(progress, memory.reading),
+      ...(!same ? { expanded: false, reviewStep: null } : {}) })
+    saveTutorial(storage, progress.investigationId, memory)
   },
-
+  recordReading: (investigationId, action, clueId) => {
+    const current = get()
+    const { progress } = current
+    if (!progress || progress.investigationId !== investigationId) return
+    if (action === 'detailRead' && (!clueId || !progress.discoveredClueIds.includes(clueId))) return
+    if (action === 'archiveRead' && progress.phase !== 'case_closed') return
+    const reading = { ...current.reading, [action]: true }
+    set({ reading, ...lessonState(progress, reading) })
+    saveTutorial(storage, progress.investigationId, { reading, dismissed: current.dismissed })
+  },
   dismissTutorial: () => {
-    set({ dismissed: true, isActive: false })
-    sessionStorage.setItem('tutorial_dismissed', '1')
+    const { progress, reading } = get()
+    set({ dismissed: true, expanded: false, reviewStep: null })
+    if (progress) saveTutorial(storage, progress.investigationId, { reading, dismissed: true })
   },
-
-  checkAutoComplete: (action: string, extraCheck?: () => boolean) => {
-    const { currentStep, isActive, dismissed } = get()
-    if (!isActive || dismissed) return
-
-    const step = TUTORIAL_STEPS[currentStep]
-    if (!step) return
-
-    if (step.triggerAction === action) {
-      if (extraCheck && !extraCheck()) return
-      get().nextStep()
-    }
+  reopen: () => {
+    const { progress, reading } = get()
+    set({ dismissed: false, expanded: true, reviewStep: null })
+    if (progress) saveTutorial(storage, progress.investigationId, { reading, dismissed: false })
   },
+  setExpanded: expanded => set({ expanded }),
+  review: step => set({ reviewStep: step === null ? null : Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, step)) }),
 }))
-
-export { TUTORIAL_STEPS }

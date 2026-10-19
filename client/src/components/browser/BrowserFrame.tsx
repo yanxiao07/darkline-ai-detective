@@ -10,7 +10,6 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useInvestigationStore } from '../../stores/investigationStore'
-import { useTutorialStore } from '../../stores/tutorialStore'
 import { api } from '../../services/api'
 import SiteRenderer from '../sites/SiteRenderer'
 import { QuestioningPanel } from './QuestioningPanel'
@@ -111,7 +110,6 @@ export default function BrowserFrame() {
 
   const handleOpenSite = (siteType: SiteType) => {
     addOpenSite(siteType)
-    useTutorialStore.getState().checkAutoComplete('site_opened')
   }
 
   const handleBrowserBack = () => {
