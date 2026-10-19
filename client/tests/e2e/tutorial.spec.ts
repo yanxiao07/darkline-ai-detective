@@ -133,6 +133,27 @@ test('skip is scoped to one investigation and corrupt preferences cannot block a
   await expect(guide).toHaveCount(0)
 })
 
+test('preserved older tutorials show narrative guidance and skip unavailable question practice', async ({ page, request }) => {
+  const { investigation_id: id } = await (await request.post('/api/cases/tutorial_001/investigate')).json()
+  for (const clue of ['tut_clue_04', 'tut_clue_05', 'tut_clue_06']) await request.post(`/api/investigations/${id}/clues?clue_id=${clue}&analyze=false`)
+  for (const clues of [['tut_clue_04', 'tut_clue_05'], ['tut_clue_09', 'tut_clue_06']]) {
+    await request.post(`/api/investigations/${id}/deduce`, { data: { clue_ids: clues } })
+  }
+  // Simulate the public projection of an older, preserved installation, never a full answer fixture.
+  await page.route(url => url.pathname === '/api/cases/tutorial_001', async route => {
+    const response = await route.fetch()
+    const value = await response.json()
+    await route.fulfill({ response, json: { ...value, questionings: [], verdict: { mode: 'model', claims: [] } } })
+  })
+  await page.goto(`/case/tutorial_001?investigation=${id}`)
+  await page.getByRole('button', { name: '继续调查', exact: true }).click()
+  const guide = page.getByRole('region', { name: '调查指南', exact: true })
+  await expect(guide.getByRole('button', { name: /调查指南/ })).toContainText('提交有依据的判断')
+  await guide.getByRole('button', { name: /调查指南/ }).click()
+  await expect(guide).toContainText('这份旧案卷使用叙述评估')
+  await expect(guide).not.toContainText('本地举证规则')
+})
+
 for (const width of [320, 390, 768, 1024, 1440]) {
   test(`guide remains in normal flow and leaves actions usable at ${width}px`, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 900 })

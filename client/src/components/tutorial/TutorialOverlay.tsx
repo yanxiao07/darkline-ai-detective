@@ -1,14 +1,20 @@
 import { useRef } from 'react'
 import { useTutorialStore, TUTORIAL_STEPS } from '../../stores/tutorialStore'
 import { Icons } from '../ui/icons'
+import { useInvestigationStore } from '../../stores/investigationStore'
 
 export default function TutorialOverlay() {
   const { progress, currentStep, completed, reading, expanded, dismissed, reviewStep,
     dismissTutorial, reopen, setExpanded, review, recordReading } = useTutorialStore()
   const toggle = useRef<HTMLButtonElement>(null)
+  const verdictMode = useInvestigationStore(state => state.caseData?.verdict?.mode)
   if (!progress) return null
   const index = reviewStep ?? currentStep
-  const step = TUTORIAL_STEPS[index]
+  const step = index === 9 && verdictMode !== 'local'
+    ? { title: TUTORIAL_STEPS[9].title, content: '这份旧案卷使用叙述评估。点击“提交推理”，说明责任人物、作案机会和事后记录，并引用你实际发现的证据。评估需要模型服务；提交失败时草稿会保留。' }
+    : index === 8 && progress.supportsJudgmentQuestion === false
+      ? { title: TUTORIAL_STEPS[8].title, content: '这份旧案卷没有这项追问练习，可以继续调查和提交推理。' }
+      : TUTORIAL_STEPS[index]
   const fold = () => { setExpanded(false); toggle.current?.focus() }
   const status = dismissed ? '已跳过' : currentStep === TUTORIAL_STEPS.length ? '教学已完成' : TUTORIAL_STEPS[currentStep].title
 

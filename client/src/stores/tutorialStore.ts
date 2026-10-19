@@ -36,7 +36,7 @@ const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: 
 function lessonState(progress: TutorialProgress, reading: TutorialReading) {
   const completed = completedLessons(progress, reading)
   const currentStep = TUTORIAL_STEPS.findIndex((_, id) => !completed.includes(id)
-    && !(id === 8 && (reading.questionSkipped || progress.phase === 'case_closed')))
+    && !(id === 8 && (reading.questionSkipped || progress.phase === 'case_closed' || progress.supportsJudgmentQuestion === false)))
   return { completed, currentStep: currentStep < 0 ? TUTORIAL_STEPS.length : currentStep }
 }
 

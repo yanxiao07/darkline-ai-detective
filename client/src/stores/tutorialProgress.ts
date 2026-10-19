@@ -6,6 +6,7 @@ export interface TutorialProgress {
   openSiteTypes: string[]
   phase: string
   boardClueCount: number
+  supportsJudgmentQuestion?: boolean
 }
 
 export const emptyReading = () => ({ briefingRead: false, chatOpened: false, detailRead: false, boardVisited: false, archiveRead: false, questionSkipped: false })
