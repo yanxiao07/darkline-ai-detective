@@ -1,11 +1,13 @@
 # 暗线开发文档
 
-继续开发从[当前开发计划](development-plan.md)开始。它汇总 2026-10-19 的源码核对、玩法与体验不足、原规划的承接，以及分阶段任务和验收标准；M0 已实施，M1–M3 尚未实施。
+继续开发从[当前开发计划](development-plan.md)开始。它汇总 2026-10-19 的源码核对、玩法与体验不足、原规划的承接，以及分阶段任务和验收标准；M0 已完成；M1 代码与自动验收已完成，新玩家试玩待验收；M2–M3 待实施。
 
 ## 当前实现与规则
 
 | 文档 | 用途 |
 | --- | --- |
+| [调查时间与举证结案（M1）](specs/evidence-verdict.md) | 时间事实、离线裁定、草稿与分级提示 |
+| [显式举证规则决策](adr/0001-explicit-evidence-verdict.md) | 本地裁定与旧模型案卷的兼容边界 |
 | [调查信息与恢复保护（M0）](specs/investigation-integrity.md) | 玩家投影、助手边界、调查恢复与缓存隔离 |
 | [分层证据目录与推理举证](specs/layered-evidence-gameplay.md) | 最近一轮玩法增量与验收 |
 | [联想恢复与参考观看记录](specs/association-reference-review.md) | 当前纸卡方案、参考边界与后续方向 |
