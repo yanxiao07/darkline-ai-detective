@@ -7,6 +7,7 @@ from src.domain.case_validator import CaseValidationError, validate_case
 from src.models.case import Difficulty
 from tests.test_generation_recipe_gate import offline_generator
 from tests.test_deduction_validation import make_generated_case
+from src.domain.player_visibility import player_timeline
 
 
 def generator_with_wrong_event_time(*, always_wrong=False):
@@ -71,3 +72,30 @@ def test_malformed_reference_repair_never_calls_websites():
     with pytest.raises(CaseValidationError):
         asyncio.run(generator.generate_case(Difficulty.EASY))
     assert not any(stage.startswith('site:') for stage in calls)
+
+
+def test_timeline_14_wrong_timestamp_does_not_destroy_other_verified_sources():
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs.get('stage') == 'timeline':
+            events = json.loads(raw)
+            events.extend({'timestamp': '2026-10-20 11:00', 'description': 'PRIVATE_DISCOVERY_EVENT',
+                           'confirmed': True} for _ in range(14))
+            return json.dumps(events)
+        if kwargs.get('stage') == 'clues':
+            payload = json.loads(raw)
+            payload['timeline_sources'].append({**payload['timeline_sources'][0], 'event_key': 'event_015'})
+            return json.dumps(payload)
+        if kwargs.get('stage') == 'clues:provenance-repair':
+            raise AssertionError('A valid source already exists')
+        return raw
+    generator._agenerate = generate
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert validate_case(case, generated=True) == []
+    assert case.timeline[0].source_clue_id
+    assert case.timeline[14].timestamp == '2026-10-20 11:00'
+    assert case.timeline[14].source_clue_id is None
+    assert 'PRIVATE_DISCOVERY_EVENT' not in json.dumps(player_timeline(case, {c.id for c in case.clues}))
+    assert 'clues:provenance-repair' not in calls
