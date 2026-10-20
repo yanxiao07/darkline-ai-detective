@@ -7,7 +7,8 @@
  * - 右侧面板：消息气泡 + 输入工具栏
  *   · 绿色气泡 #95ec69 = 自己发送
  *   · 白色气泡 = 对方发送
- * - 底部输入栏：表情/文件/图片图标 + 输入框 + 发送按钮
+ * - 调查对话：按人物核对说法，发送已记录证据后获得补充回应
+ * - 聊天备份：保留原始消息与取证入口，不显示不能发送的输入框
  *
  * 特殊内容渲染：
  * - [贴纸: xxx] 标记 → 彩色贴纸气泡（大号 emoji + 描述）
@@ -22,6 +23,9 @@ import { useInvestigationStore, useUIStore } from '../../stores/investigationSto
 import { Icons } from '../ui/icons'
 import type { SiteContent, SiteContentBlock } from '../../types'
 import SiteImage from './SiteImage'
+import { WeChatSidebar } from './WeChatSidebar'
+import { WeChatConversation } from './WeChatConversation'
+import '../../styles/wechat.css'
 
 const AVATAR_COLORS = ['#07c160','#576b95','#1485ee','#e85d75','#f0ad4e','#8b5cf6','#3ec9a7','#6c7a89']
 
@@ -29,12 +33,6 @@ function avatarColor(name: string) {
   let h = 0
   for (let i = 0; i < name.length; i++) h = ((h << 5) - h + name.charCodeAt(i)) | 0
   return AVATAR_COLORS[Math.abs(h) % AVATAR_COLORS.length]
-}
-
-// 会话列表预览：取首条消息并剥离说话人前缀
-function chatPreviewText(block: SiteContentBlock): string {
-  const first = block.raw_content.split('\n').find(l => l.trim() && !l.trim().startsWith('[')) || ''
-  return first.replace(/^[^：:]{1,12}[:：]\s*/, '').slice(0, 50)
 }
 
 // 真实微信的会话列表显示联系人/群聊名称，而不是"微信聊天记录："式通用标题。
@@ -264,6 +262,7 @@ export default function ChatApp({ content }: { content: SiteContent }) {
   const { showClueDiscovery } = useUIStore()
   const [railTab, setRailTab] = useState<'chats' | 'discover'>('chats')
   const [activeChat, setActiveChat] = useState<string | null>(null)
+  const [activePerson, setActivePerson] = useState<string | null>(null)
   const [momentsAuthor, setMomentsAuthor] = useState<string | null>(null)
   const [momentsScroll, setMomentsScroll] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
@@ -282,12 +281,28 @@ export default function ChatApp({ content }: { content: SiteContent }) {
 
   const handleBackToLobby = () => {
     setActiveChat(null)
+    setActivePerson(null)
     setMomentsAuthor(null)
     setRailTab('chats')
   }
 
+  const questions = caseData?.questionings?.filter(question => question.site_type === 'chat') || []
+  const sidebar = <WeChatSidebar questions={questions} blocks={chatBlocks} activePerson={activePerson}
+    activeChat={activeChat} search={searchQuery} onSearch={setSearchQuery}
+    onPerson={name => { setActivePerson(name); setActiveChat(null) }}
+    onChat={id => { setActiveChat(id); setActivePerson(null) }} />
+
   // ── 聊天视图 ──
   if (railTab === 'chats') {
+    if (activePerson && questions.some(question => question.speaker === activePerson)) {
+      return <div className="site-light wechat-page has-conversation" style={s.page}>
+        <WeChatRail tab="chats" onTab={tab => { handleBackToLobby(); setRailTab(tab) }} />
+        {sidebar}
+        <WeChatConversation key={`${investigationId}-${activePerson}`} speaker={activePerson}
+          questions={questions.filter(question => question.speaker === activePerson)} onBack={handleBackToLobby} />
+      </div>
+    }
+
     // 会话视图
     if (active) {
       // Filter out timestamp lines, date lines, and empty/separator lines
@@ -318,56 +333,9 @@ export default function ChatApp({ content }: { content: SiteContent }) {
         .filter(m => m.text.length > 0 && !isTimeLine(m.text) && !isSeparator(m.text))
 
       return (
-        <div className="site-light" style={s.page}>
+        <div className="site-light wechat-page has-conversation" style={s.page}>
           <WeChatRail tab="chats" onTab={tab => { handleBackToLobby(); setRailTab(tab) }} />
-          {/* Left panel */}
-          <div style={s.leftPanel}>
-            <div style={s.panelHeader}>
-              <span style={s.panelTitle}><SiWechat size={19} color="#07c160" />微信</span>
-              <div style={s.headerIcons}>
-                <button type="button" aria-label="新建聊天" title="新建聊天" style={s.headerIcon}><Icons.plus size={18} /></button>
-                <button type="button" aria-label="更多" title="更多" style={s.headerIcon}><Icons.settings size={17} /></button>
-              </div>
-            </div>
-            <div style={s.searchWrap}>
-              <Icons.search size={13} style={{ color: '#999', marginRight: 6 }} />
-              <input
-                style={s.chatSearch}
-                placeholder="搜索聊天记录"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-              />
-            </div>
-            <div style={s.chatList}>
-              {chatBlocks.map(block => {
-                const name = chatDisplayName(block)
-                return (
-                <div
-                  key={block.id}
-                  style={{
-                    ...s.chatRow,
-                    background: activeChat === block.id ? '#dcdcdc' : 'transparent',
-                  }}
-                  onClick={() => setActiveChat(block.id)}
-                >
-                  <div style={{ ...s.chatAvatar, background: avatarColor(name) }}>
-                    {name[0]}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={s.chatNameRow}>
-                      <span style={s.chatName}>{name}</span>
-                      {block.linked_clue_ids.length > 0 && <span style={s.threadMark}>取证</span>}
-                    </div>
-                    <div style={s.chatPreview}>{chatPreviewText(block)}...</div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={s.chatTime}>{block.metadata?.last_time || ''}</div>
-                  </div>
-                </div>
-                )
-              })}
-            </div>
-          </div>
+          {sidebar}
 
           {/* Right conversation panel */}
           <div style={s.rightPanel}>
@@ -387,6 +355,8 @@ export default function ChatApp({ content }: { content: SiteContent }) {
               active={active}
               content={content}
               onClueClick={handleClueClick}
+              interviewSpeaker={questions.find(question => question.speaker === accountOwner || senderNames.includes(question.speaker))?.speaker}
+              onInterview={name => { setActivePerson(name); setActiveChat(null) }}
             />
           </div>
         </div>
@@ -394,77 +364,13 @@ export default function ChatApp({ content }: { content: SiteContent }) {
     }
 
     // 会话列表视图
-    const filteredBlocks = searchQuery
-      ? chatBlocks.filter(b =>
-          b.title.includes(searchQuery) ||
-          b.raw_content.includes(searchQuery)
-        )
-      : chatBlocks
-    const clueThreadCount = chatBlocks.filter(b => b.linked_clue_ids.length > 0).length
-
     return (
-      <div className="site-light" style={s.page}>
+      <div className="site-light wechat-page" style={s.page}>
         <WeChatRail tab="chats" onTab={setRailTab} />
-        {/* Left panel */}
-        <div style={s.leftPanel}>
-          <div style={s.panelHeader}>
-            <span style={s.panelTitle}><SiWechat size={19} color="#07c160" />微信</span>
-            <div style={s.headerIcons}>
-              <button type="button" aria-label="新建聊天" title="新建聊天" style={s.headerIcon}><Icons.plus size={18} /></button>
-              <button type="button" aria-label="更多" title="更多" style={s.headerIcon}><Icons.settings size={17} /></button>
-            </div>
-          </div>
-          <div style={s.searchWrap}>
-            <Icons.search size={13} style={{ color: '#999', marginRight: 6 }} />
-            <input
-              style={s.chatSearch}
-              placeholder="搜索聊天记录"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-            />
-          </div>
-          <div style={s.threadSummary}>
-            <span><Icons.messageSquare size={13} />{chatBlocks.length} 个会话</span>
-            <span><Icons.link size={13} />{clueThreadCount} 个含线索</span>
-          </div>
-          <div style={s.chatList}>
-            {filteredBlocks.map(block => {
-              const name = chatDisplayName(block)
-              const time = block.metadata?.last_time || ''
-              const unread = block.metadata?.unread || '0'
-              return (
-                <div
-                  key={block.id}
-                  style={{
-                    ...s.chatRow,
-                    background: activeChat === block.id ? '#dcdcdc' : 'transparent',
-                  }}
-                  onClick={() => setActiveChat(block.id)}
-                >
-                  <div style={{ ...s.chatAvatar, background: avatarColor(name) }}>
-                    {name[0]}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={s.chatNameRow}>
-                      <span style={s.chatName}>{name}</span>
-                      {block.linked_clue_ids.length > 0 && <span style={s.threadMark}>取证</span>}
-                    </div>
-                    <div style={s.chatPreview}>{chatPreviewText(block)}...</div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={s.chatTime}>{time}</div>
-                    {unread !== '0' && (
-                      <div style={s.unreadBadge}>{unread}</div>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
+        {sidebar}
 
         {/* Right empty state */}
-        <div style={s.rightEmpty}>
+        <div className="wechat-empty" style={s.rightEmpty}>
           <div style={s.emptyIcon}><SiWechat size={30} color="#07c160" /></div>
           <div style={{ fontSize: 14, color: '#777', fontWeight: 600 }}>选择一个聊天开始调查</div>
           <div style={{ fontSize: 12, color: '#aaa', marginTop: 6 }}>聊天记录会保留原始时间线</div>
@@ -491,7 +397,7 @@ export default function ChatApp({ content }: { content: SiteContent }) {
   })()
   if (momentsAuthor && momentsBlocks.length > 0) {
     return (
-      <div className="site-light" style={s.page}>
+      <div className="site-light wechat-page" style={s.page}>
         <WeChatRail tab="discover" onTab={handleBackToLobby} />
         <div style={s.momentsPage} onScroll={e => setMomentsScroll((e.target as HTMLDivElement).scrollTop)}>
           {/* 封面区：微信默认深灰渐变背景；滚动时上移收缩。
@@ -544,9 +450,9 @@ export default function ChatApp({ content }: { content: SiteContent }) {
   const latestMoment = momentsBlocks[0]
 
   return (
-    <div className="site-light" style={s.page}>
+    <div className="site-light wechat-page" style={s.page}>
       <WeChatRail tab="discover" onTab={setRailTab} />
-      <div style={s.leftPanel}>
+      <div className="wechat-discover-list" style={s.leftPanel}>
         <div style={s.panelHeader}>
           <span style={s.panelTitle}>发现</span>
         </div>
@@ -585,7 +491,7 @@ export default function ChatApp({ content }: { content: SiteContent }) {
       </div>
 
       {/* Right placeholder */}
-      <div style={s.rightEmpty}>
+      <div className="wechat-empty" style={s.rightEmpty}>
         <div style={s.emptyIcon}><SiWechat size={30} color="#07c160" /></div>
         <div style={{ fontSize: 14, color: '#777', fontWeight: 600 }}>朋友圈</div>
         <div style={{ fontSize: 12, color: '#aaa', marginTop: 6 }}>
@@ -599,12 +505,14 @@ export default function ChatApp({ content }: { content: SiteContent }) {
 }
 
 // ── Messages area (auto-scrolls to bottom) ──
-function MessagesArea({ messages, owner, active, content, onClueClick }: {
+function MessagesArea({ messages, owner, active, content, onClueClick, interviewSpeaker, onInterview }: {
   messages: { speaker: string; text: string }[]
   owner: string
   active: SiteContentBlock
   content: SiteContent
   onClueClick: (id: string) => void
+  interviewSpeaker?: string
+  onInterview: (name: string) => void
 }) {
   const messageListRef = useRef<HTMLDivElement>(null)
 
@@ -732,22 +640,9 @@ function MessagesArea({ messages, owner, active, content, onClueClick }: {
         )}
       </div>
 
-      {/* Bottom input bar */}
-      <div style={s.inputBar}>
-        <div style={s.inputTools}>
-          <button type="button" aria-label="表情" title="表情" style={s.toolIcon}><Icons.messageSquare size={15} /></button>
-          <button type="button" aria-label="文件" title="文件" style={s.toolIcon}><Icons.paperclip size={15} /></button>
-          <button type="button" aria-label="图片" title="图片" style={s.toolIcon}><Icons.image size={15} /></button>
-        </div>
-        <div style={{ display: 'flex', padding: '0 16px 12px' }}>
-          <textarea
-            style={s.textInput}
-            placeholder="输入消息..."
-            rows={2}
-            readOnly
-          />
-          <button style={s.sendBtn}><span className="dt-icon-label"><Icons.send size={14} />发送</span></button>
-        </div>
+      <div className="wechat-archive-note">
+        <span>本地聊天备份 · 原始记录保留</span>
+        {interviewSpeaker && <button type="button" onClick={() => onInterview(interviewSpeaker)}>向{interviewSpeaker}核对说法</button>}
       </div>
     </div>
   )
@@ -1059,39 +954,6 @@ const s: Record<string, React.CSSProperties> = {
     width: 36, height: 36, borderRadius: '50%', flexShrink: 0,
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     color: '#fff', fontSize: 14, fontWeight: 600,
-  },
-
-  // Input bar
-  inputBar: {
-    borderTop: '1px solid #e6e6e6', background: '#f8f8f8', flexShrink: 0,
-  },
-  inputTools: {
-    display: 'flex', gap: 8, padding: '8px 20px 4px',
-  },
-  toolIcon: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    width: 28,
-    height: 28,
-    fontSize: 12,
-    color: '#666',
-    cursor: 'pointer',
-    padding: 0,
-    borderRadius: 3,
-    border: 'none',
-    background: '#eeeeee',
-  },
-  textInput: {
-    flex: 1, border: 'none', background: '#fff', borderRadius: 4,
-    padding: '8px 12px', fontSize: 13, color: '#333', outline: 'none',
-    resize: 'none' as const, fontFamily: 'inherit',
-  },
-  sendBtn: {
-    marginLeft: 10, padding: '6px 20px', background: '#07c160', color: '#fff',
-    border: 'none', borderRadius: 4, fontSize: 13, cursor: 'pointer', fontWeight: 500,
-    alignSelf: 'flex-end',
   },
 
   clueTag: {

@@ -155,7 +155,7 @@ export default function BrowserFrame() {
   }
 
   return (
-    <div className="dt-browser-frame" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
+    <div className={`dt-browser-frame${activeSiteType === 'chat' ? ' is-chat' : ''}`} style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
       {/* Tab bar */}
       <div className="dt-browser-tabs" style={{ display: 'flex', alignItems: 'stretch', overflowX: 'auto', flexShrink: 0 }}>
         <div className="bf-window-controls" aria-hidden="true">
@@ -206,7 +206,7 @@ export default function BrowserFrame() {
       )}
 
       {/* Content area */}
-      <div style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
+      <div style={{ flex: 1, minHeight: 0, overflow: activeSiteType === 'chat' ? 'hidden' : 'auto', position: 'relative' }}>
         {activeSiteType ? (
           loading[activeSiteType] ? (
             <div className="bf-loading">加载中...</div>
@@ -214,7 +214,7 @@ export default function BrowserFrame() {
             <><SiteRenderer
               siteType={activeSiteType}
               content={visibleSiteCache[activeSiteType]}
-            /><QuestioningPanel siteType={activeSiteType} /></>
+            />{activeSiteType !== 'chat' && <QuestioningPanel siteType={activeSiteType} />}</>
           ) : sourceErrors[activeSiteType] ? (
             <div className="bf-loading">
               <p role="alert">{sourceErrors[activeSiteType]}</p>

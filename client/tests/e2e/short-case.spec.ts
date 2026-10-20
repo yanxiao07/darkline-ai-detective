@@ -40,10 +40,11 @@ for (const width of [390, 1440]) {
     }
     await page.getByRole('button', { name: '返回调查', exact: true }).click()
     await page.locator('.bf-tab').filter({ hasText: '微信' }).click()
+    await page.getByRole('button', { name: '与陈默对话', exact: true }).click()
     const question = page.getByRole('region', { name: '陈默的举证追问 · 前台交接与器材店来款', exact: true })
-    await question.getByText('向陈默举证追问', { exact: true }).click()
+    await question.getByRole('button', { name: '选择证据', exact: true }).click()
     for (const title of ['共享账号之外的经手人', '两笔6800元的流水']) await question.getByRole('checkbox', { name: `举证 ${title}`, exact: true }).check()
-    await question.getByRole('button', { name: '提交证据追问' }).click()
+    await question.getByRole('button', { name: '发送举证' }).click()
     await expect(question.getByRole('status')).toContainText('不是材料报销')
     await question.scrollIntoViewIfNeeded()
     await expect(question).toBeInViewport({ ratio: 0.5 })
