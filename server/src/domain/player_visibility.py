@@ -64,6 +64,8 @@ def player_case(case: Case, progress: InvestigationProgress | None = None) -> di
         **data,
         "total_clues": len(case.clues),
         "deduction_count": len(case.deductions),
+        "has_character_dialogue": bool(case.characters),
+        "has_chat_testimony": any(q.site_type == 'chat' for q in case.questionings),
         "verdict": {
             "mode": "local" if case.solution.verdict_claims else "model",
             "claims": [{"id": claim.id, "title": claim.title} for claim in case.solution.verdict_claims],
@@ -79,7 +81,7 @@ def player_case(case: Case, progress: InvestigationProgress | None = None) -> di
             "completed": item.result_clue_id in discovered,
             **({"response": item.response, "result_clue_id": item.result_clue_id}
                if item.result_clue_id in discovered else {}),
-        } for item in case.questionings],
+        } for item in case.questionings if item.site_type != 'chat' or item.result_clue_id in discovered],
         "sites": [player_site(case, site).model_dump() for site in case.sites],
     }
 

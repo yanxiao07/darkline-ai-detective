@@ -1,0 +1,61 @@
+import json
+from pathlib import Path
+
+from src.models.case import Case
+from src.domain.player_visibility import player_case
+from src.domain.character_dialogue import dialogue_context, triggered_testimony
+
+
+def tutorial():
+    return Case.model_validate_json((Path(__file__).parents[1] / 'data/cases/tutorial_001.json').read_text(encoding='utf-8'))
+
+
+def test_all_contacts_are_public_but_pending_chat_targets_are_not():
+    case = tutorial()
+    public = player_case(case)
+    assert len(public['characters']) == 3
+    assert public['has_character_dialogue']
+    assert public['questionings'] == []
+    for private in ['dialogue_facts', 'dialogue_trigger_terms', 'tut_question_01', '电脑包与现场记录']:
+        assert private not in json.dumps(public, ensure_ascii=False)
+
+
+def test_evidence_and_relevant_question_are_both_required():
+    case = tutorial()
+    person = next(c for c in case.characters if c.name == '张伟')
+    evidence = ['tut_clue_04', 'tut_clue_05']
+    assert triggered_testimony(case, person, '你好', evidence, set(evidence)) is None
+    assert triggered_testimony(case, person, '你的包真好看', evidence, set(evidence)) is None
+    assert triggered_testimony(case, person, '你的包是在哪里买的？', evidence, set(evidence)) is None
+    assert triggered_testimony(case, person, '电脑包是你的？你去过收银台吗？', [], set(evidence)) is None
+    assert triggered_testimony(case, person, '电脑包是你的？你去过收银台吗？', evidence, set()) is None
+    rule = triggered_testimony(case, person, '电脑包是你的？你去过收银台吗？', evidence, set(evidence))
+    assert rule and rule.result_clue_id == 'tut_clue_11'
+    other = next(c for c in case.characters if c.name == '小李')
+    assert triggered_testimony(case, other, '电脑包是你的？你去过收银台吗？', evidence, set(evidence)) is None
+
+
+def test_context_is_scoped_to_person_and_unlocked_facts():
+    case = tutorial()
+    person = next(c for c in case.characters if c.name == '张伟')
+    context = dialogue_context(case, person, [], [], [])
+    text = json.dumps(context, ensure_ascii=False)
+    assert person.name in text
+    for forbidden in [case.solution.full_explanation, case.questionings[1].response,
+                      'SG14-2023-0816', 'RC2403121720', 'requires', 'perpetrator']:
+        assert forbidden not in text
+    opened = dialogue_context(case, person, ['tut_clue_12'], [], [])
+    assert case.questionings[1].response in json.dumps(opened, ensure_ascii=False)
+    assert '背景' not in context
+
+
+def test_preserved_legacy_claims_can_be_challenged_without_rewriting_case():
+    case = tutorial()
+    person = next(c for c in case.characters if c.name == '张伟')
+    person.dialogue_facts = []
+    case.questionings[0].dialogue_trigger_terms = []
+    evidence = ['tut_clue_04', 'tut_clue_05']
+    assert triggered_testimony(case, person, '你好', evidence, set(evidence)) is None
+    assert triggered_testimony(case, person, '电脑包真好看', evidence, set(evidence)) is None
+    assert triggered_testimony(case, person, '请解释这个电脑包与你的现场说法。', evidence, set(evidence))
+    assert case.questionings[0].statement in dialogue_context(case, person, [], [], [])['person']['allowed_facts']

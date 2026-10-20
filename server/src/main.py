@@ -28,6 +28,7 @@ from src.db.engine import engine
 from src.db.models import Base
 from src.routes.cases import router as cases_router
 from src.routes.investigations import router as investigations_router
+from src.routes.conversations import router as conversations_router
 from src.routes.sites import router as sites_router
 from src.routes.notes import router as notes_router
 from src.routes.settings import router as settings_router
@@ -149,6 +150,7 @@ app.add_middleware(
 # 每个路由模块通过 APIRouter 定义各自的 prefix 和 tags
 app.include_router(cases_router)
 app.include_router(investigations_router)
+app.include_router(conversations_router)
 app.include_router(sites_router)
 app.include_router(notes_router)
 app.include_router(settings_router)       # /api/settings          用户配置

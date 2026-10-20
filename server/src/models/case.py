@@ -2,7 +2,7 @@
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 import uuid
 
 
@@ -97,6 +97,7 @@ class Character(BaseModel):
     relationships: list[CharacterRelationship] = []
     avatar_prompt: str = ""
     portrait_url: str = ""  # 生图模型绘制的人物肖像（/media/...）
+    dialogue_facts: list[str] = []  # Private: facts this person may volunteer before evidence gates.
 
 
 class TimelineEvent(BaseModel):
@@ -149,6 +150,15 @@ class Questioning(BaseModel):
     requires: list[str]
     result_clue_id: str
     response: str
+    dialogue_trigger_terms: list[list[str]] = []  # Every group needs one matching topic term.
+
+    @field_validator('dialogue_trigger_terms')
+    @classmethod
+    def meaningful_topic_groups(cls, groups):
+        if len(groups) > 6 or any(not group or len(group) > 24 or
+                any(not term.strip() or len(term) > 40 for term in group) for group in groups):
+            raise ValueError('Dialogue topic groups must contain bounded nonempty terms')
+        return [[term.strip() for term in group] for group in groups]
 
 
 class SiteContentBlock(BaseModel):

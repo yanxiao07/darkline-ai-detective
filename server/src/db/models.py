@@ -13,13 +13,28 @@
   ORM 模型 (src.db.models) 仅用于持久化
 """
 from datetime import datetime
-from sqlalchemy import Column, String, Integer, Float, Boolean, DateTime, Text
+from sqlalchemy import Column, String, Integer, Float, Boolean, DateTime, Text, UniqueConstraint, Index
 from sqlalchemy.orm import DeclarativeBase
 
 
 class Base(DeclarativeBase):
     """SQLAlchemy 声明式基类 — 所有 ORM 模型继承此类"""
     pass
+
+
+class ConversationTurn(Base):
+    """One atomically accepted player message and character reply."""
+    __tablename__ = 'conversation_turns'
+    __table_args__ = (
+        UniqueConstraint('investigation_id', 'request_id'),
+        Index('ix_conversation_history', 'investigation_id', 'character_id', 'id'),
+    )
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    investigation_id = Column(String(24), nullable=False)
+    character_id = Column(String(24), nullable=False)
+    request_id = Column(String(80), nullable=False)
+    input_json = Column(Text, nullable=False)
+    result_json = Column(Text, nullable=False)
 
 
 class CaseRecord(Base):

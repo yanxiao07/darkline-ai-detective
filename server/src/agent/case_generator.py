@@ -828,6 +828,7 @@ class CaseGenerator:
                 background=d.get("background", ""),
                 secrets=d.get("secrets", []),
                 alibi=d.get("alibi"),
+                dialogue_facts=d.get("dialogue_facts", []),
             )
             name_to_id[c.name] = c.id
             result.append(c)
@@ -1207,6 +1208,7 @@ class CaseGenerator:
             id=chain.id, title=raw['title'].strip(), speaker=raw['speaker'], site_type=SiteType(raw['site_type']),
             statement=raw['statement'].strip(), response=raw['response'].strip(),
             requires=chain.requires, result_clue_id=chain.result_clue_id,
+            dialogue_trigger_terms=raw.get('dialogue_trigger_terms', []),
         ) for raw, chain in zip(questions_raw, combined[len(deductions_raw):])]
         clues.extend(working[len(clues):])
         return deductions, questions

@@ -40,6 +40,17 @@ def test_rules_share_one_symbol_table_and_support_cross_type_forward_references(
     assert names[questions[0].result_clue_id] == '修正的收款说法'
 
 
+def test_private_dialogue_metadata_survives_compilation():
+    raw = question()
+    raw['dialogue_trigger_terms'] = [['款项', '报销'], ['来源', '解释']]
+    _, questions = compile_rules([recipe('机会判断', ['在场记录', '现场痕迹'])], [raw], inputs())
+    assert questions[0].dialogue_trigger_terms == raw['dialogue_trigger_terms']
+    generator = CaseGenerator.__new__(CaseGenerator)
+    characters = generator._build_characters([{'name': '林岚', 'age': 30, 'occupation': '管理员',
+        'role_in_case': 'suspect', 'dialogue_facts': ['我负责登记来往设备。']}])
+    assert characters[0].dialogue_facts == ['我负责登记来往设备。']
+
+
 @pytest.mark.parametrize(('field', 'value', 'message'), [
     ('statement', '', 'statement'), ('response', '', 'response'), ('title', None, 'title'),
     ('speaker', '不存在的人', 'speaker'), ('site_type', 'bank', 'site_type'),
