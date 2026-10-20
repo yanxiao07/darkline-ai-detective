@@ -1,5 +1,7 @@
 # Implementation Plan: Case Generation Memory and Final Titles
 
+> 2026-10-20 后续实现已扩展为全卷宗姓名校验、同 ID 指纹刷新与有界局部重试；现行验收见 [来源与网站事实复核](generation-source-and-site-facts.md)，下文保留原始增量计划。
+
 ## Architecture Decisions
 
 - Use a local derived JSON index instead of a vector database. The app has a small local case archive and needs deterministic avoidance across recent metadata, not semantic retrieval across an unbounded corpus.

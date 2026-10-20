@@ -1,5 +1,7 @@
 # Spec: Case Generation Memory and Final Titles
 
+> 2026-10-20 更新：人物避重已改为全部保存案卷（含教程）的完整姓名硬校验，摘要不再承载人物关系；候选姓名是建议。现行规则见 [案卷隔离与已破回声](case-isolation-and-resolved-echoes.md)，不能仅按下文“最近摘要”判断避重完成。
+
 ## Objective
 
 Prevent newly generated cases from reusing recent case titles, character names, occupations, locations, or central story patterns. Each published case contributes a compact, local long-term memory record. A final, case-aware title is generated only after the complete case has been assembled.

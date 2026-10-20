@@ -1,5 +1,7 @@
 # Implementation Plan: World Echoes
 
+> 2026-10-20 用户澄清后，旧案回声只引用已经侦破的案件；新闻、微博、朋友圈均可出现，但由程序编排，不进入本案证据和人物关系。现行规则见 [案卷隔离与已破回声](case-isolation-and-resolved-echoes.md)，下文 ongoing 与模型自由编排步骤是历史方案。
+
 ## Architecture Decisions
 
 - Replace generator-local solved-case loading with a dedicated `WorldEchoService`, which is the sole spoiler boundary.
