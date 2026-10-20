@@ -6,6 +6,8 @@
 
 ## 1. 结论与本轮边界
 
+最新用户截图问题已按[记录渲染与统一人物核对修复](specs/source-rendering-and-unified-dialogue-fix.md)处理：微信多人/群聊按明确署名显示，订单与注记保留原文资料；生图提示词不下发为图片标题；公安等站点的旧核对面板移除，既有证词规则统一由人物微信核对。同步修复无聊天备份时的联系人入口、原说法遗漏、朋友圈作者、多笔转账金额、随机图片回退与图片键盘焦点。现有案卷无需重新生成，未改写玩家存档；全量验收及限制见该记录。
+
 2026-10-20 已完成[人物自由微信聊天](specs/character-roleplay-chat.md)与[教程证据审查和十张预置图](specs/tutorial-quality-and-live-generation.md)。最新用户报告的生成失败和微信宽度问题已按[生成恢复与布局修订](specs/generation-recovery-and-chat-layout.md)处理：确定性保留有效时间来源、仅局部重试线索草稿、累计失败用量、清理失败并行任务并保存私有诊断；微信默认收起右侧面板为窄工具栏，消息区获得主要宽度。后续补齐消息即时显示：发送后立即显示玩家消息和证据，再等待人物回复，失败恢复输入、证据及原选择面板状态，重试不重复记录。
 
 后续已完成[联系人与调查审查](specs/chat-contact-and-investigation-audit.md)：通讯录独立，发送后会话入队；死者/失联者由服务端拦截实时聊天和旧举证接口，生成草稿也不能安排其提供实时证词；移除聊天列表取证标记、备份线索数量与未知线索来源卡片。图片链路保留作者撰写的肖像、现场和统一视觉提示词，取消固定阴雨滤镜并加强可见事实约束。
@@ -33,7 +35,7 @@ M0 的 T01、T02、T03、T03b 已完成。M1 的 T04–T07 已实现；T04 新�
 | 选择、生成、恢复案件 | `client/src/pages/LobbyPage.tsx`、`HistoryPage.tsx`；`server/src/routes/cases.py` | 大厅、简报、案卷与调查入口 |
 | 浏览和取证 | `components/browser/BrowserFrame.tsx`、`components/sites/`；`routes/sites.py`、`services/site_service.py` | 六类信息源、站内内容、线索发现 |
 | 整理和联想 | `pages/EvidenceWallPage.tsx`、`hooks/useDeduction.ts`、`components/evidence/`；`routes/investigations.py` | 已发现证据组合、确定性配方验证、判断复用 |
-| 人物交流与举证追问 | `components/sites/WeChatConversation.tsx`、`components/browser/QuestioningPanel.tsx`；`services/conversation_service.py`、`Case.questionings` | 微信自由对话、按人物/问题/证据开放核准证词、隔离历史持久化；其他站点保留旧追问 |
+| 人物交流与举证追问 | `components/sites/WeChatConversation.tsx`；`services/conversation_service.py`、`Case.questionings` | 微信自由对话统一核对各来源原说法，按人物/问题/证据开放核准证词并隔离历史持久化；原站点只呈现资料 |
 | 恢复与保存 | `stores/investigationStore.ts`、`hooks/useBoardInvestigation.ts`；`services/investigation_service.py` | 调查状态、计时、布局、顺序保存 |
 | 提交推理 | `pages/InvestigationPage.tsx`；`agent/investigation_agent.py`、调查路由 | 显式规则案本地举证裁定；旧案保留文本模型评分 |
 | 生成和出版 | `agent/case_generator.py`、`case_generation_workflow.py`、`domain/case_validator.py` | 生成 → 确定性校验 → 发布；配图异步增强 |

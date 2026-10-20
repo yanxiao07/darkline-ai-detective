@@ -6,6 +6,7 @@
 
 | 文档 | 用途 |
 | --- | --- |
+| [记录渲染、图片与统一核对修复](specs/source-rendering-and-unified-dialogue-fix.md) | 当前截图问题：微信发言人、原文资料、生图提示词隔离及各来源证词统一微信核对 |
 | [10-20 严格复审与旧案修订方案](specs/completed-plan-audit-2026-10-20.md) | 当前审查结论、确认/排除的问题、生成失败实测与下一优先项 |
 | [已完成计划复审](specs/completed-plan-audit-2026-10-19.md) | M0/M1 承诺、证据、内容修复和未完成边界 |
 | [固定短案与发行种子（T08/T08b）](specs/fixed-short-case.md) | 时间矛盾、替代举证、启动注册及种子边界 |
