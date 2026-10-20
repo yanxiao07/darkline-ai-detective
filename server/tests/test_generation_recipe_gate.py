@@ -102,6 +102,37 @@ def test_quantity_retry_keeps_the_recipe_object_contract_and_all_valid_results()
     assert len(case.questionings) == 1
 
 
+@pytest.mark.parametrize('target', ['base', 'deduction', 'questioning'])
+@pytest.mark.parametrize('always_wrong', [False, True])
+def test_unavailable_record_or_result_site_is_repaired_before_expensive_downstream_stages(target, always_wrong):
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        stage = kwargs.get('stage')
+        if stage == 'clues' or always_wrong and stage == 'clues:retry':
+            payload = json.loads(raw)
+            record = (payload['clues'][0] if target == 'base' else
+                      payload['deductions'][0]['result'] if target == 'deduction' else
+                      payload['questionings'][0]['result'])
+            record['site_type'] = 'news'  # A valid site type, absent from this story's three sites.
+            return json.dumps(payload)
+        return raw
+
+    generator._agenerate = generate
+    if always_wrong:
+        with pytest.raises(CaseValidationError, match='unavailable site'):
+            asyncio.run(generator.generate_case(Difficulty.EASY))
+        assert not any(stage.startswith('site:') or stage in {'validate', 'title'} for stage in calls)
+    else:
+        case = asyncio.run(generator.generate_case(Difficulty.EASY))
+        assert validate_case(case, generated=True) == []
+        assert all(clue.site_type in {site.site_type for site in case.sites} for clue in case.clues)
+    assert calls.count('clues:retry') == 1
+    assert all(calls.count(stage) == 1 for stage in ['skeleton', 'characters', 'timeline'])
+
+
 @pytest.mark.parametrize('defect', ['recipe', 'site', 'quantity-before-recipe'])
 def test_local_clue_repair_preserves_successful_skeleton_people_and_timeline(defect):
     generator, calls, prompts = offline_generator()

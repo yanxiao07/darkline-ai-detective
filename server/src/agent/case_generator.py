@@ -577,7 +577,9 @@ class CaseGenerator:
                     parsed_clues.get('deductions', []), parsed_clues.get('questionings', []),
                     clues, characters, relevant_sites,
                 )
-                issues = deduction_budget_issues(clues, deductions, difficulty, questionings=questionings)
+                issues = [f'clue {clue.title} references unavailable site {clue.site_type.value}'
+                          for clue in clues if clue.site_type.value not in relevant_sites]
+                issues.extend(deduction_budget_issues(clues, deductions, difficulty, questionings=questionings))
                 issues.extend(questioning_issues(clues, deductions, questionings))
                 if issues:
                     raise CaseValidationError(issues)
