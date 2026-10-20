@@ -8,7 +8,7 @@
  * - 内容区：渲染 SiteRenderer 展示当前激活的网站（保留各站点品牌样式）
  * - 空白状态下显示案件简报 + 网站入口按钮
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useInvestigationStore } from '../../stores/investigationStore'
 import { api } from '../../services/api'
 import SiteRenderer from '../sites/SiteRenderer'
@@ -50,6 +50,12 @@ export default function BrowserFrame() {
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({})
   const [retryingImages, setRetryingImages] = useState(false)
   const [imageRetryError, setImageRetryError] = useState('')
+
+  useLayoutEffect(() => {
+    // The mobile landing page can be taller than chat. Do not carry its old
+    // document scroll into a newly opened chat, where focusing input would jump.
+    if (activeSiteType === 'chat') window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [activeSiteType])
 
   // Load site content when switching to a site
   useEffect(() => {

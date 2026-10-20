@@ -9,6 +9,7 @@ const originalDiscovery = api.discoverClue
 const originalDeduce = api.deduce
 const originalSave = api.saveWorkspace
 const originalQuestion = api.questionWitness
+const originalCharacterMessage = api.sendCharacterMessage
 const originalStart = api.startInvestigation
 const originalGetCase = api.getCase
 const originalGetInvestigation = api.getInvestigation
@@ -73,6 +74,7 @@ test.afterEach(() => {
   api.deduce = originalDeduce
   api.saveWorkspace = originalSave
   api.questionWitness = originalQuestion
+  api.sendCharacterMessage = originalCharacterMessage
   api.startInvestigation = originalStart
   api.getCase = originalGetCase
   api.getInvestigation = originalGetInvestigation
@@ -200,6 +202,18 @@ test('a late questioning cannot contaminate a different investigation', async ()
   const pending = useInvestigationStore.getState().questionWitness('tut_question_01', success.requires)
   useInvestigationStore.setState({ investigationId: 'inv-2', discoveredClueIds: [] })
   complete(testimony)
+  expect(await pending).toBeNull()
+  expect(useInvestigationStore.getState().discoveredClueIds).toEqual([])
+  expect(useInvestigationStore.getState().boardClues).toEqual([])
+})
+
+test('a late character reply cannot add evidence to another investigation', async () => {
+  const delayed = deferred<Awaited<ReturnType<typeof api.sendCharacterMessage>>>()
+  api.sendCharacterMessage = () => delayed.promise
+  const pending = useInvestigationStore.getState().sendCharacterMessage('tut_char_03', { request_id: 'one', message: '请解释', clue_ids: success.requires })
+  useInvestigationStore.setState({ investigationId: 'inv-2', discoveredClueIds: [] })
+  delayed.resolve({ turn: { request_id: 'one', character_id: 'tut_char_03', message: '请解释', reply: '补充', attachments: [], created_at: '', clue_ids: ['tut_clue_11'] },
+    unlocked_clues: [fixture.clues.find(clue => clue.id === 'tut_clue_11')!], timeline: [] })
   expect(await pending).toBeNull()
   expect(useInvestigationStore.getState().discoveredClueIds).toEqual([])
   expect(useInvestigationStore.getState().boardClues).toEqual([])

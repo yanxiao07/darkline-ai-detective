@@ -12,7 +12,7 @@
  *
  * 技术选择：使用原生 fetch 而非 axios — 减少依赖，现代浏览器完全支持。
  */
-import type { Case, CaseListItem, DeductionRelation, DeductionResult, QuestioningResult, SiteContent, InvestigationProgress, InvestigationListItem, Theory, VerdictSubmission } from '../types';
+import type { Case, CaseListItem, ConversationHistory, ConversationResult, DeductionRelation, DeductionResult, QuestioningResult, SiteContent, InvestigationProgress, InvestigationListItem, Theory, VerdictSubmission } from '../types';
 
 type ImageGenerationState = NonNullable<Case['image_generation']>;
 
@@ -37,6 +37,10 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  conversation: (invId: string, characterId: string, before?: number) => request<ConversationHistory>(
+    `/investigations/${invId}/conversations/${characterId}${before ? `?before=${before}` : ''}`),
+  sendCharacterMessage: (invId: string, characterId: string, data: { request_id: string; message: string; clue_ids: string[] }) =>
+    request<ConversationResult>(`/investigations/${invId}/conversations/${characterId}`, { method: 'POST', body: JSON.stringify(data) }),
   // ══════════════════════════════
   // 案件管理 (Case CRUD)
   // ══════════════════════════════

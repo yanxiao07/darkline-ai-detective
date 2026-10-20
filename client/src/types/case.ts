@@ -193,6 +193,8 @@ export interface Case {
   scene_images?: Array<{ url: string; caption: string }>;
   deductions?: Deduction[];
   questionings?: QuestioningView[];
+  has_character_dialogue?: boolean;
+  has_chat_testimony?: boolean;
   verdict?: { mode: 'local' | 'model'; claims: Array<{ id: string; title: string }> };
   /** 所有推理链的数量；deductions 仅包含当前调查已经解锁的链。 */
   deduction_count?: number;
@@ -225,6 +227,14 @@ export interface QuestioningView {
 export type QuestioningResult = { hit: false; message: string } | {
   hit: true; questioning_id: string; response: string; clue: Clue; timeline?: TimelineEvent[];
 };
+
+export interface ConversationTurn {
+  request_id: string; character_id: string; message: string; reply: string;
+  attachments: Array<{ id: string; title: string }>;
+  created_at: string; clue_ids: string[];
+}
+export interface ConversationHistory { turns: ConversationTurn[]; before: number | null }
+export interface ConversationResult { turn: ConversationTurn; unlocked_clues: Clue[]; timeline: TimelineEvent[] }
 
 /** 大厅案件列表项（轻量版） */
 export interface CaseListItem {

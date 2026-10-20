@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Case, Clue, DeductionRelation, DeductionResult, QuestioningResult, InvestigationPhase, PlayerNote, SiteType, Theory, VerdictSubmission } from '../types'
+import type { Case, Clue, ConversationResult, DeductionRelation, DeductionResult, QuestioningResult, InvestigationPhase, PlayerNote, SiteType, Theory, VerdictSubmission } from '../types'
 import { api } from '../services/api'
 
 const WORKSPACE_PERSIST_DELAY_MS = 250
@@ -36,6 +36,7 @@ interface InvestigationStore {
   discoverClue: (clueId: string) => Promise<{ clue: Clue; analysis: string } | null>
   deduceClues: (clueIds: string[], relation?: DeductionRelation) => Promise<DeductionResult | null>
   questionWitness: (questionId: string, clueIds: string[]) => Promise<QuestioningResult | null>
+  sendCharacterMessage: (characterId: string, data: { request_id: string; message: string; clue_ids: string[] }) => Promise<ConversationResult | null>
   mergeCaseData: (caseData: Case) => void
   submitTheory: (content: string, verdict?: VerdictSubmission) => Promise<Theory | null>
   requestHint: (area?: string) => Promise<string | null>
@@ -280,6 +281,29 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     await flushWorkspace()
     if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
     return result
+  },
+
+  sendCharacterMessage: async (characterId, data) => {
+    const { investigationId, phase } = get()
+    if (!investigationId || phase === 'case_closed') return null
+    const result = await api.sendCharacterMessage(investigationId, characterId, data)
+    if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
+    set(state => {
+      if (!state.caseData) return state
+      const clues = new Map(state.caseData.clues.map(clue => [clue.id, clue]))
+      result.unlocked_clues.forEach(clue => clues.set(clue.id, clue))
+      const boardClues = [...state.boardClues]
+      result.unlocked_clues.forEach(clue => {
+        if (!boardClues.some(item => item.clueId === clue.id)) {
+          const count = boardClues.length
+          boardClues.push({ clueId: clue.id, x: 48 + (count % 3) * 236, y: 112 + Math.floor(count / 3) * 196 })
+        }
+      })
+      return { caseData: { ...state.caseData, clues: [...clues.values()], timeline: mergeTimeline(state.caseData.timeline, result.timeline) },
+        discoveredClueIds: [...new Set([...state.discoveredClueIds, ...result.unlocked_clues.map(clue => clue.id)])], boardClues }
+    })
+    if (result.unlocked_clues.length) await flushWorkspace()
+    return get().investigationId === investigationId && get().phase !== 'case_closed' ? result : null
   },
 
   questionWitness: async (questionId, clueIds) => {

@@ -7,7 +7,7 @@
  * - 右侧面板：消息气泡 + 输入工具栏
  *   · 绿色气泡 #95ec69 = 自己发送
  *   · 白色气泡 = 对方发送
- * - 调查对话：按人物核对说法，发送已记录证据后获得补充回应
+ * - 人物对话：自由输入问题，可附带已记录证据，关键证词由服务端规则开放
  * - 聊天备份：保留原始消息与取证入口，不显示不能发送的输入框
  *
  * 特殊内容渲染：
@@ -57,7 +57,7 @@ function WeChatRail({ tab, onTab }: { tab: 'chats' | 'discover'; onTab: (t: 'cha
       <div style={s.railAvatar}><SiWechat size={21} color="#07c160" /></div>
       <button type="button" aria-label="聊天" title="聊天" onClick={() => onTab('chats')}
         style={{ ...s.railButton, ...(tab === 'chats' ? s.railButtonActive : {}) }}><Icons.messageSquare size={20} /></button>
-      <button type="button" aria-label="通讯录" title="通讯录" style={s.railButton}><Icons.users size={20} /></button>
+      <button type="button" aria-label="通讯录" title="通讯录" onClick={() => onTab('chats')} style={s.railButton}><Icons.users size={20} /></button>
       <button type="button" aria-label="发现" title="发现" onClick={() => onTab('discover')}
         style={{ ...s.railButton, ...(tab === 'discover' ? s.railButtonActive : {}) }}><Icons.globe size={20} /></button>
       <div style={{ flex: 1 }} />
@@ -286,20 +286,20 @@ export default function ChatApp({ content }: { content: SiteContent }) {
     setRailTab('chats')
   }
 
-  const questions = caseData?.questionings?.filter(question => question.site_type === 'chat') || []
-  const sidebar = <WeChatSidebar questions={questions} blocks={chatBlocks} activePerson={activePerson}
+  const people = caseData?.characters || []
+  const person = people.find(item => item.id === activePerson)
+  const sidebar = <WeChatSidebar people={people} blocks={chatBlocks} activePerson={activePerson}
     activeChat={activeChat} search={searchQuery} onSearch={setSearchQuery}
     onPerson={name => { setActivePerson(name); setActiveChat(null) }}
     onChat={id => { setActiveChat(id); setActivePerson(null) }} />
 
   // ── 聊天视图 ──
   if (railTab === 'chats') {
-    if (activePerson && questions.some(question => question.speaker === activePerson)) {
+    if (person) {
       return <div className="site-light wechat-page has-conversation" style={s.page}>
         <WeChatRail tab="chats" onTab={tab => { handleBackToLobby(); setRailTab(tab) }} />
         {sidebar}
-        <WeChatConversation key={`${investigationId}-${activePerson}`} speaker={activePerson}
-          questions={questions.filter(question => question.speaker === activePerson)} onBack={handleBackToLobby} />
+        <WeChatConversation key={`${investigationId}-${activePerson}`} person={person} onBack={handleBackToLobby} />
       </div>
     }
 
@@ -355,8 +355,8 @@ export default function ChatApp({ content }: { content: SiteContent }) {
               active={active}
               content={content}
               onClueClick={handleClueClick}
-              interviewSpeaker={questions.find(question => question.speaker === accountOwner || senderNames.includes(question.speaker))?.speaker}
-              onInterview={name => { setActivePerson(name); setActiveChat(null) }}
+              interviewSpeaker={people.find(person => person.name === accountOwner || senderNames.includes(person.name))?.name}
+              onInterview={name => { setActivePerson(people.find(person => person.name === name)?.id || null); setActiveChat(null) }}
             />
           </div>
         </div>
