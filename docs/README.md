@@ -1,11 +1,12 @@
 # 暗线开发文档
 
-继续开发从[当前开发计划](development-plan.md)开始。它汇总源码核对、玩法与体验不足、原规划的承接，以及分阶段任务和验收标准；M0/M1 与 M2 的 T08–T11 已完成代码和离线自动验收，生成时间来源已补齐，下一代码任务为 T12 银行主动筛查；真实模型质量、新玩家试玩、原生包及 M3 继续待验收。
+继续开发从[当前开发计划](development-plan.md)开始。M0/M1 与 M2 的 T08–T11 已完成代码和离线自动验收；[最新严格复审](specs/completed-plan-audit-2026-10-20.md)确认旧案仍有内容问题，并修正新生成的来源与提前校验遗漏。当前先在独立作者副本上实施旧案修订，再做新版从零生成抽样，T12银行主动筛查顺延；真实模型质量、新玩家试玩、原生包及 M3 继续待验收。
 
 ## 当前实现与规则
 
 | 文档 | 用途 |
 | --- | --- |
+| [10-20 严格复审与旧案修订方案](specs/completed-plan-audit-2026-10-20.md) | 当前审查结论、确认/排除的问题、生成失败实测与下一优先项 |
 | [已完成计划复审](specs/completed-plan-audit-2026-10-19.md) | M0/M1 承诺、证据、内容修复和未完成边界 |
 | [固定短案与发行种子（T08/T08b）](specs/fixed-short-case.md) | 时间矛盾、替代举证、启动注册及种子边界 |
 | [教程恢复与重看（T09）](specs/tutorial-recovery.md) | 实际进度校准、调查隔离、可选追问、旧案兼容与验收 |
@@ -21,7 +22,8 @@
 | [证据即时同步](specs/evidence-sync-fix.md) | 取证、贴墙、慢保存和恢复的规则 |
 | [固定教程](specs/tutorial-case-rebuild.md) | 教程目标；以最新源码及分层证据验收为准 |
 | [案件记忆](specs/case-generation-memory.md) / [实施记录](specs/case-generation-memory-plan.md) | 本地轻量记忆、去重与标题 |
-| [世界回声](specs/world-echoes.md) / [实施记录](specs/world-echoes-plan.md) | 历史事件可见性与虚拟时间 |
+| [独立案卷与已破旧案回声](specs/case-isolation-and-resolved-echoes.md) | 当前规则：全部姓名避重，回声限已侦破且早于本案的旧案 |
+| [来源记录与网站事实契约](specs/generation-source-and-site-facts.md) | 单一原始正文、网站背景编排及历史真实草稿验证 |
 
 ## 发行与维护
 
@@ -36,6 +38,7 @@
 
 | 文档 | 状态 |
 | --- | --- |
+| [世界回声原规格](specs/world-echoes.md) / [原实施记录](specs/world-echoes-plan.md) | 未破旧案可出现的规则已由当前独立案卷规格取代 |
 | [升级总规格](darkline-upgrade-spec.md) | 初始总体设计与逐轮记录；当前优先级看新开发计划 |
 | [10-01 结构评估](specs/architecture-review-2026-10-01.md) | 可参考；依赖审计与测试数字是当时结果 |
 | [多级联想动画](specs/animated-deduction.md) / [素材](specs/animated-deduction-assets.md) | 机制仍沿用，展示以恢复后的纸卡方案为准 |
