@@ -606,15 +606,16 @@ function MessagesArea({ messages, owner, active, content, onClueClick }: {
   content: SiteContent
   onClueClick: (id: string) => void
 }) {
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const messageListRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const list = messageListRef.current
+    if (list) list.scrollTop = list.scrollHeight
   }, [active.id])
 
   return (
     <div style={s.messagesArea}>
-      <div style={s.msgList}>
+      <div style={s.msgList} ref={messageListRef}>
         {/* System time banner */}
         <div style={s.timeBanner}>
           <span style={s.timeBannerText}>
@@ -729,7 +730,6 @@ function MessagesArea({ messages, owner, active, content, onClueClick }: {
             })}
           </div>
         )}
-        <div ref={bottomRef} />
       </div>
 
       {/* Bottom input bar */}
@@ -756,7 +756,7 @@ function MessagesArea({ messages, owner, active, content, onClueClick }: {
 // ── Styles ──
 const s: Record<string, React.CSSProperties> = {
   page: {
-    height: '100%', display: 'flex', background: '#f5f5f5',
+    height: '100%', minHeight: 0, display: 'flex', background: '#f5f5f5',
     fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif',
   },
 
@@ -1018,7 +1018,7 @@ const s: Record<string, React.CSSProperties> = {
   // Right conversation panel
   rightPanel: {
     flex: 1, display: 'flex', flexDirection: 'column',
-    background: '#f5f5f5', minWidth: 0,
+    background: '#f5f5f5', minWidth: 0, minHeight: 0,
   },
   convHeader: {
     display: 'flex', alignItems: 'center', height: 50,
@@ -1046,10 +1046,10 @@ const s: Record<string, React.CSSProperties> = {
 
   // Messages
   messagesArea: {
-    flex: 1, display: 'flex', flexDirection: 'column',
+    flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
     overflow: 'hidden',
   },
-  msgList: { flex: 1, overflow: 'auto', paddingTop: 12 },
+  msgList: { flex: 1, minHeight: 0, overflow: 'auto', overscrollBehavior: 'contain', paddingTop: 12 },
   timeBanner: { textAlign: 'center', marginBottom: 16 },
   timeBannerText: {
     display: 'inline-block', background: '#cecece', color: '#666',
