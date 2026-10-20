@@ -45,6 +45,14 @@ export interface Character {
   personality: string;
   // Author backgrounds, secrets, alibis and image prompts stay on the server.
   portrait_url?: string;
+  can_chat?: boolean;
+  chat_unavailable_reason?: string;
+}
+
+export interface ConversationSummary {
+  character_id: string;
+  last_message: string;
+  updated_at: string;
 }
 
 // ── 时间线 ──

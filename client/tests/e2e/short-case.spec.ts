@@ -40,6 +40,7 @@ for (const width of [390, 1440]) {
     }
     await page.getByRole('button', { name: '返回调查', exact: true }).click()
     await page.locator('.bf-tab').filter({ hasText: '微信' }).click()
+    await page.getByRole('button', { name: '通讯录', exact: true }).click()
     await page.getByRole('button', { name: '与陈默对话', exact: true }).click()
     const question = page.getByRole('region', { name: '陈默的调查对话', exact: true })
     await question.getByRole('button', { name: '选择证据', exact: true }).click()

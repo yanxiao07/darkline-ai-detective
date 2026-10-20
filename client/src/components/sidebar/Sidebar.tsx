@@ -109,8 +109,6 @@ function ClueList({ caseData }: { caseData: Case }) {
   const { discoveredClueIds } = useInvestigationStore()
   const { showClueDiscovery } = useUIStore()
   const discovered = caseData.clues.filter(c => discoveredClueIds.includes(c.id))
-  const undiscovered = caseData.clues.filter(c => !discoveredClueIds.includes(c.id))
-  const isHard = caseData.difficulty === 'hard'
 
   const handleClick = (clue: typeof caseData.clues[number]) => {
     showClueDiscovery(clue, clue.analysis || '暂无分析')
@@ -123,7 +121,7 @@ function ClueList({ caseData }: { caseData: Case }) {
         <div className="dt-sidebar-empty">
           <Icons.search size={28} strokeWidth={1.5} />
           <strong>尚未发现线索</strong>
-          <span>浏览虚拟网站，点击高亮内容收集证据。</span>
+          <span>阅读各处资料，记录值得核对的事实。</span>
         </div>
       )}
 
@@ -153,29 +151,6 @@ function ClueList({ caseData }: { caseData: Case }) {
         </button>
       ))}
 
-      {undiscovered.length > 0 && discovered.length > 0 && (
-        <section className="dt-sidebar-section">
-          <div className="dt-sidebar-section-head">
-            <span>未发现线索</span>
-            <span>{undiscovered.length}</span>
-            {isHard && <span className="dt-sidebar-warn">自行探索</span>}
-          </div>
-          {undiscovered.map(clue => (
-            <div key={clue.id} className="dt-sidebar-card dt-sidebar-card-locked">
-              <div className="dt-sidebar-card-title">
-                <Icons.lock size={14} />
-                <span>未知线索</span>
-              </div>
-              {!isHard && (
-                <div className="dt-sidebar-meta">
-                  <SiteIcon siteType={clue.site_type} size={13} />
-                  <span>{SITE_CN[clue.site_type] || clue.site_type}</span>
-                </div>
-              )}
-            </div>
-          ))}
-        </section>
-      )}
     </div>
   )
 }

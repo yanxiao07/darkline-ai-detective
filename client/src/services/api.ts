@@ -62,6 +62,8 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  conversations: (invId: string) => request<{ conversations: import('../types').ConversationSummary[] }>(
+    `/investigations/${invId}/conversations`),
   conversation: (invId: string, characterId: string, before?: number) => request<ConversationHistory>(
     `/investigations/${invId}/conversations/${characterId}${before ? `?before=${before}` : ''}`),
   sendCharacterMessage: (invId: string, characterId: string, data: { request_id: string; message: string; clue_ids: string[] }) =>

@@ -9,6 +9,7 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     await page.goto(`/case/tutorial_001?investigation=${id}`)
     await page.getByRole('button', { name: '继续调查', exact: true }).click()
     await page.locator('.dt-site-tile').filter({ hasText: '微信' }).click()
+    await page.getByRole('button', { name: '通讯录', exact: true }).click()
     await page.getByRole('button', { name: '与王建国对话', exact: true }).click()
     const conversation = page.getByRole('region', { name: '王建国的调查对话', exact: true })
     const original = (await conversation.boundingBox())!

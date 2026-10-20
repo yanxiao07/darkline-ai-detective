@@ -1,0 +1,70 @@
+import { expect, test } from '@playwright/test'
+
+for (const width of [320, 768, 1440]) {
+  test(`contacts enter the conversation list only after a message at ${width}px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 })
+    const { investigation_id: id } = await (await request.post('/api/cases/tutorial_001/investigate')).json()
+    await request.post(`/api/investigations/${id}/clues?clue_id=tut_clue_04&analyze=false`)
+    await page.addInitScript(() => sessionStorage.setItem('tutorial_dismissed', '1'))
+    await page.goto(`/case/tutorial_001?investigation=${id}`)
+    await page.getByRole('button', { name: '继续调查', exact: true }).click()
+    await page.locator('.dt-site-tile').filter({ hasText: '微信' }).click()
+    const list = page.getByRole('complementary', { name: '微信会话列表', exact: true })
+    await expect(list).toContainText('聊天备份')
+    await expect(list.getByRole('button', { name: '与小李对话', exact: true })).toHaveCount(0)
+    await expect(list).not.toContainText('取证')
+    await page.getByRole('button', { name: '通讯录', exact: true }).click()
+    await expect(page.getByRole('button', { name: '通讯录', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    if (width === 1440) {
+      await expect.poll(() => page.locator('.wechat-sidebar .wc-avatar img').evaluateAll(images =>
+        images.length === 3 && images.every(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0))).toBe(true)
+      await page.screenshot({ path: 'test-results/wechat-address-book.png' })
+    }
+    await page.getByRole('button', { name: '与小李对话', exact: true }).click()
+    const chat = page.getByRole('region', { name: '小李的调查对话', exact: true })
+    await expect(chat.getByRole('textbox')).toBeEnabled()
+    await page.getByRole('button', { name: '聊天', exact: true }).click()
+    await expect(list.getByRole('button', { name: '与小李对话', exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: '通讯录', exact: true }).click()
+    await page.getByRole('button', { name: '与小李对话', exact: true }).click()
+    await chat.getByRole('textbox').fill('你好，有空聊聊吗？')
+    await expect(chat.locator('.wc-send-button svg')).toHaveCount(0)
+    if (width === 1440) await page.screenshot({ path: 'test-results/wechat-text-send.png' })
+    await chat.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(chat.locator('.wc-reply')).toHaveCount(1)
+    await expect(page.getByRole('button', { name: '聊天', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await chat.getByRole('button', { name: '返回会话列表', exact: true }).click()
+    await expect(list.getByRole('button', { name: '与小李对话', exact: true })).toBeVisible()
+    await expect(list.getByRole('button', { name: '与王建国对话', exact: true })).toHaveCount(0)
+    await page.reload()
+    await expect(list.getByRole('button', { name: '与小李对话', exact: true })).toBeVisible()
+    await expect(list.getByRole('button', { name: '与王建国对话', exact: true })).toHaveCount(0)
+    await page.getByRole('tab', { name: /^线索/ }).click()
+    await expect(page.locator('.dt-sidebar-card-locked')).toHaveCount(0)
+    await expect(page.locator('.dt-clue-card-found')).toHaveCount(1)
+    if (width === 1440) await page.screenshot({ path: 'test-results/wechat-conversation-list.png' })
+    expect(await page.locator('.wechat-page').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  })
+}
+
+test('an unavailable contact has readable history but no live composer or interrogation shortcut', async ({ page, request }) => {
+  const { investigation_id: id } = await (await request.post('/api/cases/tutorial_001/investigate')).json()
+  await page.route('**/api/cases/tutorial_001?*', async route => {
+    const response = await route.fetch()
+    const data = await response.json()
+    data.characters[0].can_chat = false
+    data.characters[0].chat_unavailable_reason = '对方已故，仅可查看历史资料。'
+    await route.fulfill({ response, json: data })
+  })
+  await page.addInitScript(() => sessionStorage.setItem('tutorial_dismissed', '1'))
+  await page.goto(`/case/tutorial_001?investigation=${id}`)
+  await page.getByRole('button', { name: '继续调查', exact: true }).click()
+  await page.locator('.dt-site-tile').filter({ hasText: '微信' }).click()
+  await page.getByRole('button', { name: '通讯录', exact: true }).click()
+  await page.getByRole('button', { name: '查看王建国资料', exact: true }).click()
+  const chat = page.getByRole('region', { name: '王建国的调查对话', exact: true })
+  await expect(chat).toContainText('对方已故')
+  await expect(chat.getByRole('textbox')).toHaveCount(0)
+  await expect(chat.getByRole('button', { name: '发送', exact: true })).toHaveCount(0)
+  await expect(chat).not.toContainText('你们可以开始聊天了')
+})

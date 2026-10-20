@@ -39,7 +39,7 @@
 .wc-composer-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .wc-attach-button,.wc-send-button{display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 12px;cursor:pointer;border-radius:4px;font-size:12px;min-height:36px}
 .wc-attach-button{border:1px solid #d4ded7;color:#41624e;background:#f4f8f5}.wc-attach-button>span{font-size:10px;color:#737f76}
-.wc-send-button{background:var(--wc-green);color:#fff;border:1px solid var(--wc-green);min-width:100px}
+.wc-send-button{background:#07c160;color:#fff;border:1px solid #07c160;min-width:68px;min-height:30px;padding:5px 16px;border-radius:4px}
 .wc-send-button:disabled{background:#e3e9e5;border-color:#dce3de;color:#87988c;cursor:default}
 .wc-attachments{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px}.wc-attachments>span{display:flex;align-items:center;gap:4px;padding:4px 7px;background:#edf3ee;border:1px solid #d7e5da;border-radius:3px;font-size:10px;color:#496452}
 .wc-attachments button{padding:0 3px;border:0;background:transparent;font-size:14px;color:#566c5e;cursor:pointer}

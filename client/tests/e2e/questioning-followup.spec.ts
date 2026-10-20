@@ -15,6 +15,7 @@ for (const width of [390, 1440]) {
       const briefing = page.getByRole('button', { name: '继续调查', exact: true })
       if (await briefing.isVisible()) await briefing.click()
       await tile.click()
+      await page.getByRole('button', { name: '通讯录', exact: true }).click()
       await page.getByRole('button', { name: '与张伟对话', exact: true }).click()
     }
     await page.goto(`/case/tutorial_001?investigation=${id}`)
@@ -49,6 +50,7 @@ for (const width of [390, 1440]) {
     await expect(page.locator('.dt-sidebar-count').first()).toHaveText('5/12')
     await page.screenshot({ path: `test-results/preview-followup-${width}.png` })
     await page.reload()
+    await page.getByRole('button', { name: '通讯录', exact: true }).click()
     await page.getByRole('button', { name: '与张伟对话', exact: true }).click()
     await expect(panel.getByRole('status')).toContainText('补充证词 · 已记录')
     await expect(panel.getByRole('button', { name: '查看线索 张伟的补充证词', exact: true })).toHaveCount(0)

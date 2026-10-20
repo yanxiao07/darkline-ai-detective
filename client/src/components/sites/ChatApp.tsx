@@ -21,7 +21,8 @@ import React, { useState, useRef, useEffect } from 'react'
 import { SiWechat } from 'react-icons/si'
 import { useInvestigationStore, useUIStore } from '../../stores/investigationStore'
 import { Icons } from '../ui/icons'
-import type { SiteContent, SiteContentBlock } from '../../types'
+import type { SiteContent, SiteContentBlock, ConversationSummary } from '../../types'
+import { api } from '../../services/api'
 import SiteImage from './SiteImage'
 import { WeChatSidebar } from './WeChatSidebar'
 import { WeChatConversation } from './WeChatConversation'
@@ -51,13 +52,14 @@ function chatDisplayName(block: SiteContentBlock): string {
 // Parse sticker markers [贴纸: xxx] and [转账: xxx] in messages
 type ParsedPart = { type: 'text' | 'sticker' | 'transaction'; content: string }
 
-function WeChatRail({ tab, onTab }: { tab: 'chats' | 'discover'; onTab: (t: 'chats' | 'discover') => void }) {
+type WeChatTab = 'chats' | 'contacts' | 'discover'
+function WeChatRail({ tab, onTab }: { tab: WeChatTab; onTab: (t: WeChatTab) => void }) {
   return (
     <nav style={s.navRail} aria-label="微信功能栏">
       <div style={s.railAvatar}><SiWechat size={21} color="#07c160" /></div>
-      <button type="button" aria-label="聊天" title="聊天" onClick={() => onTab('chats')}
+      <button type="button" aria-label="聊天" title="聊天" aria-pressed={tab === 'chats'} onClick={() => onTab('chats')}
         style={{ ...s.railButton, ...(tab === 'chats' ? s.railButtonActive : {}) }}><Icons.messageSquare size={20} /></button>
-      <button type="button" aria-label="通讯录" title="通讯录" onClick={() => onTab('chats')} style={s.railButton}><Icons.users size={20} /></button>
+      <button type="button" aria-label="通讯录" title="通讯录" aria-pressed={tab === 'contacts'} onClick={() => onTab('contacts')} style={{ ...s.railButton, ...(tab === 'contacts' ? s.railButtonActive : {}) }}><Icons.users size={20} /></button>
       <button type="button" aria-label="发现" title="发现" onClick={() => onTab('discover')}
         style={{ ...s.railButton, ...(tab === 'discover' ? s.railButtonActive : {}) }}><Icons.globe size={20} /></button>
       <div style={{ flex: 1 }} />
@@ -260,12 +262,29 @@ function TransactionCard({ active }: { active: { metadata?: Record<string, strin
 export default function ChatApp({ content }: { content: SiteContent }) {
   const { caseData, investigationId } = useInvestigationStore()
   const { showClueDiscovery } = useUIStore()
-  const [railTab, setRailTab] = useState<'chats' | 'discover'>('chats')
+  const [railTab, setRailTab] = useState<WeChatTab>('chats')
+  const [conversations, setConversations] = useState<ConversationSummary[]>([])
+  const [summaryError, setSummaryError] = useState(false)
+  const [summaryAttempt, setSummaryAttempt] = useState(0)
   const [activeChat, setActiveChat] = useState<string | null>(null)
   const [activePerson, setActivePerson] = useState<string | null>(null)
   const [momentsAuthor, setMomentsAuthor] = useState<string | null>(null)
   const [momentsScroll, setMomentsScroll] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
+  const mergeConversations = (items: ConversationSummary[], current: ConversationSummary[]) =>
+    [...new Map([...items, ...current].map(item => [item.character_id, item])).values()]
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  useEffect(() => {
+    let cancelled = false
+    if (investigationId) api.conversations(investigationId).then(result => {
+      if (!cancelled) { setConversations(current => mergeConversations(result.conversations, current)); setSummaryError(false) }
+    }).catch(() => { if (!cancelled) setSummaryError(true) })
+    return () => { cancelled = true }
+  }, [investigationId, summaryAttempt])
+  const activity = (summary: ConversationSummary) => {
+    setConversations(current => mergeConversations(current, [summary]))
+    setRailTab('chats')
+  }
 
   const blocks = content.content_blocks
   // 聊天与会话分离：会话列表只含聊天，朋友圈从"发现"进入（与真实微信一致）
@@ -288,18 +307,19 @@ export default function ChatApp({ content }: { content: SiteContent }) {
 
   const people = caseData?.characters || []
   const person = people.find(item => item.id === activePerson)
-  const sidebar = <WeChatSidebar people={people} blocks={chatBlocks} activePerson={activePerson}
+  const sidebar = <WeChatSidebar people={people} mode={railTab === 'contacts' ? 'contacts' : 'chats'} conversations={conversations} blocks={chatBlocks} activePerson={activePerson}
     activeChat={activeChat} search={searchQuery} onSearch={setSearchQuery}
     onPerson={name => { setActivePerson(name); setActiveChat(null) }}
-    onChat={id => { setActiveChat(id); setActivePerson(null) }} />
+    onChat={id => { setActiveChat(id); setActivePerson(null) }}
+    syncError={summaryError} onRetry={() => setSummaryAttempt(value => value + 1)} />
 
   // ── 聊天视图 ──
-  if (railTab === 'chats') {
+  if (railTab === 'chats' || railTab === 'contacts') {
     if (person) {
       return <div className="site-light wechat-page has-conversation" style={s.page}>
-        <WeChatRail tab="chats" onTab={tab => { handleBackToLobby(); setRailTab(tab) }} />
+        <WeChatRail tab={railTab} onTab={tab => { handleBackToLobby(); setRailTab(tab) }} />
         {sidebar}
-        <WeChatConversation key={`${investigationId}-${activePerson}`} person={person} onBack={handleBackToLobby} />
+        <WeChatConversation key={`${investigationId}-${activePerson}`} person={person} onBack={handleBackToLobby} onActivity={activity} />
       </div>
     }
 
@@ -334,7 +354,7 @@ export default function ChatApp({ content }: { content: SiteContent }) {
 
       return (
         <div className="site-light wechat-page has-conversation" style={s.page}>
-          <WeChatRail tab="chats" onTab={tab => { handleBackToLobby(); setRailTab(tab) }} />
+          <WeChatRail tab={railTab} onTab={tab => { handleBackToLobby(); setRailTab(tab) }} />
           {sidebar}
 
           {/* Right conversation panel */}
@@ -344,7 +364,7 @@ export default function ChatApp({ content }: { content: SiteContent }) {
               <button type="button" aria-label="返回会话列表" style={s.backBtn} onClick={() => setActiveChat(null)}><Icons.arrowLeft size={18} /></button>
               <div style={s.convTitleBlock}>
                 <div style={s.convName}>{chatDisplayName(active)}</div>
-                <div style={s.convSub}>{messages.length} 条记录 · {active.linked_clue_ids.length} 条线索 · 本地聊天备份</div>
+                <div style={s.convSub}>{messages.length} 条记录 · 本地聊天备份</div>
               </div>
               <button type="button" aria-label="会话设置" title="会话设置" style={s.convMenu}><Icons.settings size={16} /></button>
             </div>
@@ -355,8 +375,9 @@ export default function ChatApp({ content }: { content: SiteContent }) {
               active={active}
               content={content}
               onClueClick={handleClueClick}
-              interviewSpeaker={people.find(person => person.name === accountOwner || senderNames.includes(person.name))?.name}
-              onInterview={name => { setActivePerson(people.find(person => person.name === name)?.id || null); setActiveChat(null) }}
+              interviewSpeaker={(people.find(person => person.can_chat !== false && person.name === active.metadata?.participants)
+                || people.find(person => person.can_chat !== false && person.name === accountOwner))?.name}
+              onInterview={name => { setActivePerson(people.find(person => person.can_chat !== false && person.name === name)?.id || null); setActiveChat(null); setRailTab('contacts') }}
             />
           </div>
         </div>
@@ -366,13 +387,13 @@ export default function ChatApp({ content }: { content: SiteContent }) {
     // 会话列表视图
     return (
       <div className="site-light wechat-page" style={s.page}>
-        <WeChatRail tab="chats" onTab={setRailTab} />
+        <WeChatRail tab={railTab} onTab={setRailTab} />
         {sidebar}
 
         {/* Right empty state */}
         <div className="wechat-empty" style={s.rightEmpty}>
           <div style={s.emptyIcon}><SiWechat size={30} color="#07c160" /></div>
-          <div style={{ fontSize: 14, color: '#777', fontWeight: 600 }}>选择一个聊天开始调查</div>
+          <div style={{ fontSize: 14, color: '#777', fontWeight: 600 }}>{railTab === 'contacts' ? '选择联系人查看资料或发消息' : '选择聊天记录，或从通讯录发起对话'}</div>
           <div style={{ fontSize: 12, color: '#aaa', marginTop: 6 }}>聊天记录会保留原始时间线</div>
         </div>
       </div>
