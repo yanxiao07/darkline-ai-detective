@@ -8,6 +8,8 @@ from datetime import date
 
 from src.db.engine import async_session
 from src.services.world_echo_service import WorldEcho, WorldEchoService
+from src.models.case import Clue
+from src.domain.source_records import compile_source_blocks
 
 original_lifespan = app.router.lifespan_context
 
@@ -47,6 +49,11 @@ async def contact_story_lifespan(application):
                         target_time_period=case.time_period, available_authors=[case.characters[0].name])
                     if block:
                         site.content_blocks.append(block)
+                bank_record = Clue(site_type='bank', title='未载明余额的银行记录',
+                    description='2024-03-12 09:30，银行只确认转出50万元，余额未载明。')
+                case.clues.append(bank_record)
+                next(site for site in case.sites if site.site_type == 'bank').content_blocks.extend(
+                    compile_source_blocks([bank_record]))
                 await store.save_case(db, case)
         yield
 

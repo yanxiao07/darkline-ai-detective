@@ -29,3 +29,16 @@ test('solved-case background is readable in moments without becoming a contact o
   await expect(page.getByText(/警方已确认旧案人物涉嫌本案，案件已侦破/)).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('canonical text receipts remain readable without fabricated account balances', async ({ page, request }, testInfo) => {
+  const { investigation_id: id } = await (await request.post('/api/cases/test_resolved_echoes/investigate')).json()
+  await page.addInitScript(() => sessionStorage.setItem('tutorial_dismissed', '1'))
+  await page.goto(`/case/test_resolved_echoes?investigation=${id}`)
+  await page.getByRole('button', { name: '继续调查', exact: true }).click()
+  await page.locator('.dt-site-tile').filter({ hasText: '银行' }).click()
+  await expect(page.getByRole('cell', { name: '2024-03-12 09:30，银行只确认转出50万元，余额未载明。', exact: true })).toHaveAttribute('colspan', '7')
+  await expect(page.getByText('¥ 48,236.50', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('异常标记', { exact: true })).toHaveCount(0)
+  await page.getByRole('cell', { name: '2024-03-12 09:30，银行只确认转出50万元，余额未载明。', exact: true }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('canonical-bank-record.png') })
+})

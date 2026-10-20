@@ -59,7 +59,7 @@ export default function BankRecords({ content }: { content: SiteContent }) {
           <div style={s.acctInfo}>
             <span style={{ color: '#888', fontSize: 12 }}>欢迎您，调查员</span>
             <span style={{ color: '#333', fontSize: 13, fontWeight: 600, marginLeft: 12 }}>
-              上次登录: 2023-11-14 09:32:18
+              本次调查：资料查阅模式
             </span>
             <span style={s.securityBadge}><Icons.lock size={12} />U盾已连接</span>
           </div>
@@ -102,12 +102,11 @@ export default function BankRecords({ content }: { content: SiteContent }) {
 
           <div style={s.accountStrip}>
             <div>
-              <div style={s.accountLabel}>人民币活期账户</div>
-              <div style={s.accountNumber}>6225 **** **** 8127</div>
+              <div style={s.accountLabel}>当前查阅范围</div>
+              <div style={s.accountNumber}>调阅记录副本</div>
             </div>
-            <div style={s.accountMetric}><span>可用余额</span><strong>¥ 48,236.50</strong></div>
-            <div style={s.accountMetric}><span>本月支出</span><strong style={{ color: '#d9534f' }}>¥ 12,840.00</strong></div>
-            <div style={s.accountMetric}><span>异常标记</span><strong>{content.content_blocks.filter(b => b.linked_clue_ids.length > 0).length}</strong></div>
+            <div style={s.accountMetric}><span>记录分组</span><strong>{content.content_blocks.length}</strong></div>
+            <div style={s.accountMetric}><span>账户信息</span><strong>以原始记录为准</strong></div>
           </div>
 
           {content.content_blocks.map(block => (
@@ -195,6 +194,11 @@ function TransactionTable({ block }: { block: SiteContentBlock }) {
           // 制表符分隔的行可能包含空字段（如消费记录没有对方账户），
           // 混用 \s{2,} 会把连续两个 \t 当作一个分隔符吞掉空字段，导致整行左移。
           const parts = line.includes('\t') ? line.split('\t') : line.split(/\s{2,}/)
+          if (parts.length < 7) return (
+            <tr key={i} style={s.tr}>
+              <td colSpan={7} style={{ ...s.td, whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>{line}</td>
+            </tr>
+          )
           const amount = parts[4] || '-'
           const isDebit = amount.includes('-') || parts[1]?.includes('支出') || parts[1]?.includes('转出')
           return (
