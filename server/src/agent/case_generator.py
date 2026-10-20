@@ -22,6 +22,7 @@
 import json
 import asyncio
 import time
+import logging
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
@@ -212,10 +213,20 @@ class CaseGenerator:
         """
         llm = self.llm.bind(max_tokens=max_tokens) if max_tokens is not None else self.llm
         started = time.perf_counter()
-        resp = await llm.ainvoke([
-            SystemMessage(content=system),
-            HumanMessage(content=user),
-        ])
+        self.current_step = stage
+        metadata = {'run_id': getattr(self, 'run_id', None), 'step': stage,
+                    'attempt': getattr(self, 'generation_attempt', 1)}
+        try:
+            resp = await llm.ainvoke([
+                SystemMessage(content=system), HumanMessage(content=user),
+            ], config={'metadata': metadata})
+        except Exception as error:
+            duration_ms = round((time.perf_counter() - started) * 1000, 1)
+            self.stage_usage.append({'stage': stage, 'input_tokens': 0, 'output_tokens': 0,
+                'total_tokens': 0, 'duration_ms': duration_ms, 'usage_source': 'unavailable', 'status': 'failed'})
+            logging.getLogger(__name__).warning(json.dumps({'event': 'generation.model_failed', **metadata,
+                'duration_ms': duration_ms, 'error_type': type(error).__name__}))
+            raise
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
         usage = extract_usage(resp) or {}
         self.stage_usage.append({
@@ -224,7 +235,11 @@ class CaseGenerator:
             "output_tokens": usage.get("output_tokens", 0),
             "total_tokens": usage.get("total_tokens", 0),
             "duration_ms": duration_ms,
+            "usage_source": "provider" if usage else "unavailable",
+            "status": "completed",
         })
+        logging.getLogger(__name__).info(json.dumps({'event': 'generation.model_completed', **metadata,
+            'duration_ms': duration_ms, 'total_tokens': usage.get('total_tokens')}))
         return content_to_text(resp.content)
 
     async def _load_previous_cases(self) -> dict:
@@ -316,6 +331,7 @@ class CaseGenerator:
 
         # ── 第1步：案件骨架（按难度调整剧情复杂度 + 随机种子增加多样性） ──
         self.stage_usage = []
+        self.provenance_draft = None
         import random as _random
         random_seed = _random.randint(1, 99999)
         system_skel = SYSTEM_SKELETON.replace("{difficulty}", diff_value)
@@ -500,7 +516,8 @@ class CaseGenerator:
                     + f'\n仅重新生成线索阶段，保持上述骨架、人物、时间线不变。输出完整 JSON 对象，包含至少{clue_count}条基础线索及 deductions、questionings、timeline_sources。'
                     + '只使用列明的已有站点和人物；补全缺失配方字段与引用，不降低难度，不把隐藏结果塞入基础记录。'
                 )
-                logger.warning('Retrying rejected clue draft: %s', '; '.join(self.clue_draft_issues))
+                logger.warning(json.dumps({'event': 'generation.clue_retry', 'run_id': getattr(self, 'run_id', None),
+                    'issues': self.clue_draft_issues}, ensure_ascii=False))
 
         self.current_step = 'timeline_sources'
         self.provenance_draft = {
@@ -526,7 +543,8 @@ class CaseGenerator:
                 for item in approved:
                     unique.setdefault(item['event_key'], item)
                 timeline = self._bind_timeline_sources(list(unique.values()), timeline, clues)
-                logger.warning('Discarded invalid timeline source proposals: %s', '; '.join(error.issues))
+                logger.warning(json.dumps({'event': 'generation.sources_filtered', 'run_id': getattr(self, 'run_id', None),
+                    'retained': len(unique), 'issues': error.issues}, ensure_ascii=False))
             else:
                 repair_context = {
                     'issues': error.issues,
@@ -683,6 +701,7 @@ class CaseGenerator:
         }
         totals["total_tokens"] = totals["input_tokens"] + totals["output_tokens"]
         case.generation_usage = {"stages": self.stage_usage, "totals": totals}
+        self.current_step = 'case_validation'
         validate_case(case, generated=True)
         return case
 

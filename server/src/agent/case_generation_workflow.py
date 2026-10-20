@@ -2,11 +2,16 @@
 from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from typing import Any, TypedDict
+import asyncio
+import json
+import logging
+import uuid
 
 from langgraph.graph import END, START, StateGraph
 
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.models.case import Case, CrimeType, Difficulty
+from src.services.generation_diagnostics import GenerationJournal
 
 
 class GenerationStage(StrEnum):
@@ -26,7 +31,12 @@ class GenerationState(TypedDict, total=False):
     stage_history: list[GenerationStage]
     failed_stage: GenerationStage
     error: str | None
+    error_type: str
+    validation_issues: list[str]
     usage: dict | None
+    failed_step: str
+    attempts: int
+    run_id: str
 
 
 Publisher = Callable[..., Awaitable[Case]]
@@ -37,9 +47,10 @@ class CaseGenerationWorkflow:
 
     MAX_GENERATION_ATTEMPTS = 2
 
-    def __init__(self, generator: Any, publisher: Publisher):
+    def __init__(self, generator: Any, publisher: Publisher, *, journal: GenerationJournal | None = None):
         self.generator = generator
         self.publisher = publisher
+        self.journal = journal
         self.graph = self._build_graph()
 
     @staticmethod
@@ -67,30 +78,57 @@ class CaseGenerationWorkflow:
             ],
             "failed_stage": failed_stage,
             "error": str(error),
+            "error_type": type(error).__name__,
+            "validation_issues": error.issues if isinstance(error, CaseValidationError) else [],
         }
 
     async def _generate(self, state: GenerationState) -> dict[str, object]:
         last_error: Exception | None = None
-        for _ in range(self.MAX_GENERATION_ATTEMPTS):
+        usage = []
+        for attempt in range(1, self.MAX_GENERATION_ATTEMPTS + 1):
+            self.generator.generation_attempt = attempt
             try:
                 case = await self.generator.generate_case(
                     difficulty=state["difficulty"],
                     crime_type=state.get("crime_type"),
                     db=state.get("db"),
                 )
-                break
+            except CaseValidationError as error:
+                usage.extend({**row, 'attempt': attempt} for row in getattr(self.generator, 'stage_usage', []))
+                failure = self._record_failure(
+                    {**state, 'stage_history': [*state.get('stage_history', []), GenerationStage.GENERATING]},
+                    GenerationStage.VALIDATING, error,
+                )
+                return {**failure, 'failed_step': getattr(self.generator, 'current_step', 'case_validation'),
+                        'attempts': attempt, 'usage': self._usage(usage)}
             except Exception as error:
                 last_error = error
+                usage.extend({**row, 'attempt': attempt} for row in getattr(self.generator, 'stage_usage', []))
+            else:
+                usage.extend({**row, 'attempt': attempt} for row in getattr(self.generator, 'stage_usage', []))
+                if usage:
+                    case.generation_usage = self._usage(usage)
+                break
         else:
             assert last_error is not None
-            return self._record_failure(state, GenerationStage.GENERATING, last_error)
+            return {**self._record_failure(state, GenerationStage.GENERATING, last_error),
+                    'failed_step': getattr(self.generator, 'current_step', 'model_request'),
+                    'attempts': self.MAX_GENERATION_ATTEMPTS, 'usage': self._usage(usage)}
 
         return {
             **self._record_stage(state, GenerationStage.GENERATING),
             "case": case,
-            "usage": getattr(self.generator, "stage_usage", None) and case.generation_usage,
+            "usage": case.generation_usage,
+            "attempts": attempt,
             "error": None,
         }
+
+    @staticmethod
+    def _usage(rows: list[dict]) -> dict | None:
+        if not rows:
+            return None
+        return {'stages': rows, 'totals': {key: sum(row.get(key, 0) for row in rows)
+                for key in ['input_tokens', 'output_tokens', 'total_tokens', 'duration_ms']}}
 
     async def _validate(self, state: GenerationState) -> dict[str, object]:
         try:
@@ -143,11 +181,22 @@ class CaseGenerationWorkflow:
         crime_type: CrimeType | None = None,
         db: Any = None,
     ) -> GenerationState:
+        run_id = uuid.uuid4().hex
+        self.generator.run_id = run_id
         result = await self.graph.ainvoke({
             "difficulty": difficulty,
             "crime_type": crime_type,
             "db": db,
             "stage_history": [],
             "error": None,
+            "run_id": run_id,
         })
+        if self.journal:
+            try:
+                await asyncio.to_thread(self.journal.write, run_id, result,
+                                        getattr(self.generator, 'provenance_draft', None))
+            except Exception:
+                logging.getLogger(__name__).warning(json.dumps({'event': 'generation.journal_unavailable', 'run_id': run_id}))
+        logging.getLogger(__name__).info(json.dumps({'event': 'generation.finished', 'run_id': run_id,
+            'stage': str(result.get('stage')), 'failed_step': result.get('failed_step'), 'attempts': result.get('attempts')}))
         return result

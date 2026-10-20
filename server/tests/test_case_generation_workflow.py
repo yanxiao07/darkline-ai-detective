@@ -8,6 +8,7 @@ from src.agent.case_generation_workflow import (
     GenerationStage,
 )
 from src.models.case import Difficulty
+from src.domain.case_validator import CaseValidationError
 from tests.test_case_validator import make_case
 from tests.test_deduction_validation import make_generated_case
 
@@ -119,6 +120,36 @@ def test_workflow_retries_transient_generation_failure_before_failing():
     assert state["stage"] == GenerationStage.COMPLETED
     assert generator.calls == 2
     assert published == [case.id]
+
+
+def test_exhausted_validation_failure_does_not_regenerate_the_entire_story():
+    class RejectedGenerator(StubGenerator):
+        current_step = 'timeline_sources'
+        async def generate_case(self, **kwargs):
+            self.calls += 1
+            raise CaseValidationError(['timeline[14] timestamp must appear verbatim in the source excerpt'])
+    generator = RejectedGenerator(None)
+    published = []
+    state = asyncio.run(CaseGenerationWorkflow(generator, recording_publisher(published)).run(difficulty=Difficulty.EASY))
+    assert generator.calls == 1 and published == []
+    assert state['failed_stage'] == GenerationStage.VALIDATING
+    assert state['failed_step'] == 'timeline_sources'
+
+
+def test_attempt_usage_is_accumulated_instead_of_losing_failed_attempt_cost():
+    class CostedGenerator(StubGenerator):
+        async def generate_case(self, **kwargs):
+            self.calls += 1
+            self.stage_usage = [{'stage': 'skeleton', 'input_tokens': 10, 'output_tokens': 5,
+                                 'total_tokens': 15, 'duration_ms': 20}]
+            if self.calls == 1:
+                raise TimeoutError('transient model failure')
+            return self.case
+    case = make_generated_case()
+    state = asyncio.run(CaseGenerationWorkflow(CostedGenerator(case), recording_publisher([])).run(difficulty=Difficulty.EASY))
+    assert state['stage'] == GenerationStage.COMPLETED
+    assert state['case'].generation_usage['totals']['total_tokens'] == 30
+    assert [row['attempt'] for row in state['case'].generation_usage['stages']] == [1, 2]
 
 
 def test_workflow_refuses_to_publish_an_otherwise_valid_case_without_deductions():

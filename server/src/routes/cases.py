@@ -27,9 +27,12 @@ router = APIRouter(prefix="/api/cases", tags=["cases"])
 
 
 def build_case_generation_workflow() -> CaseGenerationWorkflow:
+    from src.config import settings
+    from src.services.generation_diagnostics import GenerationJournal
     return CaseGenerationWorkflow(
         generator=CaseGenerator(),
         publisher=case_service.save_case,
+        journal=GenerationJournal(settings.data_dir / 'generation_runs'),
     )
 
 
@@ -87,6 +90,7 @@ async def generate_case(req: GenerateCaseRequest, db: AsyncSession = Depends(get
             detail={
                 "stage": str(state.get("failed_stage", GenerationStage.GENERATING)),
                 "message": state.get("error") or "Case generation failed",
+                **{key: state[key] for key in ['run_id', 'failed_step', 'usage'] if state.get(key) is not None},
             },
         )
 
