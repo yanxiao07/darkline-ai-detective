@@ -1,0 +1,43 @@
+import asyncio
+import json
+
+import pytest
+
+from src.domain.case_validator import CaseValidationError, validate_case
+from src.models.case import Difficulty
+from tests.test_generation_recipe_gate import offline_generator
+from tests.test_deduction_validation import make_generated_case
+
+
+def generator_with_wrong_event_time(*, always_wrong=False):
+    generator, calls, prompts = offline_generator()
+    original = generator._agenerate
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        stage = kwargs.get('stage')
+        if stage == 'clues' or always_wrong and stage == 'clues:provenance-repair':
+            payload = json.loads(raw)
+            quote = payload['clues'][0]['description'].split('2026-10-19')[0].strip()
+            payload['timeline_sources'][0]['source_excerpt'] = quote
+            return json.dumps(payload)
+        return raw
+    generator._agenerate = generate
+    return generator, calls, prompts
+
+
+def test_bad_discovery_time_mapping_gets_one_guided_repair_before_website_generation():
+    generator, calls, prompts = generator_with_wrong_event_time()
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert validate_case(case, generated=True) == []
+    assert calls.count('clues:provenance-repair') == 1
+    assert calls.index('clues:provenance-repair') < next(i for i, stage in enumerate(calls) if stage.startswith('site:'))
+    assert 'timestamp' in prompts['clues:provenance-repair']
+    assert case.clues[0].description == make_generated_case().clues[0].description
+
+
+def test_failed_provenance_repair_is_bounded_and_cannot_publish_or_call_websites():
+    generator, calls, _ = generator_with_wrong_event_time(always_wrong=True)
+    with pytest.raises(CaseValidationError, match='timestamp'):
+        asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert calls.count('clues:provenance-repair') == 1
+    assert not any(stage.startswith('site:') for stage in calls)

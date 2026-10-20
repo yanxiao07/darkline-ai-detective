@@ -32,6 +32,7 @@ from src.agent.prompts.case_generation import (
     SYSTEM_CHARACTERS, USER_CHARACTERS,
     SYSTEM_TIMELINE, USER_TIMELINE,
     SYSTEM_CLUES, USER_CLUES,
+    SYSTEM_TIME_SOURCES_REPAIR,
     SYSTEM_SITE_CONTENT, USER_SITE_CONTENT,
     SYSTEM_VALIDATE, USER_VALIDATE,
     SYSTEM_TITLE, USER_TITLE,
@@ -522,7 +523,26 @@ class CaseGenerator:
         budget_issues.extend(questioning_issues(clues, deductions, questionings))
         if budget_issues:
             raise CaseValidationError(budget_issues)
-        timeline = self._bind_timeline_sources(timeline_sources_raw, timeline, clues)
+        try:
+            timeline = self._bind_timeline_sources(timeline_sources_raw, timeline, clues)
+        except CaseValidationError as error:
+            # One bounded reference-only repair: never rewrite source facts to fit author events.
+            repaired = _parse_json_response(await self._agenerate(
+                SYSTEM_TIME_SOURCES_REPAIR,
+                json.dumps({
+                    'issues': error.issues,
+                    'timeline': [{'event_key': f'event_{index + 1:03d}', 'timestamp': event.timestamp,
+                        'description': event.description, 'confirmed': event.confirmed}
+                        for index, event in enumerate(timeline)],
+                    'clues': [{'title': clue.title, 'description': clue.description} for clue in clues],
+                    'timeline_sources': timeline_sources_raw,
+                }, ensure_ascii=False),
+                max_tokens=self._stage_budget('validate', difficulty),
+                stage='clues:provenance-repair',
+            ))
+            if not isinstance(repaired, dict):
+                raise CaseValidationError(['timeline provenance repair must return a JSON object'])
+            timeline = self._bind_timeline_sources(repaired.get('timeline_sources'), timeline, clues)
 
         # ── 事后验证：检查每个 relevant_site 是否有足够线索 ──
         import logging

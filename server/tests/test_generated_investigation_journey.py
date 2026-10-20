@@ -29,7 +29,7 @@ def test_new_generated_content_is_rejected_before_website_generation(broken, mes
 
     async def generate(system, user, **kwargs):
         raw = await original(system, user, **kwargs)
-        if kwargs.get('stage') != 'clues':
+        if kwargs.get('stage') not in ('clues', 'clues:provenance-repair'):
             return raw
         data = json.loads(raw)
         question = data['questionings'][0]
