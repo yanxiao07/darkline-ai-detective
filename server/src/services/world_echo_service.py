@@ -1,6 +1,5 @@
 """Spoiler-safe, virtual-time historical echoes for newly generated cases."""
 from datetime import date
-import json
 from pathlib import Path
 import re
 from typing import Literal
@@ -14,7 +13,7 @@ from src.services.case_memory_service import CaseMemoryService
 
 
 class WorldEcho(BaseModel):
-    """The only historical-case representation allowed into site prompts."""
+    """Public historical facts for compiled background, never current-story prompts."""
 
     case_id: str
     title: str
@@ -52,6 +51,22 @@ class WorldEchoService:
             return None
 
     @staticmethod
+    def latest_case_date(case: Case) -> date | None:
+        """A solved report cannot precede a known later event in its own dossier."""
+        start = WorldEchoService.parse_virtual_start(case.time_period)
+        if start is None:
+            return None
+        dates = [start]
+        texts = [case.time_period, *(event.timestamp for event in case.timeline if event.confirmed)]
+        for text in texts:
+            for groups in re.findall(r'(\d{4})[-年](\d{1,2})[-月](\d{1,2})(?:日|\b)', text):
+                try:
+                    dates.append(date(*(int(part) for part in groups)))
+                except ValueError:
+                    return None
+        return max(dates)
+
+    @staticmethod
     def _short(value: str, limit: int) -> str:
         return " ".join((value or "").split())[:limit]
 
@@ -82,11 +97,9 @@ class WorldEchoService:
             source_cases.append((self.case_id_from_path(path), case))
         return source_cases
 
-    def _build_echo(self, case_id: str, case: Case, source_date: date,
-                    *, resolved: bool) -> WorldEcho:
+    def _build_echo(self, case_id: str, case: Case, source_date: date) -> WorldEcho:
         title = self._short(case.title, 48)
-        state: Literal["ongoing", "resolved"] = "resolved" if resolved else "ongoing"
-        perpetrator = self._short(case.solution.perpetrator, 48) if resolved else ""
+        perpetrator = self._short(case.solution.perpetrator, 48)
         return WorldEcho(
             case_id=case_id,
             title=title,
@@ -95,16 +108,13 @@ class WorldEchoService:
             briefing=self._short(case.briefing, 140),
             source_time_period=self._short(case.time_period, 48),
             source_date=source_date,
-            state=state,
-            public_question=(
-                f"《{title}》仍在调查中，公众正围绕已公开信息讨论。"
-                if not resolved else f"《{title}》的后续处理引发市民讨论。"
-            ),
+            state='resolved',
+            public_question=f"《{title}》的后续处理引发市民讨论。",
             perpetrator=perpetrator or None,
             official_outcome=(
                 f"警方已确认{perpetrator}涉嫌本案，案件已侦破。"
                 if perpetrator else "警方已确认案件侦破。"
-            ) if resolved else None,
+            ),
         )
 
     async def recent_echoes(self, db, *, target_time_period: str,
@@ -119,21 +129,13 @@ class WorldEchoService:
         for case_id, case in self._source_cases():
             if case_id == exclude_case_id or case_id not in solved_case_ids:
                 continue
-            source_date = self.parse_virtual_start(case.time_period)
+            source_date = self.latest_case_date(case)
             if source_date is None or source_date >= target_date:
                 continue
-            resolved.append(self._build_echo(case_id, case, source_date, resolved=True))
+            resolved.append(self._build_echo(case_id, case, source_date))
 
         resolved.sort(key=lambda echo: echo.source_date, reverse=True)
         return resolved[:2]
-
-    @staticmethod
-    def render_for_prompt(echoes: list[WorldEcho]) -> str:
-        """Serialize only the visibility-filtered contract for an LLM site prompt."""
-        return json.dumps(
-            [echo.model_dump(mode="json") for echo in echoes],
-            ensure_ascii=False,
-        )
 
     @staticmethod
     def background_block(echo: WorldEcho, site_type: SiteType, *, target_time_period: str,

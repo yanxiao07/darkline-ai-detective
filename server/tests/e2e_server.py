@@ -4,8 +4,10 @@ from src.routes import investigations
 from src.services import conversation_service
 from contextlib import asynccontextmanager
 import os
+from datetime import date
 
 from src.db.engine import async_session
+from src.services.world_echo_service import WorldEcho, WorldEchoService
 
 original_lifespan = app.router.lifespan_context
 
@@ -31,6 +33,21 @@ async def contact_story_lifespan(application):
                     case.characters[0].name = name
                     case.is_tutorial = False
                     await store.save_case(db, case)
+                case = base.model_copy(deep=True)
+                case.id = 'test_resolved_echoes'
+                case.title = '已破旧案回声测试'
+                case.is_tutorial = False
+                case.time_period = '2024年3月12日'
+                echo = WorldEcho(case_id='isolated-solved-case', title='旧港账簿', crime_type='fraud',
+                    location='旧港', briefing='已结案', source_time_period='2023年1月2日',
+                    source_date=date(2023, 1, 2), state='resolved', public_question='旧案回访',
+                    official_outcome='警方已确认旧案人物涉嫌本案，案件已侦破。')
+                for site in case.sites:
+                    block = WorldEchoService.background_block(echo, site.site_type,
+                        target_time_period=case.time_period, available_authors=[case.characters[0].name])
+                    if block:
+                        site.content_blocks.append(block)
+                await store.save_case(db, case)
         yield
 
 

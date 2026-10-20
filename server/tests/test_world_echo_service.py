@@ -2,6 +2,7 @@ import asyncio
 
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEchoService
+from src.models.case import TimelineEvent
 from tests.test_case_validator import make_case
 
 
@@ -122,3 +123,25 @@ def test_case_id_from_windows_path_uses_path_stem():
     assert WorldEchoService.case_id_from_path(
         r"D:\\game-data\\cases\\solved-case.json"
     ) == "solved-case"
+
+
+def test_old_case_must_finish_before_the_new_case_virtual_date(tmp_path):
+    write_case(tmp_path, 'later-resolution', '2026年9月1日—2026年9月20日')
+    assert recent_echoes(tmp_path, '2026年9月10日', ['later-resolution']) == []
+
+
+def test_confirmed_later_investigation_event_also_delays_the_old_case_echo(tmp_path):
+    write_case(tmp_path, 'later-report', '2026年9月1日')
+    memory = CaseMemoryService(tmp_path)
+    path = memory._case_path('later-report')
+    from src.models.case import Case
+    case = Case.model_validate_json(path.read_text(encoding='utf-8'))
+    case.timeline.append(TimelineEvent(timestamp='2026-09-12 14:00', description='调查报告出具', confirmed=True))
+    path.write_text(case.model_dump_json(), encoding='utf-8')
+    assert recent_echoes(tmp_path, '2026年9月10日', ['later-report']) == []
+    assert len(recent_echoes(tmp_path, '2026年9月13日', ['later-report'])) == 1
+
+
+def test_database_unavailable_never_assumes_a_case_is_solved(tmp_path):
+    write_case(tmp_path, 'unknown-progress', '2026年9月1日')
+    assert asyncio.run(WorldEchoService(tmp_path).recent_echoes(None, target_time_period='2026年9月10日')) == []
