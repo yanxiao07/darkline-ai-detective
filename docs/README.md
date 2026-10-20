@@ -11,6 +11,7 @@
 | [教程恢复与重看（T09）](specs/tutorial-recovery.md) | 实际进度校准、调查隔离、可选追问、旧案兼容与验收 |
 | [配方编译与生成门槛（T10）](specs/deduction-compilation.md) | 前向引用、明确诊断、真实层数、发布保护及旧案只读兼容 |
 | [生成追问与明确来源（T11）](specs/generated-questioning.md) | 共同编译、回应可见性、明确时间摘录、发布门槛与恢复验收 |
+| [微信人物举证对话](specs/wechat-investigation-chat.md) | 聊天气泡内举证、补充回应、独立滚动和手机布局 |
 | [生成时间来源决策](adr/0002-generated-timeline-provenance.md) | 私有摘录、调查投影和旧案兼容边界 |
 | [调查时间与举证结案（M1）](specs/evidence-verdict.md) | 时间事实、离线裁定、草稿与分级提示 |
 | [显式举证规则决策](adr/0001-explicit-evidence-verdict.md) | 本地裁定与旧模型案卷的兼容边界 |
