@@ -23,8 +23,9 @@ def compile_source_blocks(clues: list[Clue], *, character_names: Sequence[str] =
             continue
         metadata = {key: str(value).lower() if isinstance(value, bool) else str(value)
                     for key, value in deepcopy(clue.source_metadata).items() if key in source_fields}
-        if metadata.get('timestamp') and metadata['timestamp'] not in clue.description:
-            metadata.pop('timestamp')
+        for field in ('timestamp', 'start_date', 'last_time', 'transaction_time'):
+            if field in metadata and (not metadata[field].strip() or metadata[field] not in clue.description):
+                metadata.pop(field)
         stamp = re.search(r'\d{4}[-年]\d{1,2}[-月]\d{1,2}日?\s+\d{1,2}:\d{2}', clue.description)
         if stamp:
             metadata.setdefault('timestamp', stamp.group())

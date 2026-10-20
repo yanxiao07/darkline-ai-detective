@@ -1,6 +1,8 @@
 import asyncio
 import json
 
+import pytest
+
 from src.agent.case_generator import CaseGenerator
 from src.domain.source_records import compile_source_blocks
 from src.models.case import Clue, Difficulty, SiteType
@@ -45,6 +47,23 @@ def test_author_answers_and_unverified_media_or_dates_are_not_source_frame_field
                          'timestamp': '2026-10-15 09:00', 'image_url': 'https://invalid.example/fake.png'})
     block, = compile_source_blocks([clue])
     assert block.metadata == {'timestamp': '2026-10-19 18:20'}
+
+
+@pytest.mark.parametrize('field', ['timestamp', 'start_date', 'last_time', 'transaction_time'])
+def test_source_frame_never_adds_a_time_missing_from_the_readable_record(field):
+    clue = Clue(site_type='chat', title='聊天备份', description='甲：明天见。\n乙：好。',
+                source_metadata={'account_owner': '甲', 'participants': '乙', field: '2026-10-19 18:20'})
+    block, = compile_source_blocks([clue])
+    assert field not in block.metadata
+
+
+@pytest.mark.parametrize('field', ['timestamp', 'start_date', 'last_time', 'transaction_time'])
+def test_source_frame_preserves_times_actually_written_in_the_record(field):
+    stamp = '2026-10-19 18:20'
+    clue = Clue(site_type='chat', title='聊天备份', description=f'{stamp}\n甲：明天见。',
+                source_metadata={'account_owner': '甲', 'participants': '乙', field: stamp})
+    block, = compile_source_blocks([clue])
+    assert block.metadata[field] == stamp
 
 
 def test_site_model_cannot_rewrite_records_or_add_case_specific_noise():
