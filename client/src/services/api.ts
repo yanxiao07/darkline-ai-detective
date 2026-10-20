@@ -18,6 +18,31 @@ type ImageGenerationState = NonNullable<Case['image_generation']>;
 
 const BASE = '/api';  // Vite 代理到后端
 
+function apiErrorText(raw: string, status: number): string {
+  const fallback = `请求失败（${status}）`;
+  try {
+    const payload: unknown = JSON.parse(raw);
+    const detail = payload && typeof payload === 'object' && 'detail' in payload ? payload.detail : payload;
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+      return detail.map((item: unknown) => item && typeof item === 'object' && 'msg' in item && typeof item.msg === 'string' ? item.msg : '')
+        .filter(Boolean).join('；') || fallback;
+    }
+    if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') {
+      if ('run_id' in detail && typeof detail.run_id === 'string') {
+        const sourceFailure = 'failed_step' in detail && detail.failed_step === 'timeline_sources';
+        const validationFailure = 'stage' in detail && detail.stage === 'validating';
+        const reason = validationFailure
+          ? `${sourceFailure ? '时间来源校验未通过' : '案件资料未通过完整性校验'}，本次未发布案件。`
+          : '案件生成暂未完成，请检查服务后重试。';
+        return `${reason} 诊断编号：${detail.run_id.slice(0, 64)}`;
+      }
+      return detail.message;
+    }
+    return fallback;
+  } catch { return raw.slice(0, 500) || fallback; }
+}
+
 /**
  * 通用请求封装
  * @param url    API 路径（不含 /api 前缀）
@@ -31,7 +56,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(err || `${res.status} ${res.statusText}`);
+    throw new Error(apiErrorText(err, res.status));
   }
   return res.json();
 }
