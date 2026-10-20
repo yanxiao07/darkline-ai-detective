@@ -1,6 +1,7 @@
 """Player-facing projections; author-only facts never cross this boundary."""
 from src.models.case import Case, Character, CharacterRole, Clue, SimulatedSite, SiteContentBlock
 from src.models.investigation import InvestigationPhase, InvestigationProgress
+from src.domain.character_availability import contact_unavailable_reason
 
 
 INTERNAL_CLUE_TAGS = {
@@ -70,7 +71,10 @@ def player_case(case: Case, progress: InvestigationProgress | None = None) -> di
             "mode": "local" if case.solution.verdict_claims else "model",
             "claims": [{"id": claim.id, "title": claim.title} for claim in case.solution.verdict_claims],
         },
-        "characters": [player_character(character) for character in case.characters],
+        "characters": [{**player_character(character),
+                        "can_chat": not bool(contact_unavailable_reason(case, character)),
+                        "chat_unavailable_reason": contact_unavailable_reason(case, character)}
+                       for character in case.characters],
         "timeline": player_timeline(case, discovered, solved=solved),
         "clues": [player_clue(clue, discovered=clue.id in discovered)
                   for clue in case.clues if clue.tier < 2 or clue.id in discovered],

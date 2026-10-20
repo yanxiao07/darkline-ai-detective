@@ -1,13 +1,32 @@
 import json
+import pytest
 from pathlib import Path
 
-from src.models.case import Case
+from src.models.case import Case, CrimeType
 from src.domain.player_visibility import player_case
 from src.domain.character_dialogue import dialogue_context, triggered_testimony
+from src.domain.character_availability import contact_status
 
 
 def tutorial():
     return Case.model_validate_json((Path(__file__).parents[1] / 'data/cases/tutorial_001.json').read_text(encoding='utf-8'))
+
+
+@pytest.mark.parametrize('crime,declared,expected', [
+    ('theft', None, 'available'), ('murder', 'available', 'deceased'),
+    ('missing_person', None, 'missing'), ('kidnapping', None, 'missing'),
+    ('missing_person', 'available', 'available'), ('theft', 'deceased', 'deceased'),
+    ('theft', 'unavailable', 'unavailable'),
+])
+def test_public_contact_status_respects_case_and_explicit_availability(crime, declared, expected):
+    case = tutorial()
+    case.crime_type = CrimeType(crime)
+    person = next(p for p in case.characters if p.role_in_case == 'victim')
+    person.dialogue_status = declared
+    assert contact_status(case, person) == expected
+    public = next(p for p in player_case(case)['characters'] if p['id'] == person.id)
+    assert public['can_chat'] == (expected == 'available')
+    assert bool(public['chat_unavailable_reason']) == (expected != 'available')
 
 
 def test_all_contacts_are_public_but_pending_chat_targets_are_not():

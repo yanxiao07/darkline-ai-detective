@@ -98,6 +98,7 @@ class Character(BaseModel):
     avatar_prompt: str = ""
     portrait_url: str = ""  # 生图模型绘制的人物肖像（/media/...）
     dialogue_facts: list[str] = []  # Private: facts this person may volunteer before evidence gates.
+    dialogue_status: Literal['available', 'deceased', 'missing', 'unavailable'] | None = None
 
 
 class TimelineEvent(BaseModel):

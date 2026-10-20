@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.agent.investigation_agent import InvestigationAgent
 from src.domain.player_visibility import player_clue, player_timeline
 from src.domain.case_validator import CaseValidationError, validate_case
+from src.domain.character_availability import contact_unavailable_reason
 from src.domain.verdict import evaluate_verdict
 from src.domain.investigation_hints import investigation_hint
 from src.db.engine import get_db
@@ -243,6 +244,9 @@ async def question_witness(inv_id: str, question_id: str, req: QuestioningReques
     question = next((q for q in case.questionings if q.id == question_id), None)
     if not question:
         raise HTTPException(status_code=404, detail="Questioning not found")
+    speaker = next((p for p in case.characters if p.name == question.speaker), None)
+    if speaker and (reason := contact_unavailable_reason(case, speaker)):
+        raise HTTPException(status_code=409, detail=reason)
     submitted = set(req.clue_ids)
     if (not 2 <= len(req.clue_ids) <= 3 or len(submitted) != len(req.clue_ids)
             or not submitted <= set(progress.discovered_clue_ids)):

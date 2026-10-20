@@ -12,6 +12,36 @@ from src.services import conversation_service as module
 from tests.test_character_dialogue import tutorial
 
 
+@pytest.mark.parametrize('crime', ['murder', 'missing_person', 'kidnapping'])
+def test_unavailable_victim_cannot_reply_or_unlock_evidence(monkeypatch, crime):
+    case = tutorial()
+    case.crime_type = crime
+    calls = []
+    class Agent:
+        async def reply(self, context, message):
+            calls.append(message)
+            return '不应该出现的回复'
+    async def load(_): return case
+    monkeypatch.setattr(module, 'CharacterAgent', Agent)
+    monkeypatch.setattr(module.case_service, 'get_case', load)
+    async def run():
+        engine = create_async_engine('sqlite+aiosqlite:///:memory:')
+        async with engine.begin() as conn: await conn.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as db:
+            db.add(InvestigationRecord(id='inv', case_id=case.id, phase='exploration'))
+            await db.commit()
+            person = next(p for p in case.characters if p.role_in_case == 'victim')
+            with pytest.raises(HTTPException) as exc:
+                await module.send_message(db, 'inv', person.id, ChatMessage(request_id='blocked', message='你好'))
+            assert exc.value.status_code == 409
+            assert not calls
+            assert not (await db.execute(select(ConversationTurn))).scalars().all()
+            assert (await module.get_history(db, 'inv', person.id))['turns'] == []
+        await engine.dispose()
+    asyncio.run(run())
+
+
 def test_chat_persistence_idempotence_and_evidence_gate(monkeypatch):
     case = tutorial()
     calls = []
@@ -32,6 +62,7 @@ def test_chat_persistence_idempotence_and_evidence_gate(monkeypatch):
             db.add(InvestigationRecord(id='inv', case_id=case.id, phase='exploration',
                                        discovered_clue_ids='["tut_clue_04", "tut_clue_05"]'))
             await db.commit()
+            assert (await module.list_conversations(db, 'inv'))['conversations'] == []
             req = ChatMessage(request_id='hello-1', message='你好', clue_ids=['tut_clue_04', 'tut_clue_05'])
             first = await module.send_message(db, 'inv', zhang, req)
             assert not first['unlocked_clues']
@@ -45,6 +76,13 @@ def test_chat_persistence_idempotence_and_evidence_gate(monkeypatch):
             assert opened['unlocked_clues'][0]['id'] == 'tut_clue_11'
             assert '我没一直坐在桌边' in opened['turn']['reply']
             assert len(calls) == 1  # Canonical testimony never depends on a model rewrite.
+            summaries = (await module.list_conversations(db, 'inv'))['conversations']
+            assert len(summaries) == 1
+            assert summaries[0]['character_id'] == zhang
+            assert summaries[0]['last_message'] == opened['turn']['reply']
+            db.add(InvestigationRecord(id='other', case_id=case.id, phase='exploration'))
+            await db.commit()
+            assert (await module.list_conversations(db, 'other'))['conversations'] == []
         async with factory() as db:
             history = await module.get_history(db, 'inv', zhang)
             assert len(history['turns']) == 2

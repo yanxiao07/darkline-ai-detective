@@ -836,6 +836,7 @@ class CaseGenerator:
                 secrets=d.get("secrets", []),
                 alibi=d.get("alibi"),
                 dialogue_facts=d.get("dialogue_facts", []),
+                dialogue_status=d.get("dialogue_status"),
             )
             name_to_id[c.name] = c.id
             result.append(c)

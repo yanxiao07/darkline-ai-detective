@@ -7,6 +7,7 @@ from src.models.case import Case
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
 from src.domain.generated_investigation import generated_questioning_issues
 from src.domain.timeline_sources import timeline_source_issues
+from src.domain.character_availability import contact_unavailable_reason
 
 
 class CaseValidationError(ValueError):
@@ -112,6 +113,9 @@ def validate_case(case: Case, *, generated: bool = False) -> list[str]:
     if len({q.id for q in case.questionings}) != len(case.questionings):
         issues.append("questioning ids must be unique")
     for question in case.questionings:
+        speaker = next((p for p in case.characters if p.name == question.speaker), None)
+        if generated and speaker and contact_unavailable_reason(case, speaker):
+            issues.append(f"questioning {question.id} speaker is unavailable for live testimony")
         if question.speaker not in character_names or question.site_type not in site_types:
             issues.append(f"questioning {question.id} must reference a character and site")
         if not all(text.strip() for text in [question.title, question.statement, question.response]):

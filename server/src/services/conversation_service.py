@@ -5,12 +5,13 @@ from datetime import datetime
 from weakref import WeakValueDictionary
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agent.character_agent import CharacterAgent
 from src.db.models import ConversationTurn
 from src.domain.character_dialogue import dialogue_context, triggered_testimony
+from src.domain.character_availability import contact_unavailable_reason
 from src.domain.player_visibility import player_clue, player_timeline
 from src.models.conversation import ChatMessage
 from src.services.case_service import case_service
@@ -37,6 +38,8 @@ async def _scope(db, inv_id, character_id, *, writable=False):
     person = next((p for p in case.characters if p.id == character_id), None) if case else None
     if person is None:
         raise HTTPException(404, 'Character not found')
+    if writable and (reason := contact_unavailable_reason(case, person)):
+        raise HTTPException(409, reason)
     return progress, case, person
 
 
@@ -50,6 +53,19 @@ async def get_history(db: AsyncSession, inv_id: str, character_id: str, before: 
     page = records[:50]
     return {'turns': [json.loads(row.result_json)['turn'] for row in reversed(page)],
             'before': page[-1].id if len(records) > 50 else None}
+
+
+async def list_conversations(db: AsyncSession, inv_id: str):
+    progress = await investigation_service.get(db, inv_id)
+    if progress is None:
+        raise HTTPException(404, 'Investigation not found')
+    latest = select(func.max(ConversationTurn.id).label('last_id')).where(
+        ConversationTurn.investigation_id == inv_id).group_by(ConversationTurn.character_id).subquery()
+    records = (await db.execute(select(ConversationTurn).join(
+        latest, ConversationTurn.id == latest.c.last_id).order_by(ConversationTurn.id.desc()))).scalars().all()
+    return {'conversations': [{'character_id': row.character_id,
+                              'last_message': (turn := json.loads(row.result_json)['turn']).get('reply', ''),
+                              'updated_at': turn.get('created_at', '')} for row in records]}
 
 
 async def send_message(db: AsyncSession, inv_id: str, character_id: str, req: ChatMessage):
