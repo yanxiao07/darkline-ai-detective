@@ -143,7 +143,7 @@ async def submit_theory(inv_id: str, req: SubmitTheoryRequest,
         raise HTTPException(status_code=409, detail="Investigation already closed") from exc
     return {
         **theory.model_dump(), "case_solved": case_solved,
-        **({"timeline": [event.model_dump() for event in case.timeline]} if case_solved else {}),
+        **({"timeline": player_timeline(case, set(), solved=True)} if case_solved else {}),
     }
 
 

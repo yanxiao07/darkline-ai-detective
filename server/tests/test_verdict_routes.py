@@ -46,7 +46,7 @@ def test_local_verdict_accepts_alternatives_and_saves_review_snapshot_without_mo
     assert result["verdict_mode"] == "local"
     assert result["score"] == 10
     assert db.record.phase == "case_closed"
-    assert result["timeline"] == [event.model_dump() for event in local_case.timeline]
+    assert result["timeline"] == [event.model_dump(exclude={'source_excerpt'}) for event in local_case.timeline]
     saved = json.loads(db.record.theories_json)[0]
     assert saved["claim_evidence"] == evidence
     assert saved["case_solved"] is True

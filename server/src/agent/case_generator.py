@@ -44,6 +44,7 @@ from src.models.case import (
 )
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
+from src.domain.timeline_sources import timeline_source_issues
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho, WorldEchoService
 
@@ -797,6 +798,7 @@ class CaseGenerator:
                 description=d.get("description", ""),
                 confirmed=d.get("confirmed", False),
                 source_clue_id=d.get("source_clue_id"),
+                source_excerpt=d.get("source_excerpt"),
             )
             for d in data
         ]
@@ -844,6 +846,42 @@ class CaseGenerator:
             clue.connects_to_clue_ids = related[:5]
 
         return clues
+
+    @staticmethod
+    def _bind_timeline_sources(raw: list[dict], timeline: list[TimelineEvent], clues: list[Clue]) -> list[TimelineEvent]:
+        if not isinstance(raw, list):
+            raise CaseValidationError(['timeline_sources must be a list'])
+        if any(event.source_clue_id is not None or event.source_excerpt is not None for event in timeline):
+            raise CaseValidationError(['generated sources must be assigned through timeline_sources'])
+        bound = [event.model_copy(deep=True) for event in timeline]
+        events = {f'event_{index + 1:03d}': event for index, event in enumerate(bound)}
+        by_title = {clue.title.strip(): clue for clue in clues}
+        issues = []
+        seen = set()
+        for index, item in enumerate(raw):
+            path = f'timeline_sources[{index}]'
+            if not isinstance(item, dict) or not all(isinstance(item.get(key), str) and item[key].strip()
+                for key in ['event_key', 'source_title', 'source_excerpt']):
+                issues.append(f'{path} requires event_key, source_title and source_excerpt strings')
+                continue
+            key = item['event_key']
+            if key not in events:
+                issues.append(f'{path}.event_key references an unknown event')
+                continue
+            if key in seen:
+                issues.append(f'{path}: duplicate event_key {key}')
+                continue
+            seen.add(key)
+            source = by_title.get(item['source_title'].strip())
+            if source is None:
+                issues.append(f'{path}.source_title references an unknown clue')
+                continue
+            events[key].source_clue_id = source.id
+            events[key].source_excerpt = item['source_excerpt']
+        issues.extend(timeline_source_issues(bound, clues))
+        if issues:
+            raise CaseValidationError(issues)
+        return bound
 
     @staticmethod
     def _canonical_character_reference(

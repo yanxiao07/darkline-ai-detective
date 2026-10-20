@@ -36,8 +36,15 @@ def player_character(character: Character) -> dict:
 
 def player_timeline(case: Case, discovered_ids: set[str], *, solved: bool = False) -> list[dict]:
     """Only a discovered source can establish an investigation-time fact."""
-    return [event.model_dump() for event in case.timeline
-            if solved or (event.confirmed and event.source_clue_id in discovered_ids)]
+    visible = []
+    for event in case.timeline:
+        if not solved and not (event.confirmed and event.source_clue_id in discovered_ids):
+            continue
+        data = event.model_dump(exclude={'source_excerpt'})
+        if not solved and event.source_excerpt is not None:
+            data['description'] = event.source_excerpt
+        visible.append(data)
+    return visible
 
 
 def player_case(case: Case, progress: InvestigationProgress | None = None) -> dict:

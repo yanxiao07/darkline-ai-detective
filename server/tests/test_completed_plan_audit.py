@@ -108,7 +108,7 @@ def test_a_legacy_closed_theory_without_verdict_fields_remains_readable_and_unch
 
     assert progress.theories[0].score == 8
     assert progress.theories[0].case_solved is None
-    assert projected["timeline"] == [event.model_dump() for event in case.timeline]
+    assert projected["timeline"] == [event.model_dump(exclude={'source_excerpt'}) for event in case.timeline]
     assert projected["verdict"] == {"mode": "model", "claims": []}
     assert record.theories_json == original_theories
     assert record.outcome_json is None

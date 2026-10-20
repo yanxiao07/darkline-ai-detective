@@ -105,6 +105,7 @@ class TimelineEvent(BaseModel):
     description: str
     confirmed: bool = False
     source_clue_id: str | None = None
+    source_excerpt: str | None = None  # Author archive only; player projection strips this field.
 
 
 class Clue(BaseModel):
