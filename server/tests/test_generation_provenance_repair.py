@@ -41,3 +41,27 @@ def test_failed_provenance_repair_is_bounded_and_cannot_publish_or_call_websites
         asyncio.run(generator.generate_case(Difficulty.EASY))
     assert calls.count('clues:provenance-repair') == 1
     assert not any(stage.startswith('site:') for stage in calls)
+
+
+@pytest.mark.parametrize('broken_reply', [False, True])
+def test_valid_proposals_are_preserved_and_malformed_repair_is_a_validation_error(broken_reply):
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs.get('stage') == 'clues':
+            payload = json.loads(raw)
+            payload['timeline_sources'].append({'event_key': 'missing-event', 'source_title': 'bad', 'source_excerpt': 'bad'})
+            return json.dumps(payload)
+        if kwargs.get('stage') == 'clues:provenance-repair':
+            assert 'approved_mappings' in json.loads(user)
+            if broken_reply:
+                return '{"timeline_sources":null}'
+        return raw
+    generator._agenerate = generate
+    if broken_reply:
+        with pytest.raises(CaseValidationError):
+            asyncio.run(generator.generate_case(Difficulty.EASY))
+        assert not any(stage.startswith('site:') for stage in calls)
+    else:
+        assert validate_case(asyncio.run(generator.generate_case(Difficulty.EASY)), generated=True) == []

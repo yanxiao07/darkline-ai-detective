@@ -527,22 +527,41 @@ class CaseGenerator:
             timeline = self._bind_timeline_sources(timeline_sources_raw, timeline, clues)
         except CaseValidationError as error:
             # One bounded reference-only repair: never rewrite source facts to fit author events.
-            repaired = _parse_json_response(await self._agenerate(
-                SYSTEM_TIME_SOURCES_REPAIR,
-                json.dumps({
-                    'issues': error.issues,
+            approved = []
+            for mapping in timeline_sources_raw if isinstance(timeline_sources_raw, list) else []:
+                try:
+                    self._bind_timeline_sources([mapping], timeline, clues)
+                except CaseValidationError:
+                    continue
+                approved.append(mapping)
+            repair_context = {'issues': error.issues}
+            if approved:
+                # Avoid asking the model to re-diagnose a provably invalid row: offer only validated proposals.
+                repair_context['approved_mappings'] = approved
+                repair_system = SYSTEM_TIME_SOURCES_REPAIR + '\n本次已有approved_mappings，只能从中原样选择至少一项。不得新增映射、恢复错误行或改写字段。'
+            else:
+                repair_context.update({
                     'timeline': [{'event_key': f'event_{index + 1:03d}', 'timestamp': event.timestamp,
                         'description': event.description, 'confirmed': event.confirmed}
                         for index, event in enumerate(timeline)],
                     'clues': [{'title': clue.title, 'description': clue.description} for clue in clues],
                     'timeline_sources': timeline_sources_raw,
-                }, ensure_ascii=False),
+                })
+                repair_system = SYSTEM_TIME_SOURCES_REPAIR + '\n只返回一条有完整原文时间依据的映射；若不存在，不得编造。'
+            repaired = _parse_json_response(await self._agenerate(
+                repair_system,
+                json.dumps(repair_context, ensure_ascii=False),
                 max_tokens=self._stage_budget('validate', difficulty),
                 stage='clues:provenance-repair',
             ))
             if not isinstance(repaired, dict):
                 raise CaseValidationError(['timeline provenance repair must return a JSON object'])
-            timeline = self._bind_timeline_sources(repaired.get('timeline_sources'), timeline, clues)
+            repaired_sources = repaired.get('timeline_sources')
+            if not isinstance(repaired_sources, list):
+                raise CaseValidationError(['timeline provenance repair requires a timeline_sources array'])
+            if approved and any(mapping not in approved for mapping in repaired_sources):
+                raise CaseValidationError(['timeline provenance repair must select only approved mappings'])
+            timeline = self._bind_timeline_sources(repaired_sources, timeline, clues)
 
         # ── 事后验证：检查每个 relevant_site 是否有足够线索 ──
         import logging
