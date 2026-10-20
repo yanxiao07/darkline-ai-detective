@@ -13,8 +13,8 @@ def tutorial():
 
 
 @pytest.mark.parametrize('crime,declared,expected', [
-    ('theft', None, 'available'), ('murder', 'available', 'deceased'),
-    ('missing_person', None, 'missing'), ('kidnapping', None, 'missing'),
+    ('theft', None, 'available'), ('murder', 'available', 'available'),
+    ('missing_person', None, 'available'), ('kidnapping', None, 'available'),
     ('missing_person', 'available', 'available'), ('theft', 'deceased', 'deceased'),
     ('theft', 'unavailable', 'unavailable'),
 ])

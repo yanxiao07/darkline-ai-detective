@@ -7,7 +7,7 @@ from src.models.case import Case
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
 from src.domain.generated_investigation import generated_questioning_issues
 from src.domain.timeline_sources import timeline_source_issues
-from src.domain.character_availability import contact_unavailable_reason
+from src.domain.character_availability import contact_unavailable_reason, character_state_issues
 
 
 class CaseValidationError(ValueError):
@@ -175,6 +175,7 @@ def validate_case(case: Case, *, generated: bool = False) -> list[str]:
                     issues.append(f"site block {block.id} references missing clue {clue_id}")
 
     if generated:
+        issues.extend(character_state_issues(case.briefing, case.characters))
         issues.extend(deduction_budget_issues(case.clues, case.deductions, case.difficulty, questionings=case.questionings))
         issues.extend(generated_questioning_issues(case))
         issues.extend(timeline_source_issues(case.timeline, case.clues))

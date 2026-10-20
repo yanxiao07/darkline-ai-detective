@@ -99,6 +99,7 @@ class Character(BaseModel):
     portrait_url: str = ""  # 生图模型绘制的人物肖像（/media/...）
     dialogue_facts: list[str] = []  # Private: facts this person may volunteer before evidence gates.
     dialogue_status: Literal['available', 'deceased', 'missing', 'unavailable'] | None = None
+    dialogue_status_source: str = ""  # Author-only literal excerpt from the public briefing.
 
 
 class TimelineEvent(BaseModel):
@@ -232,6 +233,7 @@ class Case(BaseModel):
     questionings: list[Questioning] = []
     # 生成成本记录：{stages: [{stage, input_tokens, output_tokens, total_tokens, duration_ms}], totals: {...}}
     generation_usage: dict | None = None
+    generation_review: dict | None = None  # Private structured semantic review; never player truth.
     # 图片生成任务状态：所有任务、成功数、失败数和可重试失败记录均随案件存档持久化。
     image_generation: dict = Field(default_factory=dict)
 

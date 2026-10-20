@@ -1,5 +1,6 @@
 import asyncio
 import json
+import pytest
 from types import SimpleNamespace
 
 from src.agent.case_generator import CaseGenerator
@@ -7,6 +8,7 @@ from src.models.case import CharacterRole, CrimeType, Difficulty
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho
 from tests.test_case_validator import make_case
+from src.domain.case_validator import CaseValidationError
 
 
 def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
@@ -46,6 +48,8 @@ def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
         if stage.startswith("site:"):
             site_prompts.append(user)
             return '[{"block_type":"noise","title":"日常记录","raw_content":"背景","linked_clue_ids":[]}]'
+        if stage == 'validate':
+            return json.dumps({'approved': True, 'issues': [], 'summary': '离线边界，仅测试审核流程'})
         return "另一份测试档案"
 
     generator._agenerate = generate
@@ -65,12 +69,14 @@ def build_clues(data: list[dict]):
     return generator._build_clues(data)
 
 
-def test_requested_crime_type_overrides_model_output():
-    assert CaseGenerator._resolve_crime_type("murder", CrimeType.THEFT) == CrimeType.THEFT
+def test_requested_crime_type_cannot_silently_relabel_a_conflicting_story():
+    with pytest.raises(CaseValidationError, match='crime_type.*conflicts'):
+        CaseGenerator._resolve_crime_type("murder", CrimeType.THEFT)
 
 
-def test_unrequested_invalid_crime_type_uses_murder_fallback():
-    assert CaseGenerator._resolve_crime_type("unknown", None) == CrimeType.MURDER
+def test_unrequested_invalid_crime_type_is_not_silently_made_murder():
+    with pytest.raises(CaseValidationError, match='crime_type'):
+        CaseGenerator._resolve_crime_type("unknown", None)
 
 
 def test_normalizes_truth_targets_from_model_output():

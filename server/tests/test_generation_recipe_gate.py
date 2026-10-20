@@ -43,9 +43,9 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
         calls.append(stage)
         prompts[stage] = user
         if stage == 'skeleton':
-            return json.dumps({'title': '离线编译夹具', 'relevant_sites': sites,
+            return json.dumps({'title': '离线编译夹具', 'crime_type': case.crime_type.value, 'relevant_sites': sites,
                                'hidden_truth': {'perpetrator': 'Lin Mei', 'motive': 'Debt', 'method': 'Forgery'}})
-        if stage == 'characters':
+        if stage.startswith('characters'):
             return json.dumps([person.model_dump() for person in case.characters])
         if stage == 'timeline':
             return json.dumps([event.model_dump(exclude={'source_clue_id', 'source_excerpt'}) for event in case.timeline])
@@ -58,6 +58,8 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
             return json.dumps(payload)
         if stage.startswith('site:'):
             return '[{"block_type":"noise","title":"日常记录","raw_content":"无关背景","linked_clue_ids":[]}]'
+        if stage == 'validate':
+            return json.dumps({'approved': True, 'issues': [], 'summary': '离线边界，仅测试审核流程'})
         return '离线夹具标题'
 
     generator._agenerate = generate

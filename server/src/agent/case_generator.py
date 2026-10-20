@@ -45,7 +45,7 @@ from src.models.case import (
     TruthGraph, Deduction, Questioning,
 )
 from src.domain.case_validator import CaseValidationError, validate_case
-from src.domain.character_availability import resolve_contact_status
+from src.domain.character_availability import resolve_contact_status, public_contact_fact, character_state_issues
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
 from src.domain.timeline_sources import timeline_source_issues
 from src.domain.generated_investigation import questioning_issues
@@ -161,13 +161,29 @@ class CaseGenerator:
 
     @staticmethod
     def _resolve_crime_type(raw_crime_type: object, requested_crime_type: CrimeType | None) -> CrimeType:
-        """Keep the case classification aligned with the player's selected type."""
-        if requested_crime_type is not None:
+        """Reject conflicting story metadata instead of disguising it with a new label."""
+        if raw_crime_type is None and requested_crime_type is not None:
             return requested_crime_type
         try:
-            return CrimeType(str(raw_crime_type or CrimeType.MURDER.value))
-        except ValueError:
-            return CrimeType.MURDER
+            actual = CrimeType(str(raw_crime_type))
+        except ValueError as exc:
+            raise CaseValidationError(['skeleton.crime_type must be a valid crime type']) from exc
+        if requested_crime_type is not None and actual != requested_crime_type:
+            raise CaseValidationError(['skeleton.crime_type conflicts with requested crime_type; regenerate the story'])
+        return actual
+
+    @staticmethod
+    def _parse_story_review(raw: str) -> dict:
+        try:
+            review = _parse_json_response(raw)
+        except ValueError as exc:
+            raise CaseValidationError(['story review returned an invalid report']) from exc
+        if (not isinstance(review, dict) or type(review.get('approved')) is not bool
+                or not isinstance(review.get('issues'), list)):
+            raise CaseValidationError(['story review returned an invalid report'])
+        if review['approved'] is not True or review['issues']:
+            raise CaseValidationError(['story review rejected the case; see private generation diagnostics'])
+        return review
 
     @staticmethod
     def _stage_budget(stage: str, difficulty: Difficulty) -> int:
@@ -368,6 +384,7 @@ class CaseGenerator:
                 f"Parsed skeleton is not a dict: type={type(skel)}, value={str(skel)[:300]}"
             )
             raise ValueError(f"Expected dict from skeleton parse, got {type(skel).__name__}")
+        crime_type = self._resolve_crime_type(skel.get('crime_type'), crime_type)
 
         # 骨架的虚拟时间决定历史事件是否已发生。日期不明确时服务会保守地返回空列表。
         world_echoes = await self.world_echo_service.recent_echoes(
@@ -390,19 +407,37 @@ class CaseGenerator:
         )
 
         # 先生成人物（时间线需要人物信息，所以时间线稍后）
-        raw_chars = await self._agenerate(
-            SYSTEM_CHARACTERS,
-            user_char,
-            max_tokens=self._stage_budget("characters", difficulty),
-            stage="characters",
-        )
-        chars_data = _parse_json_response(raw_chars)
-        if isinstance(chars_data, dict):
-            chars_data = [chars_data]
-        characters = self._build_characters(chars_data)
+        feedback = ''
+        self.current_step = 'characters'
+        for attempt in range(2):
+            raw_chars = await self._agenerate(
+                SYSTEM_CHARACTERS, user_char + feedback,
+                max_tokens=self._stage_budget('characters', difficulty),
+                stage='characters' if attempt == 0 else 'characters:retry')
+            try:
+                chars_data = _parse_json_response(raw_chars)
+                if isinstance(chars_data, dict):
+                    chars_data = [chars_data]
+                if not isinstance(chars_data, list) or not chars_data or not all(isinstance(row, dict) for row in chars_data):
+                    raise CaseValidationError(['characters must be a nonempty list of objects'])
+                characters = self._build_characters(chars_data)
+                issues = character_state_issues(skel.get('briefing', ''), characters)
+                if len({person.name for person in characters}) != len(characters):
+                    issues.append('character names must be unique')
+                if issues:
+                    raise CaseValidationError(issues)
+                break
+            except ValueError as exc:
+                if attempt == 1:
+                    raise
+                feedback = f'\n仅重写人物阶段，保持案件骨架和人物身份不变。修复以下矛盾，状态依据必须逐字摘自公开简报：{exc}'
         for person, raw_person in zip(characters, chars_data):
-            person.dialogue_status = resolve_contact_status(crime_type, skel.get('victim', ''), skel.get('briefing', ''), person)
+            fact = public_contact_fact(skel.get('briefing', ''), person.name)
+            person.dialogue_status = resolve_contact_status(skel.get('briefing', ''), person)
+            if fact and not person.dialogue_status_source:
+                person.dialogue_status_source = fact[1]
             raw_person['dialogue_status'] = person.dialogue_status
+            raw_person['dialogue_status_source'] = person.dialogue_status_source
 
         # 时间线：只需要人物的身份事实（姓名/年龄/职业/角色/不在场证明），
         # 秘密与背景细节会显著增加输入 token 却不参与时间编排
@@ -631,27 +666,34 @@ class CaseGenerator:
                 ))
             logger.info(f"归档补嵌 {len(missing)} 条遗漏线索: {[c.title for c in missing]}")
 
-        # ── 第6步：验证（仅 hard 难度） ──
-        raw_val = ""
-        if difficulty == Difficulty.HARD:
-            full_case_for_validation = {
-                "skeleton": skel,
-                "characters": [c.model_dump() for c in characters],
-                "timeline": [t.model_dump() for t in timeline],
-                "clues": [c.model_dump() for c in clues],
-                "sites": [s.model_dump() for s in sites],
-                "deductions": [chain.model_dump() for chain in deductions],
-                "questionings": [question.model_dump() for question in questionings],
-            }
-            user_val = USER_VALIDATE.format(
-                full_case_json=json.dumps(full_case_for_validation, ensure_ascii=False)
-            )
-            raw_val = await self._agenerate(
-                SYSTEM_VALIDATE,
-                user_val,
-                max_tokens=self._stage_budget("validate", difficulty),
-                stage="validate",
-            )
+        # Every difficulty must pass the same semantic gate before publication.
+        reachable = {clue.id for clue in clues if clue.tier < 2}
+        while True:
+            expanded = reachable | {rule.result_clue_id for rule in [*deductions, *questionings]
+                                    if set(rule.requires) <= reachable}
+            if expanded == reachable:
+                break
+            reachable = expanded
+        full_case_for_validation = {
+            "skeleton": skel,
+            "characters": [c.model_dump() for c in characters],
+            "timeline": [t.model_dump() for t in timeline],
+            "clues": [c.model_dump() for c in clues],
+            "sites": [s.model_dump() for s in sites],
+            "deductions": [chain.model_dump() for chain in deductions],
+            "questionings": [question.model_dump() for question in questionings],
+            "mechanical_reachability": {
+                "collectible_base_ids": [clue.id for clue in clues if clue.tier < 2],
+                "eventually_reachable_ids": sorted(reachable),
+                "unreachable_ids": sorted({clue.id for clue in clues} - reachable),
+            },
+        }
+        raw_val = await self._agenerate(
+            SYSTEM_VALIDATE, USER_VALIDATE.format(full_case_json=json.dumps(full_case_for_validation, ensure_ascii=False)),
+            max_tokens=self._stage_budget('validate', difficulty), stage='validate')
+        if isinstance(self.provenance_draft, dict):
+            self.provenance_draft['story_review'] = raw_val
+        review = self._parse_story_review(raw_val)
 
         # ── 组装最终 Case 对象 ──
         truth = skel.get("hidden_truth", {})
@@ -686,12 +728,13 @@ class CaseGenerator:
                 motive=truth.get("motive", ""),
                 method=truth.get("method", ""),
                 key_clue_ids=key_clue_ids,
-                full_explanation=raw_val,
+                full_explanation=f"作案动机：{truth.get('motive', '')}。作案经过：{truth.get('method', '')}",
                 truth_graph=truth_graph,
             ),
             status="ready",
             deductions=deductions,
             questionings=questionings,
+            generation_review=review,
         )
         refined_title = await self._refine_case_title(
             case,
@@ -843,6 +886,7 @@ class CaseGenerator:
                 alibi=d.get("alibi"),
                 dialogue_facts=d.get("dialogue_facts", []),
                 dialogue_status=d.get("dialogue_status"),
+                dialogue_status_source=d.get("dialogue_status_source", ""),
                 avatar_prompt=d.get("avatar_prompt", ""),
             )
             name_to_id[c.name] = c.id

@@ -12,10 +12,11 @@ from src.services import conversation_service as module
 from tests.test_character_dialogue import tutorial
 
 
-@pytest.mark.parametrize('crime', ['murder', 'missing_person', 'kidnapping'])
+@pytest.mark.parametrize('crime', ['murder', 'missing_person', 'kidnapping', 'conspiracy'])
 def test_unavailable_victim_cannot_reply_or_unlock_evidence(monkeypatch, crime):
     case = tutorial()
     case.crime_type = crime
+    case.briefing = '王建国已离世。' if crime in {'murder', 'conspiracy'} else '王建国已经失踪，至今下落不明。'
     calls = []
     class Agent:
         async def reply(self, context, message):
