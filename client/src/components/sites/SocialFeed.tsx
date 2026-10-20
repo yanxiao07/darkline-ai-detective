@@ -11,8 +11,7 @@
  * - 每条微博：圆形头像、昵称（可带 V 认证标识）、时间、正文、
  *   图片区（1张 → 大图 / 2-9张 → 网格）、转发/评论/赞数
  *
- * 图片渲染：元数据中的 image_descriptions 由 AI 生成，
- * SiteImage 组件根据描述生成渐变图片卡片。
+ * 图片渲染：仅展示案卷图片资源与公开名称，缺图保留占位。
  */
 import { useInvestigationStore, useUIStore } from '../../stores/investigationStore'
 import type { SiteContent, SiteContentBlock } from '../../types'
@@ -162,18 +161,13 @@ export default function SocialFeed({ content }: { content: SiteContent }) {
 }
 
 // ── Post images grid ──
-function PostImages({ imageDescriptions }: { imageDescriptions: string }) {
-  // Image descriptions separated by "||" or newlines
-  const images = imageDescriptions
-    .split(/\|\||\n/)
-    .map(s => s.trim())
-    .filter(Boolean)
-    .slice(0, 9)
+function PostImages({ count, label }: { count: number; label: string }) {
+  const images = Array.from({ length: Math.min(9, Math.max(1, Math.floor(count))) }, (_, index) => index)
 
   if (images.length === 1) {
     return (
       <div style={{ marginBottom: 10 }}>
-        <SiteImage description={images[0]} variant="social-single" />
+        <SiteImage description={label} variant="social-single" />
       </div>
     )
   }
@@ -183,10 +177,10 @@ function PostImages({ imageDescriptions }: { imageDescriptions: string }) {
       display: 'flex', flexWrap: 'wrap', gap: '1.5%',
       marginBottom: 10,
     }}>
-      {images.map((img, i) => (
+      {images.map(i => (
         <SiteImage
           key={i}
-          description={img}
+          description={`${label} ${i + 1}`}
           variant="social-grid"
           gridIndex={i}
           width={images.length === 4 ? '48.5%' : '32%'}
@@ -229,7 +223,7 @@ function PostCard({ block, content, onClueClick }: {
       {block.metadata?.image_url && (
         <div style={{ marginBottom: 10 }}>
           <SiteImage
-            description={block.metadata?.image_description || '微博配图'}
+            description={`${author}的微博配图`}
             variant="social-single"
             srcUrl={block.metadata.image_url}
           />
@@ -241,14 +235,8 @@ function PostCard({ block, content, onClueClick }: {
         </div>
       </div>
 
-      {block.metadata?.has_image === 'true' && !block.metadata?.image_url && block.metadata?.image_descriptions && (
-        <PostImages imageDescriptions={block.metadata.image_descriptions} />
-      )}
-      {block.metadata?.has_image === 'true' && !block.metadata?.image_url && !block.metadata?.image_descriptions && (
-        <SiteImage
-          description={block.metadata?.image_description || block.raw_content.slice(0, 60)}
-          variant="social-single"
-        />
+      {block.metadata?.has_image === 'true' && !block.metadata?.image_url && (
+        <PostImages count={Number(block.metadata?.image_count) || 1} label={`${author}的微博配图`} />
       )}
 
       <div style={s.postActions}>

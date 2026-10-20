@@ -13,6 +13,7 @@ const ZOOM_STEP = 0.05
 /** 图片资料查看器：保持调查页上下文，不跳出到新标签。 */
 export default function ImagePreviewDialog({ src, description, onClose }: ImagePreviewDialogProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useRef<HTMLElement>(null)
   const figureRef = useRef<HTMLElement>(null)
   const descriptionId = useId()
   const [zoom, setZoom] = useState(1)
@@ -34,11 +35,18 @@ export default function ImagePreviewDialog({ src, description, onClose }: ImageP
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
       if (event.key === 'Tab') {
-        event.preventDefault()
-        closeRef.current?.focus()
+        const buttons = Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || [])
+        const first = buttons[0]
+        const last = buttons.at(-1)
+        if (event.shiftKey && (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))) {
+          event.preventDefault(); last?.focus()
+        } else if (!event.shiftKey && (document.activeElement === last || !dialogRef.current?.contains(document.activeElement))) {
+          event.preventDefault(); first?.focus()
+        }
       }
     }
     document.addEventListener('keydown', handleKeyDown)
@@ -47,6 +55,7 @@ export default function ImagePreviewDialog({ src, description, onClose }: ImageP
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
       document.body.style.overflow = previousOverflow
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
     }
   }, [onClose])
 
@@ -82,7 +91,7 @@ export default function ImagePreviewDialog({ src, description, onClose }: ImageP
 
   return createPortal(
     <div className="image-preview-layer" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
-      <section className="image-preview-dialog" role="dialog" aria-modal="true" aria-labelledby={descriptionId}>
+      <section ref={dialogRef} className="image-preview-dialog" role="dialog" aria-modal="true" aria-labelledby={descriptionId}>
         <header className="image-preview-header">
           <div>
             <span className="image-preview-kicker">CASE IMAGE / 资料查看</span>

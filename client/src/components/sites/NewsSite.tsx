@@ -179,7 +179,7 @@ function NewsArticle({ block, isHero, content, onClueClick }: {
       {isHero && (
         <SiteImage
           srcUrl={block.metadata?.image_url}
-          description={block.metadata?.image_description || block.title + ' 新闻配图'}
+          description={block.title + ' · 新闻配图'}
           variant="news-hero"
           credit={block.metadata?.image_credit || reporter}
         />
@@ -187,10 +187,10 @@ function NewsArticle({ block, isHero, content, onClueClick }: {
 
       {/* Article body with optional thumbnail for non-hero */}
       <div style={{ display: 'flex', gap: 14 }}>
-        {!isHero && (block.metadata?.image_description || block.metadata?.has_image === 'true') && (
+        {!isHero && (block.metadata?.image_url || block.metadata?.has_image === 'true') && (
           <SiteImage
           srcUrl={block.metadata?.image_url}
-            description={block.metadata?.image_description || block.title}
+            description={block.title + ' · 新闻配图'}
             variant="news-thumb"
             width={130}
             height={88}

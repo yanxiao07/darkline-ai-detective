@@ -13,7 +13,7 @@
  * 特殊内容渲染：
  * - [贴纸: xxx] 标记 → 彩色贴纸气泡（大号 emoji + 描述）
  * - [转账: xxx元] 标记 → 微信支付转账卡片（金额、方向、备注、时间）
- * - 自动过滤时间戳行（避免 AI 生成的独立时间行显示为消息气泡）
+ * - 时间行单独展示，未署名资料与注记不冒充人物消息
  *
  * 线索嵌入在日常对话中，点击线索标签触发 ClueDiscoveryModal。
  */
@@ -26,6 +26,8 @@ import { api } from '../../services/api'
 import SiteImage from './SiteImage'
 import { WeChatSidebar } from './WeChatSidebar'
 import { WeChatConversation } from './WeChatConversation'
+import { parseChatArchive } from './chatArchive'
+import type { ArchiveEntry } from './chatArchive'
 import '../../styles/wechat.css'
 
 const AVATAR_COLORS = ['#07c160','#576b95','#1485ee','#e85d75','#f0ad4e','#8b5cf6','#3ec9a7','#6c7a89']
@@ -40,7 +42,7 @@ function avatarColor(name: string) {
 // 显示名优先取 metadata.participants，再退回到剥离前缀后的标题。
 function chatDisplayName(block: SiteContentBlock): string {
   if (block.metadata?.has_moments === 'true') {
-    const author = block.metadata?.participants || block.metadata?.sender_0
+    const author = block.metadata?.author || block.metadata?.participants || block.metadata?.sender_0
     return author ? `${author}的朋友圈` : '朋友圈'
   }
   return (
@@ -93,7 +95,7 @@ function MomentsCard({ block }: { block: SiteContentBlock }) {
   // Parse raw_content: body before ---, comments after ---
   const parts = block.raw_content.split('---')
   const bodyLines = (parts[0] || '').split('\n').filter(Boolean)
-  const author = bodyLines[0] || block.metadata?.sender_0 || ''
+  const author = block.metadata?.author || bodyLines[0] || block.metadata?.sender_0 || ''
   const contentText = bodyLines.slice(1).filter(l => !l.startsWith('📍')).join('\n')
   const location = bodyLines.find(l => l.startsWith('📍'))?.replace('📍', '').trim()
 
@@ -136,7 +138,7 @@ function MomentsCard({ block }: { block: SiteContentBlock }) {
               {block.metadata?.image_url ? (
                 <SiteImage
                   srcUrl={block.metadata.image_url}
-                  description={block.metadata?.image_description || '朋友圈配图'}
+                  description={`${author}的朋友圈配图`}
                   variant="social-grid"
                   width={160}
                   height={160}
@@ -151,7 +153,7 @@ function MomentsCard({ block }: { block: SiteContentBlock }) {
                 <div style={{ textAlign: 'center' }}>
                   <Icons.image size={28} strokeWidth={1.5} style={{ opacity: 0.45, marginBottom: 4 }} />
                   <div style={{ fontSize: 9, color: '#999', padding: '0 8px' }}>
-                    {block.metadata?.image_description?.slice(0, 30) || '查看图片'}
+                    图片暂未就绪
                   </div>
                 </div>
               </div>
@@ -211,12 +213,7 @@ function MomentsCard({ block }: { block: SiteContentBlock }) {
   )
 }
 
-function TransactionCard({ active }: { active: { metadata?: Record<string, string> } }) {
-  const amount = active.metadata?.transaction_amount || '0.00'
-  const direction = active.metadata?.transaction_direction || 'received'
-  const note = active.metadata?.transaction_note || ''
-  const time = active.metadata?.transaction_time || ''
-
+function TransactionCard({ text }: { text: string }) {
   return (
     <div style={{
       background: '#fff', borderRadius: 10, border: '1px solid #e8e8e8',
@@ -230,30 +227,14 @@ function TransactionCard({ active }: { active: { metadata?: Record<string, strin
       </div>
       <div style={{
         textAlign: 'center', fontSize: 28, fontWeight: 700, marginBottom: 8,
-        color: direction === 'received' ? '#f5a623' : '#333',
+        color: '#333',
       }}>
-        {direction === 'received' ? '+' : '-'}¥{amount}
+        {text}
       </div>
-      <div style={{ fontSize: 12, color: '#999', textAlign: 'center', marginBottom: 10 }}>
-        {direction === 'received' ? '已到账' : '已转出'}
-      </div>
-      {note && (
-        <div style={{
-          fontSize: 12, color: '#666', textAlign: 'center',
-          padding: '6px 10px', background: '#f8f8f8', borderRadius: 4,
-        }}>
-          备注: {note}
-        </div>
-      )}
-      {time && (
-        <div style={{ fontSize: 11, color: '#bbb', textAlign: 'center', marginTop: 8 }}>
-          {time}
-        </div>
-      )}
       <div style={{
         textAlign: 'center', marginTop: 10, fontSize: 10, color: '#ccc',
       }}>
-        微信支付 · 安全交易
+        原始转账记录
       </div>
     </div>
   )
@@ -325,32 +306,7 @@ export default function ChatApp({ content }: { content: SiteContent }) {
 
     // 会话视图
     if (active) {
-      // Filter out timestamp lines, date lines, and empty/separator lines
-      const timePattern = /^(?:下午|上午|晚上|凌晨|早上|中午)?\s*(?:\d{1,2}:\d{2}(:\d{2})?|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\s*\d{1,2}:\d{2}|\d{1,2}月\d{1,2}日\s*\d{1,2}:\d{2}|\d{1,2}:\d{2}\s*(?:下午|上午)?)$/
-      const isTimeLine = (l: string) => timePattern.test(l.trim())
-      const isSeparator = (l: string) => /^[-—=_]{3,}$/.test(l.trim()) || l.trim() === '...' || /^\d{1,2}:\d{2}$/.test(l.trim())
-
-      // ── 说话人解析 ──
-      // 手机主人：新数据取 metadata.account_owner；旧数据取第一个非 participants 的 sender_N
-      const senderNames = Array.from({ length: 16 }, (_, k) => active.metadata?.[`sender_${k}`]).filter(Boolean) as string[]
-      const accountOwner = active.metadata?.account_owner
-        || senderNames.find(s => s !== active.metadata?.participants)
-        || active.metadata?.participants
-        || '账号主人'
-      const knownSpeakers = new Set<string>([accountOwner, active.metadata?.participants, ...senderNames].filter(Boolean) as string[])
-      // 行格式：新数据 "说话人：内容"；旧数据无前缀（回退 sender_N，再回退账号主人）
-      const parseLine = (l: string, idx: number): { speaker: string; text: string } => {
-        const m = l.match(/^([^：:]{1,12})[:：]\s*(.+)$/)
-        if (m && knownSpeakers.has(m[1])) return { speaker: m[1], text: m[2] }
-        return { speaker: senderNames[idx] || accountOwner, text: l }
-      }
-      const messages = active.raw_content
-        .replace(/\n{2,}$/, '\n')
-        .split('\n')
-        .map(l => l.trim())
-        .filter(l => l.length > 0 && !isTimeLine(l) && !isSeparator(l))
-        .map(parseLine)
-        .filter(m => m.text.length > 0 && !isTimeLine(m.text) && !isSeparator(m.text))
+      const { owner: accountOwner, entries: messages } = parseChatArchive(active)
 
       return (
         <div className="site-light wechat-page has-conversation" style={s.page}>
@@ -405,13 +361,13 @@ export default function ChatApp({ content }: { content: SiteContent }) {
   // 里面混着主人自己的动态、好友联系人的动态、广告与无关内容
   const momentsOwner = (() => {
     if (momentsBlocks.length === 0) return null
-    const authors = new Set(momentsBlocks.map(b => b.metadata?.participants || b.metadata?.sender_0).filter(Boolean))
+    const authors = new Set(momentsBlocks.map(b => b.metadata?.author || b.metadata?.participants || b.metadata?.sender_0).filter(Boolean))
     // victim 字段可能带描述（"林婉（42岁，……）"），取姓名部分匹配账号主人
     const victimName = caseData?.victim?.split(/[（(]/)[0]?.trim()
     if (victimName && authors.has(victimName)) return victimName
     const counts = new Map<string, number>()
     for (const b of momentsBlocks) {
-      const author = b.metadata?.participants || b.metadata?.sender_0
+      const author = b.metadata?.author || b.metadata?.participants || b.metadata?.sender_0
       if (author) counts.set(author, (counts.get(author) || 0) + 1)
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null
@@ -467,7 +423,7 @@ export default function ChatApp({ content }: { content: SiteContent }) {
   }
 
   // 发现面板：朋友圈是单一入口（一个账号一个信息流，含主人与好友的全部动态）
-  const momentsAuthors = [...new Set(momentsBlocks.map(b => b.metadata?.participants || b.metadata?.sender_0).filter(Boolean))]
+  const momentsAuthors = [...new Set(momentsBlocks.map(b => b.metadata?.author || b.metadata?.participants || b.metadata?.sender_0).filter(Boolean))]
   const latestMoment = momentsBlocks[0]
 
   return (
@@ -527,7 +483,7 @@ export default function ChatApp({ content }: { content: SiteContent }) {
 
 // ── Messages area (auto-scrolls to bottom) ──
 function MessagesArea({ messages, owner, active, content, onClueClick, interviewSpeaker, onInterview }: {
-  messages: { speaker: string; text: string }[]
+  messages: ArchiveEntry[]
   owner: string
   active: SiteContentBlock
   content: SiteContent
@@ -548,11 +504,18 @@ function MessagesArea({ messages, owner, active, content, onClueClick, interview
         {/* System time banner */}
         <div style={s.timeBanner}>
           <span style={s.timeBannerText}>
-            {active.metadata?.start_date || '聊天记录始于近期'}
+            {active.metadata?.start_date || '聊天记录备份'}
           </span>
         </div>
 
+        {active.metadata?.image_url && <SiteImage description={`${active.title} · 配图`}
+          srcUrl={active.metadata.image_url} variant="social-single" height={200} />}
+
         {messages.map((msg, i) => {
+          if (msg.kind === 'time') return <p key={i} className="wc-archive-time">{msg.text}</p>
+          if (msg.kind === 'record') return <div key={i} className="wc-archive-record" role="group" aria-label="原始记录资料">
+            <span>原始记录</span><p>{msg.text}</p>
+          </div>
           // 右侧绿泡 = 手机主人发出的消息；左侧白泡 = 对方/群成员
           const isSelf = msg.speaker === owner
           const senderName = msg.speaker
@@ -560,6 +523,8 @@ function MessagesArea({ messages, owner, active, content, onClueClick, interview
           return (
             <div
               key={i}
+              role="group"
+              aria-label={`${senderName}的历史消息`}
               style={{
                 display: 'flex',
                 justifyContent: isSelf ? 'flex-end' : 'flex-start',
@@ -586,7 +551,7 @@ function MessagesArea({ messages, owner, active, content, onClueClick, interview
                 </div>
                 {parseMessage(msg.text).map((part, pi) =>
                   part.type === 'transaction' ? (
-                    <TransactionCard key={pi} active={active} />
+                    <TransactionCard key={pi} text={part.content} />
                   ) : part.type === 'sticker' ? (
                     <div key={pi} style={{ marginBottom: 4 }}>
                       <SiteImage

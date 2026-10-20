@@ -12,7 +12,6 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useInvestigationStore } from '../../stores/investigationStore'
 import { api } from '../../services/api'
 import SiteRenderer from '../sites/SiteRenderer'
-import { QuestioningPanel } from './QuestioningPanel'
 import SiteImage from '../sites/SiteImage'
 import { Icons, SiteIcon } from '../ui/icons'
 import type { SiteContent, SiteType } from '../../types'
@@ -220,7 +219,7 @@ export default function BrowserFrame() {
             <><SiteRenderer
               siteType={activeSiteType}
               content={visibleSiteCache[activeSiteType]}
-            />{activeSiteType !== 'chat' && <QuestioningPanel siteType={activeSiteType} />}</>
+            /></>
           ) : sourceErrors[activeSiteType] ? (
             <div className="bf-loading">
               <p role="alert">{sourceErrors[activeSiteType]}</p>
@@ -252,7 +251,6 @@ export default function BrowserFrame() {
                   description={sceneImage.caption}
                   srcUrl={sceneImage.url || undefined}
                   variant={sceneImage.url ? 'news-hero' : 'evidence'}
-                  seed={caseData?.id || 'tutorial-scene'}
                   height={220}
                 />
                 <div className="dt-scene-evidence-caption">

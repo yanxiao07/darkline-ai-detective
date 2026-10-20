@@ -75,3 +75,7 @@
 .wc-composer textarea:focus-visible{outline:1px solid #a9c5b3;outline-offset:3px;border-radius:2px}
 .wc-composer-actions>small{font-size:10px;color:#888e8a}.wc-history-button{display:block;margin:0 auto 12px;border:0;background:transparent;color:#657a6c;font-size:11px;cursor:pointer}
 @container(max-width:640px){.wc-composer textarea{min-height:52px;font-size:13px}.wc-composer-actions>small{font-size:9px}.wc-composer{padding-top:9px}.wc-message{margin-bottom:16px}}
+.wc-archive-time { text-align: center; color: #777; font-size: 12px; margin: 12px 16px; }
+.wc-archive-record { margin: 12px 16px; padding: 14px 16px; background: #fff; border: 1px solid #ddd; border-radius: 6px; color: #333; }
+.wc-archive-record > span { color: #666; font-size: 12px; }
+.wc-archive-record p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }

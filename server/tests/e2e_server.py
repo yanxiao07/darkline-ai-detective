@@ -8,7 +8,7 @@ from datetime import date
 
 from src.db.engine import async_session
 from src.services.world_echo_service import WorldEcho, WorldEchoService
-from src.models.case import Clue
+from src.models.case import Clue, SiteContentBlock
 from src.domain.source_records import compile_source_blocks
 
 original_lifespan = app.router.lifespan_context
@@ -54,6 +54,48 @@ async def contact_story_lifespan(application):
                 case.clues.append(bank_record)
                 next(site for site in case.sites if site.site_type == 'bank').content_blocks.extend(
                     compile_source_blocks([bank_record]))
+                await store.save_case(db, case)
+                case = base.model_copy(deep=True)
+                case.id = 'test_archive_integrity'
+                case.title = '历史消息与图片隐私测试'
+                case.is_tutorial = False
+                case.characters[1].name = '潘佩兰'
+                case.characters[2].name = '许海峰'
+                case.solution.perpetrator = '潘佩兰'
+                for question in case.questionings:
+                    question.speaker = '潘佩兰'
+                    question.site_type = type(question.site_type)('police_db')
+                chat = next(site for site in case.sites if site.site_type == 'chat')
+                chat.content_blocks.extend([
+                    SiteContentBlock(id='paired', title='双人聊天',
+                        raw_content='潘佩兰：今晚不回去了。\n许海峰：好的，明天见。',
+                        metadata={'account_owner': '潘佩兰', 'participants': '潘佩兰, 许海峰'}),
+                    SiteContentBlock(id='group', title='探店群',
+                        raw_content='卫亦凡：有没有推荐？\n毛慧玲：我上次去的那家不错。\n黎思宁：发个定位。',
+                        metadata={'account_owner': '卫亦凡', 'participants': '江宁美食探店群'}),
+                    SiteContentBlock(id='order', title='购物订单截图',
+                        raw_content='[图片内容：订单详情]\n商品：静音叶片 x2\n收货地址：仓库代收点\n下单时间：2023-10-13 18:00\n备注：用于通风改造',
+                        metadata={'account_owner': '潘佩兰', 'participants': '潘佩兰、许海峰'}),
+                    SiteContentBlock(id='transfers', title='转账备份',
+                        raw_content='潘佩兰：[转账: 500.00元]\n许海峰：[转账: 300.00元]',
+                        metadata={'account_owner': '潘佩兰', 'participants': '转账备份',
+                                  'sender_0': '潘佩兰', 'sender_1': '许海峰',
+                                  'transaction_amount': '999.00', 'transaction_direction': 'received'}),
+                ])
+                for site in case.sites:
+                    for block in site.content_blocks:
+                        if block.metadata.get('image_url'):
+                            block.metadata['image_description'] = 'PRIVATE_IMAGE_PROMPT：特写镜头，人物居中，阴影清晰，无文字无水印。'
+                await store.save_case(db, case)
+                case = case.model_copy(deep=True)
+                case.id = 'test_no_chat_records'
+                case.title = '没有聊天备份的人物联系测试'
+                archive = next(site for site in case.sites if site.site_type == 'chat')
+                next(site for site in case.sites if site.site_type == 'email').content_blocks.extend(archive.content_blocks)
+                case.sites = [site for site in case.sites if site.site_type != 'chat']
+                for clue in case.clues:
+                    if clue.site_type == 'chat':
+                        clue.site_type = type(clue.site_type)('email')
                 await store.save_case(db, case)
         yield
 

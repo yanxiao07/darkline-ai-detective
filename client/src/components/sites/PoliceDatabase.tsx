@@ -187,9 +187,9 @@ function RecordCard({ block, content, onClueClick }: {
       <div style={s.recordTitle}>{block.title}</div>
 
       {/* Evidence photo */}
-      {(block.metadata?.image_description || block.metadata?.has_photo === 'true') && (
+      {(block.metadata?.image_url || block.metadata?.has_photo === 'true' || block.metadata?.has_image === 'true') && (
         <SiteImage
-          description={block.metadata?.image_description || block.title + ' 证物照片'}
+          description={block.title + ' · 证物照片'}
           srcUrl={block.metadata?.image_url}
           variant="evidence"
           credit={block.metadata?.case_number || undefined}
