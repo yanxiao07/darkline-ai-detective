@@ -169,7 +169,7 @@ def validate_case(case: Case, *, generated: bool = False) -> list[str]:
                     issues.append(f"site block {block.id} references missing clue {clue_id}")
 
     if generated:
-        issues.extend(deduction_budget_issues(case.clues, case.deductions, case.difficulty))
+        issues.extend(deduction_budget_issues(case.clues, case.deductions, case.difficulty, questionings=case.questionings))
     if issues:
         raise CaseValidationError(issues)
     return []

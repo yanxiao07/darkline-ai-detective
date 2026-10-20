@@ -4,7 +4,7 @@ import json
 import pytest
 
 from src.domain.case_validator import CaseValidationError, validate_case
-from src.models.case import Clue, Deduction, Difficulty, SiteType
+from src.models.case import Clue, Deduction, Difficulty, Questioning, SiteType
 from src.services.case_service import CaseService
 from tests.test_case_validator import make_case
 
@@ -109,3 +109,19 @@ def test_old_case_without_recipes_is_read_without_migration_or_rewrite(tmp_path)
     assert restored.deductions == []
     assert restored.difficulty == Difficulty.HARD
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize('difficulty', [Difficulty.MEDIUM, Difficulty.HARD])
+def test_questioning_shortcut_cannot_bypass_the_earliest_core_round(difficulty):
+    case = make_generated_case(difficulty)
+    case.questionings.append(Questioning(id='shortcut', title='核对记录', speaker='Lin Mei', site_type=SiteType.EMAIL,
+        statement='请核对记录', requires=['clue-1', 'clue-3'], result_clue_id='core', response='补充记录'))
+    with pytest.raises(CaseValidationError, match='two-round.*core'):
+        validate_case(case, generated=True)
+
+
+def test_questioning_can_supply_a_judgment_without_breaking_a_true_two_round_path():
+    case = make_generated_case(Difficulty.MEDIUM)
+    case.questionings.append(Questioning(id='alternative', title='核对记录', speaker='Lin Mei', site_type=SiteType.EMAIL,
+        statement='请核对记录', requires=['clue-1', 'clue-3'], result_clue_id='judgment', response='补充记录'))
+    assert validate_case(case, generated=True) == []
