@@ -1,5 +1,6 @@
 """Authored teaching facts must support the window used in the tutorial's proof."""
 import re
+from datetime import datetime
 
 from tests.test_tutorial_case import load_tutorial
 
@@ -21,7 +22,8 @@ def test_tutorial_window_is_ten_minutes_in_the_source_and_archive():
         assert timestamp in report.description and timestamp in raw_report
     judgment = next(clue for clue in case.clues if clue.id == "tut_clue_09")
     assert "14:40" in judgment.description and "14:50" in judgment.description
-    assert [minute(event.timestamp) for event in case.timeline] == sorted(minute(event.timestamp) for event in case.timeline)
+    dates = [datetime.strptime(event.timestamp, '%m月%d日 %H:%M') for event in case.timeline]
+    assert dates == sorted(dates)  # The archive now includes next-day settlement as well.
 
 
 def test_tutorial_explanation_uses_the_supported_alibi_instead_of_pry_direction_as_exoneration():

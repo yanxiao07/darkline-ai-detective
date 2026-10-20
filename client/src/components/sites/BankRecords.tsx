@@ -132,6 +132,11 @@ export default function BankRecords({ content }: { content: SiteContent }) {
                 <TransactionTable block={block} />
               </div>
 
+              {block.metadata?.receipt_text && <fieldset className="bank-linked-receipt" aria-label="交易关联凭据">
+                <legend>{block.metadata.receipt_title || '交易关联凭据'}</legend>
+                <details><summary>查看电子回单与验机凭据</summary><p>{block.metadata.receipt_text}</p></details>
+              </fieldset>}
+
               {/* Clue indicators */}
               {block.linked_clue_ids.map(cid => {
                 const clue = content.clue_metadata?.[cid]

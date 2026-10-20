@@ -326,6 +326,12 @@
   border-right: 1px solid var(--wb-line) !important;
 }
 
+.bank-linked-receipt{margin:12px 0;padding:12px 16px;border:1px solid #d7e0e8;background:#f8fafc;color:#304656;font-size:12px;min-width:0}
+.bank-linked-receipt legend{padding:0 6px;color:#325570;font-weight:600}
+.bank-linked-receipt summary{cursor:pointer;padding:4px 0;color:#244c70}
+.bank-linked-receipt summary:focus-visible{outline:2px solid #2e4d83;outline-offset:3px}
+.bank-linked-receipt p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9;margin:12px 0 0}
+
 .dt-browser-tabs {
   height: 40px;
   background: rgba(233, 225, 207, 0.9) !important;
