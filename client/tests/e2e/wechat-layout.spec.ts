@@ -1,0 +1,37 @@
+import { expect, test } from '@playwright/test'
+
+for (const width of [320, 390, 768, 1024, 1440]) {
+  test(`WeChat prioritizes conversation width and keeps tools accessible at ${width}px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 })
+    const { investigation_id: id } = await (await request.post('/api/cases/tutorial_001/investigate')).json()
+    for (const clue of ['tut_clue_04', 'tut_clue_05']) await request.post(`/api/investigations/${id}/clues?clue_id=${clue}&analyze=false`)
+    await page.addInitScript(() => sessionStorage.setItem('tutorial_dismissed', '1'))
+    await page.goto(`/case/tutorial_001?investigation=${id}`)
+    await page.getByRole('button', { name: '继续调查', exact: true }).click()
+    await page.locator('.dt-site-tile').filter({ hasText: '微信' }).click()
+    await page.getByRole('button', { name: '与王建国对话', exact: true }).click()
+    const conversation = page.getByRole('region', { name: '王建国的调查对话', exact: true })
+    const original = (await conversation.boundingBox())!
+    expect(original.width).toBeGreaterThan(width * (width >= 1024 ? 0.67 : 0.62))
+    await expect(page.locator('.dt-sidebar-content')).toBeHidden()
+    const draft = conversation.getByRole('textbox', { name: '给王建国发消息', exact: true })
+    await draft.fill('我想核实一下当天的情况。')
+    await page.getByRole('button', { name: '展开调查面板', exact: true }).click()
+    await expect(page.locator('.dt-sidebar-content')).toBeVisible()
+    await page.getByRole('tab', { name: /^人物/ }).click()
+    await expect(page.locator('.dt-sidebar-content').getByText('小李', { exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: /^人物/ }).focus()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: '展开调查面板', exact: true })).toBeFocused()
+    await expect(page.locator('.dt-sidebar-content')).toBeHidden()
+    await expect(draft).toHaveValue('我想核实一下当天的情况。')
+    expect(Math.abs((await conversation.boundingBox())!.width - original.width)).toBeLessThan(2)
+    await page.getByRole('tab', { name: /^线索/ }).click()
+    await expect(page.locator('.dt-sidebar-content').getByText('张伟的朋友圈', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '收起调查面板', exact: true }).click()
+    await expect(page.locator('.dt-sidebar-content')).toBeHidden()
+    expect(await conversation.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    if (width >= 1024) expect(Math.abs((await conversation.boundingBox())!.y - original.y)).toBeLessThan(2)
+    await page.screenshot({ path: `test-results/wechat-wide-${width}.png` })
+  })
+}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useInvestigationStore, useUIStore } from '../../stores/investigationStore'
 import { useTutorialStore } from '../../stores/tutorialStore'
 import { api } from '../../services/api'
@@ -9,7 +9,11 @@ import ImagePreviewDialog from '../sites/ImagePreviewDialog'
 
 export default function Sidebar({ caseData }: { caseData: Case }) {
   const { activeSidebarTab, setActiveTab } = useUIStore()
-  const { discoveredClueIds, theories } = useInvestigationStore()
+  const { discoveredClueIds, theories, activeSiteType } = useInvestigationStore()
+  const [expanded, setExpanded] = useState(false)
+  const toggleButton = useRef<HTMLButtonElement>(null)
+  const chatMode = activeSiteType === 'chat'
+  const collapsed = chatMode && !expanded
 
   const tabs = [
     { key: 'clues' as const, label: '线索', count: `${discoveredClueIds.length}/${caseData.total_clues ?? caseData.clues.length}`, icon: Icons.search },
@@ -20,7 +24,18 @@ export default function Sidebar({ caseData }: { caseData: Case }) {
   ]
 
   return (
-    <aside className="dt-sidebar">
+    <aside className={`dt-sidebar${chatMode ? ' is-chat-tools' : ''}${collapsed ? ' is-collapsed' : ''}`} aria-label="调查工具"
+      onKeyDown={event => {
+        if (chatMode && expanded && event.key === 'Escape' && !event.defaultPrevented) {
+          event.stopPropagation(); setExpanded(false); toggleButton.current?.focus({ preventScroll: true })
+        }
+      }}>
+      {chatMode && <div className="dt-sidebar-tools-heading">
+        <span>{collapsed ? '工具' : '调查面板'}</span>
+        <button ref={toggleButton} type="button" aria-label={collapsed ? '展开调查面板' : '收起调查面板'}
+          title={collapsed ? '展开调查面板' : '收起调查面板'} aria-expanded={!collapsed} aria-controls="investigation-tools-content"
+          onClick={() => setExpanded(!expanded)}><Icons.arrowLeft size={15} /></button>
+      </div>}
       <div className="dt-sidebar-tabs" role="tablist" aria-label="调查侧栏">
         {tabs.map(tab => {
           const Icon = tab.icon
@@ -31,10 +46,13 @@ export default function Sidebar({ caseData }: { caseData: Case }) {
               className={`dt-sidebar-tab${activeSidebarTab === tab.key ? ' dt-sidebar-tab-active' : ''}`}
               onClick={() => {
                 setActiveTab(tab.key)
+                setExpanded(true)
                 if (tab.key === 'timeline') useTutorialStore.getState().recordReading(useInvestigationStore.getState().investigationId, 'archiveRead')
               }}
               role="tab"
               aria-selected={activeSidebarTab === tab.key}
+              aria-controls="investigation-tools-content"
+              aria-expanded={chatMode ? !collapsed && activeSidebarTab === tab.key : undefined}
             >
               <Icon size={15} strokeWidth={1.9} />
               <span>{tab.label}</span>
@@ -43,7 +61,7 @@ export default function Sidebar({ caseData }: { caseData: Case }) {
           )
         })}
       </div>
-      <div className="dt-sidebar-content">
+      <div id="investigation-tools-content" className="dt-sidebar-content" hidden={collapsed}>
         {activeSidebarTab === 'clues' && <ClueList caseData={caseData} />}
         {activeSidebarTab === 'characters' && <CharacterList caseData={caseData} />}
         {activeSidebarTab === 'timeline' && <TimelineList caseData={caseData} />}

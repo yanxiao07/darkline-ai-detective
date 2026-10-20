@@ -1,7 +1,7 @@
 .wechat-page{--wc-green:#087f42;--wc-border:#dedfdf;--wc-muted:#73777b;--wc-surface:#f5f5f5;color:#202326;container-type:size;overflow:hidden}
 .wechat-page button,.wechat-page input,.wechat-page select{font:inherit}
 .wechat-page button:focus-visible,.wechat-page input:focus-visible,.wechat-page select:focus-visible{outline:2px solid var(--wc-green);outline-offset:2px}
-.wechat-sidebar{width:252px;max-width:34%;min-width:180px;display:flex;flex-direction:column;min-height:0;flex-shrink:0;background:#f8f8f8;border-right:1px solid var(--wc-border)}
+.wechat-sidebar{width:clamp(200px,18cqw,224px);max-width:31%;min-width:180px;display:flex;flex-direction:column;min-height:0;flex-shrink:0;background:#f8f8f8;border-right:1px solid var(--wc-border)}
 .wc-sidebar-heading{display:flex;align-items:center;gap:8px;height:60px;padding:0 16px;flex-shrink:0}
 .wc-sidebar-heading>svg{color:#079b50}.wc-sidebar-heading strong{font-size:17px}.wc-sidebar-heading>span{margin-left:auto;font-size:10px;color:var(--wc-muted)}
 .wc-search{display:flex;align-items:center;gap:8px;margin:0 12px 12px;padding:8px 10px;border-radius:5px;background:#eaeaea;color:#70777a}
@@ -27,7 +27,7 @@
 .wc-message-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 20px 24px}
 .wc-chat-notice{font-size:11px;color:#7e8380;text-align:center;margin:0 0 24px}
 .wc-message{display:flex;gap:10px;align-items:flex-start;margin-bottom:24px}.wc-message-out{justify-content:flex-end}
-.wc-bubble{max-width:78%;border:1px solid #e3e5e3;border-radius:3px 8px 8px;background:white;padding:12px 14px;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
+.wc-bubble{max-width:min(78%,720px);border:1px solid #e3e5e3;border-radius:3px 8px 8px;background:white;padding:12px 14px;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
 .wc-bubble>small{display:block;font-size:10px;color:#79827b;margin-bottom:5px}.wc-bubble>p{margin:0;white-space:pre-wrap}
 .wc-message-out .wc-bubble{background:#95ec69;border-color:#88d75e;border-radius:8px 3px 8px 8px}
 .wc-sent-evidence{display:flex;gap:7px;align-items:center;margin-top:8px;padding:7px 8px;background:#ffffff80;border-radius:3px;font-size:12px;line-height:1.5}

@@ -50,6 +50,7 @@ test('wrong sites and three unrelated records do not satisfy specific lessons', 
   await request.post(`/api/investigations/${id}/clues?clue_id=tut_clue_03&analyze=false`)
   await page.reload()
   await expect(guide.getByRole('button', { name: /调查指南/ })).toContainText('查看线索详情')
+  await page.getByRole('tab', { name: /^线索/ }).click()
   await page.locator('.dt-clue-card-found').filter({ hasText: '张伟与赌友的聊天' }).click()
   await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click()
   await expect(guide.getByRole('button', { name: /调查指南/ })).toContainText('跨来源验证')
