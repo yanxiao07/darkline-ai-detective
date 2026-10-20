@@ -46,6 +46,7 @@ from src.models.case import (
 )
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.character_availability import resolve_contact_status, public_contact_fact, character_state_issues
+from src.domain.case_identity import historical_name_issues
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
 from src.domain.timeline_sources import timeline_source_issues
 from src.domain.generated_investigation import questioning_issues
@@ -272,7 +273,34 @@ class CaseGenerator:
         return {
             "titles": sorted(memory_titles),
             "avoidance_context": memory_context,
+            "forbidden_names": self.memory_service.reserved_character_names(),
         }
+
+    def _check_identity(self, payload: object) -> None:
+        issues = historical_name_issues(payload, getattr(self, '_reserved_names', []))
+        if issues:
+            raise CaseValidationError(issues)
+
+    def _identity_instruction(self) -> str:
+        return ('\n\n本案人物、关系和证据独立。下列姓名仅为禁用清单，不是本案人物或创作素材；'
+                '主要人物、记者署名、好友评论等均不得复用，不要只改同名人物的最后一个字。'
+                '历史新闻由程序单独添加，禁止自行生成跨案彩蛋或 referenced_case_id。\n禁用姓名：'
+                + json.dumps(getattr(self, '_reserved_names', []), ensure_ascii=False))
+
+    async def _independent_draft(self, system: str, user: str, *, stage: str, max_tokens: int):
+        """Retry just the authoring stage which introduced an old identity."""
+        feedback = ''
+        for attempt in range(2):
+            raw = await self._agenerate(system, user + self._identity_instruction() + feedback,
+                stage=stage if not attempt else stage + ':retry', max_tokens=max_tokens)
+            payload = _parse_json_response(raw)
+            try:
+                self._check_identity(payload)
+                return payload
+            except CaseValidationError as error:
+                if attempt:
+                    raise
+                feedback = '\n仅重写本阶段，保持本案既定事实，修复旧案身份混入：' + str(error)
 
     async def generate_case(self, difficulty: Difficulty,
                             crime_type: CrimeType | None = None,
@@ -347,6 +375,7 @@ class CaseGenerator:
         # ── 去重记忆（世界彩蛋在骨架确定虚拟日期后加载） ──
         prev = await self._load_previous_cases()
         avoid_hint = prev["avoidance_context"]
+        self._reserved_names = prev.get('forbidden_names', [])
 
         # ── 第1步：案件骨架（按难度调整剧情复杂度 + 随机种子增加多样性） ──
         self.stage_usage = []
@@ -362,20 +391,12 @@ class CaseGenerator:
             difficulty=diff_value, crime_type=ct,
             complexity_instruction=complexity_instruction,
         ) + avoid_hint
-        raw_skel = await self._agenerate(
+        skel = await self._independent_draft(
             system_skel,
             user_skel,
             max_tokens=self._stage_budget("skeleton", difficulty),
             stage="skeleton",
         )
-        try:
-            skel = _parse_json_response(raw_skel)
-        except ValueError as e:
-            import logging
-            logging.getLogger("case_generator").error(
-                f"Failed to parse skeleton JSON. Raw output (first 500 chars): {raw_skel[:500]}"
-            )
-            raise ValueError(f"Case skeleton generation failed: {e}") from e
         if isinstance(skel, list):
             skel = skel[0]
         if not isinstance(skel, dict):
@@ -411,11 +432,12 @@ class CaseGenerator:
         self.current_step = 'characters'
         for attempt in range(2):
             raw_chars = await self._agenerate(
-                SYSTEM_CHARACTERS, user_char + feedback,
+                SYSTEM_CHARACTERS, user_char + self._identity_instruction() + feedback,
                 max_tokens=self._stage_budget('characters', difficulty),
                 stage='characters' if attempt == 0 else 'characters:retry')
             try:
                 chars_data = _parse_json_response(raw_chars)
+                self._check_identity(chars_data)
                 if isinstance(chars_data, dict):
                     chars_data = [chars_data]
                 if not isinstance(chars_data, list) or not chars_data or not all(isinstance(row, dict) for row in chars_data):
@@ -430,7 +452,7 @@ class CaseGenerator:
             except ValueError as exc:
                 if attempt == 1:
                     raise
-                feedback = f'\n仅重写人物阶段，保持案件骨架和人物身份不变。修复以下矛盾，状态依据必须逐字摘自公开简报：{exc}'
+                feedback = f'\n仅重写人物阶段，保持骨架已确定的身份，新增角色不得复用旧名。修复以下矛盾，状态依据必须逐字摘自公开简报：{exc}'
         for person, raw_person in zip(characters, chars_data):
             fact = public_contact_fact(skel.get('briefing', ''), person.name)
             person.dialogue_status = resolve_contact_status(skel.get('briefing', ''), person)
@@ -448,13 +470,12 @@ class CaseGenerator:
             ensure_ascii=False,
         )
         user_tl = USER_TIMELINE.format(case_json=case_json, characters_json=chars_json)
-        raw_tl = await self._agenerate(
+        tl_data = await self._independent_draft(
             SYSTEM_TIMELINE,
             user_tl,
             max_tokens=self._stage_budget("timeline", difficulty),
             stage="timeline",
         )
-        tl_data = _parse_json_response(raw_tl)
         if isinstance(tl_data, dict):
             tl_data = [tl_data]
         timeline = self._build_timeline(tl_data)
@@ -522,12 +543,13 @@ class CaseGenerator:
         self.current_step = 'clues'
         for draft_attempt in range(2):
             raw_clues = await self._agenerate(
-                system_clue, user_clue + feedback,
+                system_clue, user_clue + self._identity_instruction() + feedback,
                 max_tokens=self._stage_budget('clues', difficulty),
                 stage='clues' if draft_attempt == 0 else 'clues:retry',
             )
             try:
                 parsed_clues = _parse_json_response(raw_clues)
+                self._check_identity(parsed_clues)
                 if not isinstance(parsed_clues, dict) or not isinstance(parsed_clues.get('clues'), list):
                     raise CaseValidationError(['clues stage must return a JSON object containing a clues array'])
                 clues_data = parsed_clues['clues']
@@ -1079,28 +1101,6 @@ class CaseGenerator:
         return normalized
 
     @staticmethod
-    def _normalize_world_echo_metadata(
-        raw_metadata: object,
-        world_echoes: list[WorldEcho] | None,
-    ) -> tuple[dict, bool]:
-        """Accept only declared historical IDs and keep their blocks outside clue flow."""
-        metadata = dict(raw_metadata) if isinstance(raw_metadata, dict) else {}
-        marker = str(metadata.get("world_echo", "")).lower() == "true"
-        allowed_states = {
-            echo.case_id: echo.state for echo in (world_echoes or [])
-        }
-        case_id = str(metadata.get("referenced_case_id", ""))
-        if not marker or case_id not in allowed_states:
-            return metadata, False
-
-        metadata.update({
-            "world_echo": True,
-            "referenced_case_id": case_id,
-            "echo_state": allowed_states[case_id],
-        })
-        return metadata, True
-
-    @staticmethod
     def _normalize_truth_targets(
         raw_targets: object,
         *,
@@ -1323,8 +1323,6 @@ class CaseGenerator:
                 )
                 # Fall through to generate noise-only content instead of returning None
             is_chat = st == SiteType.CHAT
-            is_news_or_social = st in (SiteType.NEWS, SiteType.SOCIAL)
-            is_world_echo_site = is_news_or_social or is_chat
             is_social = st == SiteType.SOCIAL
             is_news = st == SiteType.NEWS
 
@@ -1373,23 +1371,6 @@ class CaseGenerator:
             else:
                 content_quantity = "请生成3-5个内容区块，确保所有线索都被嵌入。"
 
-            # 受 WorldEchoService 过滤的历史世界事件，只能作为公共站点的无关噪音。
-            world_echo_hint = ""
-            if is_world_echo_site and world_echoes:
-                world_echo_hint = (
-                    "\n\n## 世界历史彩蛋（仅限无关噪音）\n"
-                    "以下 JSON 是已按公开范围和虚拟时间线过滤的历史事件。可选择其中 0-2 条，"
-                    "只在 block_type=noise 的新闻、微博或朋友圈中自然提及，绝不能作为本案线索或推理依据。\n"
-                    "每个引用历史事件的内容块必须：linked_clue_ids=[]；metadata 包含 "
-                    "world_echo=true、referenced_case_id 和 echo_state；不得补充 JSON 中没有的事实。\n"
-                    + ("微信彩蛋必须是朋友圈动态（block_type=chat_log, has_moments=true），不得写入私聊或群聊。\n" if is_chat else "")
-                    +
-                    "ongoing 只能写公开讨论、猜测或等待官方消息，不能断言凶手、动机或手法；"
-                    "resolved 只能使用提供的官方结论。发布时间必须晚于 source_time_period，"
-                    "且不得与当前案件的虚拟时间冲突。\n"
-                    f"world_echoes={WorldEchoService.render_for_prompt(world_echoes)}"
-                )
-
             # ── 难度噪音指令 ──
             noise_instruction = f"\n\n## 噪音比例（根据案件难度）\n当前案件难度要求的噪音比例为 {noise_ratio}。请严格遵循此比例生成无关内容。难度越高，噪音越多，真相越被稀释。"
 
@@ -1404,33 +1385,29 @@ class CaseGenerator:
                 extra_instructions=(
                     ("重要：微信包含朋友圈功能。如果有朋友圈相关的线索（如人物发布私人动态、定位签到、配图），请生成至少1条朋友圈内容块（block_type=chat_log, has_moments=true）。" if is_chat else "")
                     + noise_instruction
-                    + world_echo_hint
                 ),
                 content_quantity_instruction=content_quantity,
                 moments_note=("必须包含至少1条朋友圈内容" if is_chat else ""),
             )
-            raw_content = await self._agenerate(
+            content_data = await self._independent_draft(
                 SYSTEM_SITE_CONTENT,
                 user_site,
                 max_tokens=self._stage_budget("site", difficulty),
                 stage=f"site:{st.value}",
             )
-            content_data = _parse_json_response(raw_content)
             if isinstance(content_data, dict):
                 content_data = [content_data]
             blocks = []
             for block_data in content_data:
                 if not isinstance(block_data, dict):
                     continue
-                metadata, is_world_echo = self._normalize_world_echo_metadata(
-                    block_data.get("metadata"), world_echoes if is_world_echo_site else None,
-                )
+                metadata = block_data.get("metadata") if isinstance(block_data.get("metadata"), dict) else {}
                 blocks.append(SiteContentBlock(
-                    block_type="noise" if is_world_echo else block_data.get("block_type", ""),
+                    block_type=block_data.get("block_type", ""),
                     title=block_data.get("title", ""),
                     raw_content=block_data.get("raw_content", ""),
                     rendered_html="",
-                    linked_clue_ids=[] if is_world_echo else self._normalize_site_linked_clues(
+                    linked_clue_ids=self._normalize_site_linked_clues(
                         block_data.get("linked_clue_ids", []),
                         site_clues=site_clues,
                         all_clues=clues,
@@ -1438,6 +1415,15 @@ class CaseGenerator:
                     ),
                     metadata=metadata,
                 ))
+            # Historical facts never enter the model's current-story context.
+            for echo in (world_echoes or [])[:2]:
+                background = WorldEchoService.background_block(echo, st,
+                    target_time_period=str(skel.get('time_period', '')),
+                    available_authors=[str(person['name']) for person in chars_data
+                                       if person.get('dialogue_status') == 'available' and person.get('name')])
+                if background is not None:
+                    blocks.insert(min(2, len(blocks)), background)
+                    break
             return SimulatedSite(
                 site_type=st, name=site_names[st],
                 url_base=f"{st.value}.example.com", description=f"模拟{site_names[st]}",

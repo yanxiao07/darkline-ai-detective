@@ -51,20 +51,12 @@ def recent_echoes(data_dir, target_date: str, solved_case_ids: list[str] | None 
     ))
 
 
-def test_ongoing_echo_exposes_only_public_case_information(tmp_path):
+def test_unsolved_case_never_becomes_a_background_echo(tmp_path):
     write_case(tmp_path, "ongoing-case", "2026年9月1日")
 
     echoes = recent_echoes(tmp_path, "2026年9月10日")
 
-    assert len(echoes) == 1
-    echo = echoes[0]
-    assert echo.state == "ongoing"
-    assert echo.perpetrator is None
-    assert echo.official_outcome is None
-    dumped = echo.model_dump_json()
-    assert "不应公开的动机" not in dumped
-    assert "不应公开的手法" not in dumped
-    assert "李某" not in dumped
+    assert echoes == []
 
 
 def test_resolved_echo_contains_only_offender_and_brief_official_outcome(tmp_path):
@@ -98,9 +90,7 @@ def test_virtual_timeline_excludes_future_stale_and_same_day_resolutions(tmp_pat
         solved_case_ids=["same-day-solved"],
     )
 
-    assert [(echo.case_id, echo.state) for echo in echoes] == [
-        ("recent-ongoing", "ongoing"),
-    ]
+    assert echoes == []
 
 
 def test_unpublished_case_file_is_not_exposed_as_a_world_echo(tmp_path):
@@ -109,7 +99,7 @@ def test_unpublished_case_file_is_not_exposed_as_a_world_echo(tmp_path):
     assert recent_echoes(tmp_path, "2026年9月10日") == []
 
 
-def test_virtual_timeline_limits_resolved_and_ongoing_echoes_independently(tmp_path):
+def test_virtual_timeline_limits_resolved_echoes_and_excludes_all_unsolved(tmp_path):
     write_case(tmp_path, "resolved-old", "2026年8月1日")
     write_case(tmp_path, "resolved-middle", "2026年8月2日")
     write_case(tmp_path, "resolved-new", "2026年8月3日")
@@ -123,7 +113,6 @@ def test_virtual_timeline_limits_resolved_and_ongoing_echoes_independently(tmp_p
     )
 
     assert [(echo.case_id, echo.state) for echo in echoes] == [
-        ("ongoing-new", "ongoing"),
         ("resolved-new", "resolved"),
         ("resolved-middle", "resolved"),
     ]

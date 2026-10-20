@@ -88,14 +88,14 @@ class CaseMemoryService:
         )
         tmp_path.replace(self.memory_path)
 
-    def _source_cases(self) -> list[Case]:
+    def _source_cases(self, *, include_tutorial: bool = False) -> list[Case]:
         if not self.cases_dir.exists():
             return []
         cases: list[Case] = []
         for path in self.cases_dir.glob("*.json"):
             try:
                 case = Case.model_validate_json(path.read_text(encoding="utf-8"))
-                if not case.is_tutorial:
+                if include_tutorial or not case.is_tutorial:
                     cases.append(case)
             except Exception:
                 continue
@@ -109,11 +109,17 @@ class CaseMemoryService:
 
     def _ensure_index(self) -> list[CaseMemoryRecord]:
         records = self._read_index()
-        source_cases = self._source_cases()
-        source_ids = {case.id for case in source_cases}
-        if records is None or {record.case_id for record in records} != source_ids:
-            return self.rebuild()
+        actual = sorted((self.build_record(case) for case in self._source_cases()),
+                        key=lambda record: record.generated_at, reverse=True)
+        if records != actual:
+            self._write_index(actual)
+            return actual
         return records
+
+    def reserved_character_names(self) -> list[str]:
+        """Untruncated identities from source files, including tutorial and older cases."""
+        return sorted({person.name.strip() for case in self._source_cases(include_tutorial=True)
+                       for person in case.characters if person.name.strip()})
 
     def recent_records(self, limit: int = 8) -> list[CaseMemoryRecord]:
         return self.all_records()[:limit]
@@ -143,13 +149,17 @@ class CaseMemoryService:
             return ""
         output = (
             "\n\n## 历史案件避让记忆\n"
-            "以下是已生成案件的压缩摘要。新案件必须避免复用标题意象、角色姓名、职业组合、地点和核心动机/手法。\n"
+            "以下仅为禁止复用的创作指纹，不是本案背景，不得继承旧案人物、关系或事件。新案件避免复用标题意象、职业组合、地点和核心动机/手法。\n"
         )
         for record in records[:limit]:
+            def anonymize(text: str) -> str:
+                for name in sorted(record.character_names, key=len, reverse=True):
+                    text = text.replace(name, '旧案人物')
+                return text
             line = (
                 f"- 《{record.title}》｜{record.crime_type}｜地点：{record.location}｜"
-                f"人物：{'、'.join(record.character_names)}｜职业：{'、'.join(record.occupations)}｜"
-                f"剧情指纹：{record.briefing} 动机：{record.motive} 手法：{record.method}\n"
+                f"职业：{'、'.join(record.occupations)}｜"
+                f"禁用动机：{anonymize(record.motive)} 禁用手法：{anonymize(record.method)}\n"
             )
             remaining = max_chars - len(output)
             if remaining <= 0:

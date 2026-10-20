@@ -1,5 +1,7 @@
 # Spec: World Echoes in News and Social Sites
 
+> 2026-10-20 用户澄清后的现行规则见 [独立案卷与已侦破旧案回声](case-isolation-and-resolved-echoes.md)：新闻、微博、朋友圈均可讨论旧案，但必须已经侦破；下文 ongoing 规则仅保留历史设计记录，不再执行。
+
 ## Objective
 
 Make generated cases feel like events in one persistent city rather than isolated dossiers. New cases may contain small, unrelated news and social-media echoes of earlier cases:

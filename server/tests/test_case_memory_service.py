@@ -40,5 +40,5 @@ def test_rebuilds_recent_memory_from_case_files_and_bounds_avoidance_context(tmp
     assert [record.case_id for record in records] == ["case-new", "case-old"]
     assert service.memory_path.exists()
     assert "雨幕下的密钥" in context
-    assert "Lin Mei" in context
+    assert "Lin Mei" not in context
     assert len(context) <= 260

@@ -1,5 +1,5 @@
 """Spoiler-safe, virtual-time historical echoes for newly generated cases."""
-from datetime import date, timedelta
+from datetime import date
 import json
 from pathlib import Path
 import re
@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from src.db.models import InvestigationRecord
-from src.models.case import Case
+from src.models.case import Case, SiteContentBlock, SiteType
 from src.services.case_memory_service import CaseMemoryService
 
 
@@ -31,8 +31,6 @@ class WorldEcho(BaseModel):
 
 class WorldEchoService:
     """Derives public historical events while keeping hidden case data out of prompts."""
-
-    ONGOING_WINDOW = timedelta(days=21)
 
     def __init__(self, data_dir: Path | None = None):
         self.memory_service = CaseMemoryService(data_dir)
@@ -111,33 +109,23 @@ class WorldEchoService:
 
     async def recent_echoes(self, db, *, target_time_period: str,
                             exclude_case_id: str | None = None) -> list[WorldEcho]:
-        """Return timeline-eligible echoes, capped to two resolved and one ongoing."""
+        """Only cases actually solved by a player may become later background news."""
         target_date = self.parse_virtual_start(target_time_period)
         if target_date is None:
             return []
 
         solved_case_ids = await self._solved_case_ids(db)
         resolved: list[WorldEcho] = []
-        ongoing: list[WorldEcho] = []
         for case_id, case in self._source_cases():
-            if case_id == exclude_case_id:
+            if case_id == exclude_case_id or case_id not in solved_case_ids:
                 continue
             source_date = self.parse_virtual_start(case.time_period)
             if source_date is None or source_date >= target_date:
                 continue
-            if case_id in solved_case_ids:
-                resolved.append(self._build_echo(
-                    case_id, case, source_date, resolved=True
-                ))
-            elif target_date <= source_date + self.ONGOING_WINDOW:
-                ongoing.append(self._build_echo(
-                    case_id, case, source_date, resolved=False
-                ))
+            resolved.append(self._build_echo(case_id, case, source_date, resolved=True))
 
         resolved.sort(key=lambda echo: echo.source_date, reverse=True)
-        ongoing.sort(key=lambda echo: echo.source_date, reverse=True)
-        echoes = resolved[:2] + ongoing[:1]
-        return sorted(echoes, key=lambda echo: echo.source_date, reverse=True)
+        return resolved[:2]
 
     @staticmethod
     def render_for_prompt(echoes: list[WorldEcho]) -> str:
@@ -146,3 +134,32 @@ class WorldEchoService:
             [echo.model_dump(mode="json") for echo in echoes],
             ensure_ascii=False,
         )
+
+    @staticmethod
+    def background_block(echo: WorldEcho, site_type: SiteType, *, target_time_period: str,
+                         available_authors: list[str]) -> SiteContentBlock | None:
+        """Compile verified public facts separately; the model cannot turn them into evidence."""
+        target_date = WorldEchoService.parse_virtual_start(target_time_period)
+        if (echo.state != 'resolved' or not echo.official_outcome or target_date is None
+                or echo.source_date >= target_date or site_type not in {SiteType.NEWS, SiteType.SOCIAL, SiteType.CHAT}):
+            return None
+        timestamp = target_date.strftime('%Y年%m月%d日') + ' 09:00'
+        title = f'旧案回访｜{echo.title}'
+        report = f'此前发生在{echo.location}的《{echo.title}》已有后续。{echo.official_outcome}'
+        metadata = {'world_echo': True, 'referenced_case_id': echo.case_id, 'echo_state': 'resolved',
+                    'timestamp': timestamp, 'has_image': 'false'}
+        block_type = 'noise'
+        if site_type == SiteType.CHAT:
+            if not available_authors:
+                return None
+            author = available_authors[0]
+            metadata.update(has_moments='true', participants=author, sender_0=author,
+                            start_date=timestamp.split(' ')[0], last_time='09:00', likes='0', comments_count='0')
+            report = f'{author}\n转一条旧案回访：{report}'
+            block_type = 'chat_log'
+        elif site_type == SiteType.SOCIAL:
+            metadata.update(author='本地资讯', verified='true', likes='0', comments='0', reposts='0')
+        else:
+            metadata.update(reporter='本报讯', source='本地新闻', comments='0')
+        return SiteContentBlock(block_type=block_type, title=title, raw_content=report,
+                                metadata=metadata, linked_clue_ids=[])

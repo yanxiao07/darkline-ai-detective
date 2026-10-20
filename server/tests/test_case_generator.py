@@ -212,7 +212,7 @@ def test_loads_bounded_avoidance_context_from_compact_case_memory(tmp_path):
     context, titles = generator._load_avoidance_memory()
 
     assert "雾港的账本" in context
-    assert "林婉" in context
+    assert "林婉" not in context
     assert "策展人" in context
     assert titles == {"雾港的账本"}
 
@@ -300,7 +300,7 @@ def test_build_sites_uses_requested_difficulty_for_stage_budget():
     assert calls == [CaseGenerator._stage_budget("site", Difficulty.EASY)]
 
 
-def test_build_sites_injects_world_echoes_into_public_feeds_and_not_private_records():
+def test_solved_echoes_are_compiled_as_public_background_without_entering_model_context():
     generator = CaseGenerator.__new__(CaseGenerator)
     calls = []
     echo = WorldEcho(
@@ -311,8 +311,9 @@ def test_build_sites_injects_world_echoes_into_public_feeds_and_not_private_reco
         briefing="警方正在核查公开报案信息。",
         source_time_period="2026年9月1日",
         source_date="2026-09-01",
-        state="ongoing",
-        public_question="案件仍在调查中，公众正围绕已公开信息讨论。",
+        state="resolved",
+        public_question="案件已经侦破。",
+        official_outcome="警方已确认李某涉嫌本案，案件已侦破。",
     )
 
     async def fake_generate(system, user, *, max_tokens=None, stage=""):
@@ -327,59 +328,35 @@ def test_build_sites_injects_world_echoes_into_public_feeds_and_not_private_reco
         {"title": "转账线索", "description": "异常转账", "site_type": "bank"},
     ])
 
-    asyncio.run(generator._build_sites_parallel(
-        {"relevant_sites": ["news", "social", "chat", "bank"]},
-        [],
-        clues,
-        world_echoes=[echo],
-        relevant_sites=["news", "social", "chat", "bank"],
-        difficulty=Difficulty.EASY,
-    ))
-
-    prompts = {call["stage"]: call["user"] for call in calls}
-    assert "雾港的账本" in prompts["site:news"]
-    assert "world_echo" in prompts["site:news"]
-    assert "雾港的账本" in prompts["site:social"]
-    assert "world_echo" in prompts["site:social"]
-    assert "雾港的账本" in prompts["site:chat"]
-    assert "has_moments=true" in prompts["site:chat"]
-    assert "雾港的账本" not in prompts["site:bank"]
-
-
-def test_build_sites_forces_marked_world_echoes_to_unlinked_noise():
-    generator = CaseGenerator.__new__(CaseGenerator)
-    echo = WorldEcho(
-        case_id="previous-case",
-        title="雾港的账本",
-        crime_type="murder",
-        location="临港区",
-        briefing="警方正在核查公开报案信息。",
-        source_time_period="2026年9月1日",
-        source_date="2026-09-01",
-        state="ongoing",
-        public_question="案件仍在调查中，公众正围绕已公开信息讨论。",
-    )
-    clues = build_clues([
-        {"title": "微博线索", "description": "公开讨论", "site_type": "social"},
-    ])
-
-    async def fake_generate(system, user, *, max_tokens=None, stage=""):
-        return '[{"block_type":"post","title":"旧案讨论","raw_content":"网友在讨论旧案",' \
-               '"linked_clue_ids":["' + clues[0].id + '"],"metadata":{' \
-               '"world_echo":true,"referenced_case_id":"previous-case","echo_state":"ongoing"}}]'
-
-    generator._agenerate = fake_generate
     sites = asyncio.run(generator._build_sites_parallel(
-        {"relevant_sites": ["social"]},
-        [],
-        clues,
-        world_echoes=[echo],
-        relevant_sites=["social"],
-        difficulty=Difficulty.EASY,
+        {"time_period": "2026年9月10日", "relevant_sites": ["news", "social", "chat", "bank"]},
+        [{"name": "本案读者", "dialogue_status": "available"}], clues,
+        world_echoes=[echo], relevant_sites=["news", "social", "chat", "bank"], difficulty=Difficulty.EASY,
     ))
+    assert all("雾港的账本" not in call["user"] for call in calls)
+    for site in sites:
+        backgrounds = [block for block in site.content_blocks if block.metadata.get('world_echo')]
+        assert len(backgrounds) == (0 if site.site_type == 'bank' else 1)
+        for block in backgrounds:
+            assert block.linked_clue_ids == []
+            assert block.metadata['referenced_case_id'] == 'previous-case'
+            assert block.metadata['echo_state'] == 'resolved'
+            assert '警方已确认李某' in block.raw_content
+            if site.site_type == 'chat':
+                assert block.metadata['has_moments'] == 'true'
+                assert block.metadata['participants'] == '本案读者'
+                assert block.block_type == 'chat_log'
 
-    block = sites[0].content_blocks[0]
-    assert block.block_type == "noise"
-    assert block.linked_clue_ids == []
-    assert block.metadata["referenced_case_id"] == "previous-case"
-    assert block.metadata["echo_state"] == "ongoing"
+
+def test_model_cannot_forge_a_world_echo_to_bypass_identity_or_clue_checks():
+    generator = CaseGenerator.__new__(CaseGenerator)
+    calls = []
+    async def fake_generate(system, user, *, max_tokens=None, stage=""):
+        calls.append(stage)
+        return json.dumps([{'block_type': 'post', 'title': '旧案讨论', 'raw_content': '伪造旧案',
+                            'linked_clue_ids': ['some-clue'], 'metadata': {
+                                'world_echo': True, 'referenced_case_id': 'foreign-case', 'echo_state': 'resolved'}}])
+    generator._agenerate = fake_generate
+    with pytest.raises(CaseValidationError, match='historical case reference'):
+        asyncio.run(generator._build_sites_parallel({}, [], [], relevant_sites=['social']))
+    assert calls == ['site:social', 'site:social:retry']
