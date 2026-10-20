@@ -6,6 +6,28 @@ from pathlib import Path
 from src.agent import image_generator
 
 
+def test_documentary_prompts_keep_authored_facts_and_do_not_invent_weather(monkeypatch, tmp_path):
+    prompts = {}
+    async def capture(config, prompt, path, size=None):
+        prompts[path.stem] = prompt
+        return image_generator.ImageResult(url=f'/media/case-1/{path.name}')
+    monkeypatch.setattr(image_generator, 'generate_image', capture)
+    case = {'id': 'case-1', 'briefing': '晴天午后，办公室失窃。', 'location': '临江办公室',
+            'scene_image_prompt': '午后自然光，空置办公室全景，右侧木桌和关闭的抽屉。',
+            'characters': [{'name': '林岚', 'age': 30, 'avatar_prompt': '自然窗光的日常半身照，短发，蓝色棉衬衫。'}],
+            'sites': [{'site_type': 'police_db', 'content_blocks': [{'id': 'record',
+                'metadata': {'image_description': '工作台上的封闭布包。' * 32 + '包内不可见，不能展示内部物件。'}}]}]}
+    asyncio.run(image_generator.generate_case_images(case,
+        {'enabled': True, 'api_key': 'key', 'base_url': 'https://example/v1', 'model': 'test'}, tmp_path / 'images'))
+    assert '蓝色棉衬衫' in prompts['character_林岚']
+    assert '右侧木桌和关闭的抽屉' in prompts['scene_main']
+    assert '包内不可见，不能展示内部物件' in prompts['police_db_record']
+    for prompt in prompts.values():
+        assert '阴雨天气' not in prompt
+        assert '悬疑电影风格' not in prompt
+        assert '不添加' in prompt
+
+
 class FakeResponse:
     def raise_for_status(self):
         return None

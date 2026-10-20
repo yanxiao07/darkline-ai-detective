@@ -83,6 +83,8 @@ SYSTEM_SKELETON = """你是一位悬疑推理小说作家，擅长创作多样�
   "time_period": "案件发生的时间范围",
   "victim": "受害者姓名和简要身份",
   "briefing": "给玩家的案件简报（easy:120-160字, medium:150-200字, hard:180-250字）",
+  "visual_bible": {"location": "公开案发地点的稳定空间布局、材质及色彩，仅依据简报，不含作案过程", "style": "真实自然纪实摄影，不强制统一天气或时间"},
+  "scene_image_prompt": "100-180字的现场资料照片提示词：只呈现简报已公开的地点事实，交代视角、景别、空间方位、光线及可见物件；没有证据支持的内容不画，不重演犯罪，不用图中文字提示真相",
   "relevant_sites": ["chat", "email", "police_db"],
   "relevant_sites_reason": "简要说明为什么选择了这些网站、为什么不选其他（2-3句话）",
   "hidden_truth": {
@@ -127,6 +129,8 @@ SYSTEM_CHARACTERS = """你是一位悬疑推理小说作家。基于给定的案
 - 不要标注哪个是真凶（这是给玩家的谜题）
 - 真凶的动机和秘密必须隐藏在人物背景中，不直接暴露
 - 每个角色要有独特性格和背景故事
+- 必须写 dialogue_status：available/deceased/missing/unavailable，依据调查开始时公开状态。谋杀案死者必须为 deceased；失踪或尚未获救者不能实时回话。盗窃、诈骗案仍在世的受害者可以 available。不要用是否为凶手决定联系资格。
+- 必须写 avatar_prompt：80-160字的日常纪实肖像摄影提示词，明确年龄、发型、普通衣着、自然光、表情、背景及半身构图，脸部清晰且适合头像裁切。避免每人同样的暗黑悬疑剧照；不把角色身份、秘密、作案工具或“凶手”文字画进照片，死者用生前普通肖像。
 - 为每人写 dialogue_facts：3–6条初次自由聊天可说的本人经历与原说法，必须与已给故事一致；禁止包含真凶身份、未举证才会承认的行为、其他人的秘密、最终答案或新证据。虚假说法可以按原设定坚持，后续只有核准证词才能改口。
 - 角色之间要有利害关系和矛盾
 - 至少2个角色有虚假的不在场证明
@@ -141,6 +145,8 @@ SYSTEM_CHARACTERS = """你是一位悬疑推理小说作家。基于给定的案
     "role_in_case": "victim/suspect/witness/perpetrator/bystander",
     "personality": "性格描述，30-50字",
     "dialogue_facts": ["初次聊天可以说的本人经历或原说法"],
+    "dialogue_status": "available/deceased/missing/unavailable",
+    "avatar_prompt": "日常自然纪实肖像的具体摄影提示词，不暴露秘密或最终结论",
     "background": "背景故事，80-120字",
     "secrets": ["秘密1", "秘密2"],
     "alibi": "不在场证明（可为null）",
@@ -275,6 +281,7 @@ SYSTEM_CLUES = """你是一位悬疑推理游戏设计师。基于案件信息�
 - {deduction_spec}
 - easy 至少 1 条可达配方；medium 至少 2 条、hard 至少 3 条。medium/hard 必须实际包含“基础记录 → tier=2 判断 → tier=3 核心”的两轮路径，平行的单层配方或仅标注 tier=3 不算两轮
 - 不要另设从基础记录直接解锁同一核心结果的捷径，否则两轮学习目标不成立。数量重试仍必须返回包含 clues、deductions、questionings 和 timeline_sources 的完整 JSON 对象
+- questionings 只能向调查时仍在世且可联系的人物提问。不得设计死者、失踪者或无法联系者的实时承认；其生前聊天和遗留记录作为基础资料，跨记录结论放入 deductions。问题和答复不能替代独立证据。
 - 最终的 tier=3 核心线索必须直接指向真凶身份或完整手法（supports_truth 含 "perpetrator"）
 - insight 是给玩家卡住时的提示文案，口吻克制（如"把目击者的说法与银行流水放在一起看看"）
 
@@ -319,6 +326,13 @@ USER_CLUES = """基于以下完整案件信息，生成线索：
 5. 不要为不在列表中的网站生成线索"""
 
 SYSTEM_SITE_CONTENT = """你是一位前端内容设计师。基于给定的线索和网站类型，为该虚拟网站生成真实的内容。
+
+## 配图提示词的事实和摄影要求
+- image_description 是实际发送给生图模型的摄影提示词，需100-220字。写清图片用途（生活照/聊天附件/现场资料/证物照）、可见主体数量、位置与外观、拍摄角度和景别、符合记录时刻的自然光、背景布局与材质。
+- 先列记录明确存在的可见事实，再描述摄影，不为了画面精彩补写人物、动作、污迹、损伤、天气或包内物件。闭合容器的内容不可见，监控只呈现其视角能拍到的部分。
+- 同一人物外貌与同一地点的固定陈设应保持一致；跨时刻照片按各自记录改变光线和物件状态，不统一套用悬疑滤镜。头像使用生前日常照片，不用角色身份、秘密或作案工具暗示真凶。
+- 不画推理结论字幕、箭头圈选、红框、角色标签或站点界面截图。精确时间、金额、序列号必须有正文记录独立支撑，不能仅靠AI生成的小字证明。
+- 生前资料中死者可以出现，死亡后不得新增其本人发言、签收或主动操作；需要代操作时必须说明真实操作者，不能无依据地编造。
 
 ## 重要：干扰内容（噪音）—— 网站真实感的核心
 
@@ -470,7 +484,7 @@ raw_content 为聊天记录，**每条消息占一行，行首必须带说话人
 - sender_0: 发布者姓名
 - has_moments: "true"（标记为朋友圈内容）
 - has_image: "true" 或 "false"
-- image_description: 配图描述（has_image 为 "true" 时必填，15-30字）
+- image_description: 100-220字摄影提示词，遵守上方事实和摄影要求（has_image 为 "true" 时必填）
 - likes: 点赞数（3-50之间的随机数，不要总是10以下）
 - likers: 点赞的好友姓名（用逗号分隔3-6个姓名，如"李四,王五,表姐陈丽" — 其中至少一半不是案件人物）
 - location: 定位信息（如有，如"星光咖啡馆"）
@@ -534,7 +548,7 @@ raw_content 格式（新！支持评论）：
 - verified: "true" 或 "false"（是否是认证用户）
 - author_bio: 作者简介（可选，如"@本地资讯博主"）
 - has_image: "true" 或 "false"（是否包含图片）
-- image_description: 单张图片的简短描述（has_image 为 "true" 时必填，15-30字，如"案发现场附近监控截图，显示一名黑衣男子经过"）
+- image_description: 单张图片的100-220字摄影提示词（has_image 为 "true" 时必填，明确视角、已知事实及不可见内容）
 - image_descriptions: 多张图片用"||"分隔的描述（如"现场照片||监控截图||地图标注"），1-9张
 
 raw_content 为微博正文，不超过200字。线索嵌入在动态内容和互动描述中。
@@ -552,7 +566,7 @@ block_type 用 "social_post"
 - source: 新闻来源（如"热点新闻"、"法治日报"）
 - comments: 评论数
 - has_image: "true" 或 "false"
-- image_description: 新闻配图描述（has_image 为 "true" 时必填，20-50字，如"案发现场的远景照片，警方已拉起警戒线"）
+- image_description: 100-220字的新闻纪实照片提示词（has_image 为 "true" 时必填，禁止重演未公开作案过程）
 - image_credit: 图片拍摄者或来源（如"通讯员 张明 摄"）
 
 raw_content 为新闻正文，用事实报道的语体。线索以新闻报道的形式呈现。
@@ -572,7 +586,7 @@ block_type 用 "news_article"
 - status: 状态（如"已归档"、"调查中"）
 - classification: 密级（如"内部资料"、"机密"）
 - has_photo: "true" 或 "false"（是否有证物照片）
-- image_description: 证物照片描述（has_photo 为 "true" 时必填，15-30字，如"现场提取的陌生指纹照片，纹路清晰可辨"）
+- image_description: 100-220字客观证物摄影提示词（has_photo 为 "true" 时必填，只画原记录确认的外观和状态）
 
 raw_content 为报告正文，使用正式公文体。block_type 按内容类型填写:
 - "forensic_report" → 法医报告

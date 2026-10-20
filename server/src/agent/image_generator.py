@@ -405,11 +405,17 @@ async def generate_case_images(
         visual_context = str(visual_bible).strip()
     visual_prefix = (
         "案件统一视觉设定（必须遵守，所有本案图片视为同一组资料照片）："
-        f"{visual_context[:1200]}。"
+        f"{visual_context[:700]}。"
         "保持同一地点的建筑、门头、柜台、灯具、家具和主色，不要重新设计场所；"
-        "保持自然纪实摄影、统一时间段和镜头质感。"
+        "保持自然纪实摄影；不同记录的时间、天气与物件状态以各自原文为准。"
         if visual_context
         else ""
+    )
+    factual_guard = (
+        "画面必须忠于本条记录：不添加未经确认的人物、动作、物证、血迹、损坏或包内物件；"
+        "不添加结论字幕、嫌疑标签、箭头圈选、水印或拼贴界面。"
+        "普通照片采用真实相机质感、自然曝光与合理透视，不用悬疑海报、戏剧舞台光或统一阴雨滤镜。"
+        "关键编号、金额和精确时间以可读的文字记录为准，不依赖生成图片中的小字证明事实。"
     )
 
     # 1) 人物肖像：所有出现在人物档案中的角色都需要可用肖像。
@@ -420,11 +426,11 @@ async def generate_case_images(
         prompt = character.get("avatar_prompt") or (
             f"写实人物肖像摄影，{name}，{character.get('age', '')}岁，"
             f"{character.get('occupation', '')}，气质：{character.get('personality', '')[:60]}，"
-            "中性深色背景，胶片质感，悬疑剧剧照风格"
+            "自然窗光，普通日常服装和中性背景"
         )
         register_target(
             case_dir / f"character_{name}.png",
-            f"{visual_prefix}{prompt}",
+            f"{factual_guard}{visual_prefix}用途：人物档案及微信头像。单人日常半身肖像，脸部清晰、头顶留白，适合正方形裁切。{prompt[:1200]}",
             character,
             "",
             bool(character.get("portrait_url")),
@@ -440,7 +446,8 @@ async def generate_case_images(
     if briefing:
         register_target(
             case_dir / "scene_main.png",
-            f"{visual_prefix}悬疑电影风格的案发现场照片：{case.get('location', '')}。{briefing}。阴雨天气，冷色调，胶片颗粒感，无人物正脸特写",
+            f"{factual_guard}{visual_prefix}用途：案发地点资料照片。地点：{case.get('location', '')}。"
+            f"{(case.get('scene_image_prompt') or briefing)[:1500]}。全景或中景，保留空间布局，不重演作案过程。",
             None,
             "",
             has_scene_asset,
@@ -460,7 +467,8 @@ async def generate_case_images(
                 continue
             register_target(
                 case_dir / f"{site_label}_{block.get('id', idx)}.png",
-                f"{visual_prefix}写实的新闻/社交媒体配图照片：{description[:300]}。真实感抓拍风格，自然的构图与光线",
+                f"{factual_guard}{visual_prefix}用途：{site_label}原始记录配图。{description[:1800]}。"
+                "按本记录的拍摄者视角、景别、光线与时刻构图；证物照保持客观，生活照保持随手拍质感。",
                 block,
                 site_label,
                 bool(metadata.get("image_url")),

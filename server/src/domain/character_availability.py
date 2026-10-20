@@ -5,16 +5,20 @@ from src.models.case import Case, Character
 
 
 def contact_status(case: Case, person: Character) -> str:
-    victim_name = re.split(r'[（(，,：:\s]', case.victim.strip(), maxsplit=1)[0]
+    return resolve_contact_status(case.crime_type, case.victim, case.briefing, person)
+
+
+def resolve_contact_status(crime_type: str, victim_description: str, briefing: str, person: Character) -> str:
+    victim_name = re.split(r'[（(，,：:\s]', victim_description.strip(), maxsplit=1)[0]
     victim = person.role_in_case == 'victim' or person.name == victim_name
-    if victim and case.crime_type == 'murder':
+    if victim and crime_type == 'murder':
         return 'deceased'
     if person.dialogue_status:
         return person.dialogue_status
-    if victim and case.crime_type in {'missing_person', 'kidnapping'}:
+    if victim and crime_type in {'missing_person', 'kidnapping'}:
         return 'missing'
-    if victim and case.crime_type in {'accident', 'arson'} and any(
-            word in case.briefing for word in ['死亡', '遇难', '身亡', '遇害']):
+    if victim and crime_type in {'accident', 'arson'} and any(
+            word in briefing for word in ['死亡', '遇难', '身亡', '遇害']):
         return 'deceased'
     return 'available'
 

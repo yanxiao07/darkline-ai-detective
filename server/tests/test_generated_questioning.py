@@ -47,8 +47,10 @@ def test_private_dialogue_metadata_survives_compilation():
     assert questions[0].dialogue_trigger_terms == raw['dialogue_trigger_terms']
     generator = CaseGenerator.__new__(CaseGenerator)
     characters = generator._build_characters([{'name': '林岚', 'age': 30, 'occupation': '管理员',
-        'role_in_case': 'suspect', 'dialogue_facts': ['我负责登记来往设备。']}])
+        'role_in_case': 'suspect', 'dialogue_facts': ['我负责登记来往设备。'],
+        'avatar_prompt': '日常自然窗光，灰色针织衫半身肖像。'}])
     assert characters[0].dialogue_facts == ['我负责登记来往设备。']
+    assert characters[0].avatar_prompt == '日常自然窗光，灰色针织衫半身肖像。'
 
 
 @pytest.mark.parametrize(('field', 'value', 'message'), [
@@ -78,3 +80,14 @@ def test_cross_type_cycle_is_rejected_and_leaves_sources_untouched():
 def test_missing_questioning_array_is_not_silently_coerced_into_an_empty_array():
     with pytest.raises(CaseValidationError, match='questionings.*list'):
         compile_rules([], None, inputs())
+
+
+def test_unavailable_speaker_is_rejected_during_local_clue_compilation():
+    characters = people()
+    characters[0].dialogue_status = 'deceased'
+    clues = inputs()
+    before = deepcopy(clues)
+    with pytest.raises(CaseValidationError, match='speaker.*unavailable'):
+        CaseGenerator.__new__(CaseGenerator)._build_investigation_rules(
+            [recipe('机会判断', ['在场记录', '现场痕迹'])], [question()], clues, characters, ['email'])
+    assert clues == before

@@ -27,6 +27,15 @@ def question(db, *ids):
     return asyncio.run(investigations.question_witness("inv-1", "q-1", investigations.QuestioningRequest(clue_ids=list(ids)), db))
 
 
+def test_unavailable_speaker_cannot_be_interrogated_through_legacy_endpoint(questioning_case):
+    questioning_case.characters[0].dialogue_status = 'deceased'
+    db = make_db('clue-1', 'clue-2')
+    with pytest.raises(HTTPException) as exc:
+        question(db, 'clue-1', 'clue-2')
+    assert exc.value.status_code == 409
+    assert 'testimony' not in json.loads(db.record.discovered_clue_ids)
+
+
 def test_hidden_recipe_and_response_until_evidence_succeeds(questioning_case):
     preview = asyncio.run(cases.get_case(questioning_case.id))
     assert "SECRET_RESPONSE" not in json.dumps(preview)

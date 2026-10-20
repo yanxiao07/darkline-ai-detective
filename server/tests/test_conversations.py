@@ -142,7 +142,7 @@ def test_concurrent_retries_charge_once_and_history_pages_do_not_overlap(monkeyp
     asyncio.run(run())
 
 
-@pytest.mark.parametrize('failure', ['model', 'closed', 'undiscovered'])
+@pytest.mark.parametrize('failure', ['model', 'closed', 'undiscovered', 'unavailable'])
 def test_failed_or_late_chat_never_writes_half_turn(monkeypatch, failure):
     case = tutorial()
     async def load(_): return case
@@ -154,6 +154,9 @@ def test_failed_or_late_chat_never_writes_half_turn(monkeypatch, failure):
         class Agent:
             async def reply(self, context, message):
                 if failure == 'model': raise TimeoutError('private provider data')
+                if failure == 'unavailable':
+                    case.characters[0].dialogue_status = 'unavailable'
+                    return '迟到回复'
                 async with factory() as other:
                     record = await other.get(InvestigationRecord, 'inv')
                     record.phase = 'case_closed'

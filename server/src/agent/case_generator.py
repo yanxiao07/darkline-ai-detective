@@ -45,6 +45,7 @@ from src.models.case import (
     TruthGraph, Deduction, Questioning,
 )
 from src.domain.case_validator import CaseValidationError, validate_case
+from src.domain.character_availability import resolve_contact_status
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
 from src.domain.timeline_sources import timeline_source_issues
 from src.domain.generated_investigation import questioning_issues
@@ -399,12 +400,15 @@ class CaseGenerator:
         if isinstance(chars_data, dict):
             chars_data = [chars_data]
         characters = self._build_characters(chars_data)
+        for person, raw_person in zip(characters, chars_data):
+            person.dialogue_status = resolve_contact_status(crime_type, skel.get('victim', ''), skel.get('briefing', ''), person)
+            raw_person['dialogue_status'] = person.dialogue_status
 
         # 时间线：只需要人物的身份事实（姓名/年龄/职业/角色/不在场证明），
         # 秘密与背景细节会显著增加输入 token 却不参与时间编排
         chars_json = json.dumps(
             self._compact_characters(chars_data, {
-                "name", "age", "occupation", "role_in_case", "alibi", "relationships",
+                "name", "age", "occupation", "role_in_case", "alibi", "relationships", "dialogue_status",
             }),
             ensure_ascii=False,
         )
@@ -671,6 +675,8 @@ class CaseGenerator:
             time_period=skel.get("time_period", ""),
             briefing=skel.get("briefing", ""),
             victim=skel.get("victim", ""),
+            visual_bible=skel.get("visual_bible") or {},
+            scene_image_prompt=skel.get("scene_image_prompt") or "",
             characters=characters,
             timeline=timeline,
             clues=clues,
@@ -837,6 +843,7 @@ class CaseGenerator:
                 alibi=d.get("alibi"),
                 dialogue_facts=d.get("dialogue_facts", []),
                 dialogue_status=d.get("dialogue_status"),
+                avatar_prompt=d.get("avatar_prompt", ""),
             )
             name_to_id[c.name] = c.id
             result.append(c)
@@ -1203,6 +1210,9 @@ class CaseGenerator:
                     issues.append(f'{path}.{field} must be a nonempty string')
             if sum(person.name == raw.get('speaker') for person in characters) != 1:
                 issues.append(f'{path}.speaker must reference one character by exact name')
+            elif any(person.name == raw.get('speaker') and person.dialogue_status not in {None, 'available'}
+                     for person in characters):
+                issues.append(f'{path}.speaker is unavailable for live testimony')
             if raw.get('site_type') not in relevant_sites:
                 issues.append(f'{path}.site_type must reference an available site')
         if issues:

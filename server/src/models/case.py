@@ -226,6 +226,7 @@ class Case(BaseModel):
     scene_images: list[dict] = []
     # 同一案件所有图片共享的视觉约束，避免地点、色调和镜头语言漂移
     visual_bible: dict[str, str] = {}
+    scene_image_prompt: str = ""  # Author-only photo brief, derived from the public scene.
     # 线索联想链：低级线索组合 → 高级推理线索（趋近真相）
     deductions: list[Deduction] = []
     questionings: list[Questioning] = []
