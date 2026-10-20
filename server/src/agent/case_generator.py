@@ -458,71 +458,56 @@ class CaseGenerator:
             min_clues_per_site=min_clues_per_site,
             site_count=len(relevant_sites),
         )
-        raw_clues = await self._agenerate(
-            system_clue,
-            user_clue,
-            max_tokens=self._stage_budget("clues", difficulty),
-            stage="clues",
-        )
-        parsed_clues = _parse_json_response(raw_clues)
-        deductions_raw: list[dict] = []
-        questionings_raw: list[dict] = []
-        timeline_sources_raw: list[dict] = []
-        if isinstance(parsed_clues, dict) and isinstance(parsed_clues.get("clues"), list):
-            # Shared payload keeps recipes, testimony and explicit time provenance together.
-            clues_data = parsed_clues["clues"]
-            deductions_raw = parsed_clues.get("deductions", [])
-            questionings_raw = parsed_clues.get('questionings', [])
-            timeline_sources_raw = parsed_clues.get('timeline_sources', [])
-        else:
-            clues_data = parsed_clues
-        if isinstance(clues_data, dict):
-            clues_data = [clues_data]
-        clues = self._build_clues(clues_data)
-        deductions, questionings = self._build_investigation_rules(deductions_raw, questionings_raw, clues, characters, relevant_sites)
-
-        # 数量防线：LLM 偶发无视数量要求（如只输出 1 条）。低于目标 60% 时
-        # 带明确缺口提示重试一次，仍不达标则交由 validator 拒绝发布。
+        # Rebuild only a rejected clue draft; preserve the successful story stages.
         import logging
-        logger = logging.getLogger("case_generator")
-        base_clue_count = sum(clue.tier < 2 for clue in clues)
-        if base_clue_count < max(3, int(clue_count * 0.6)):
-            logger.warning(
-                f"Clue count too low ({base_clue_count}/{clue_count}) — retrying with explicit deficit"
-            )
-            retry_user = (
-                user_clue
-                + f"\n\n## ⚠️ 上一次输出只有 {base_clue_count} 条基础线索，不满足要求。"
-                f"必须输出包含 clues、deductions、questionings 和 timeline_sources 的完整 JSON 对象；clues 中提供 {clue_count} 条基础线索，"
-                "deductions 中保留满足本难度数量与层数的全部联想配方。不要改成单独的 JSON 数组。"
-            )
+        logger = logging.getLogger('case_generator')
+        feedback = ''
+        self.current_step = 'clues'
+        for draft_attempt in range(2):
             raw_clues = await self._agenerate(
-                system_clue,
-                retry_user,
-                max_tokens=self._stage_budget("clues", difficulty),
-                stage="clues:retry",
+                system_clue, user_clue + feedback,
+                max_tokens=self._stage_budget('clues', difficulty),
+                stage='clues' if draft_attempt == 0 else 'clues:retry',
             )
-            parsed_retry = _parse_json_response(raw_clues)
-            if isinstance(parsed_retry, dict) and isinstance(parsed_retry.get("clues"), list):
-                clues_data = parsed_retry["clues"]
-                retry_deductions = parsed_retry.get("deductions", [])
-                questionings_raw = parsed_retry.get('questionings', [])
-                timeline_sources_raw = parsed_retry.get('timeline_sources', [])
-            else:
-                clues_data = parsed_retry
-                retry_deductions = []
-                questionings_raw = []
-                timeline_sources_raw = []
-            if isinstance(clues_data, dict):
-                clues_data = [clues_data]
-            clues = self._build_clues(clues_data)
-            deductions, questionings = self._build_investigation_rules(retry_deductions, questionings_raw, clues, characters, relevant_sites)
+            try:
+                parsed_clues = _parse_json_response(raw_clues)
+                if not isinstance(parsed_clues, dict) or not isinstance(parsed_clues.get('clues'), list):
+                    raise CaseValidationError(['clues stage must return a JSON object containing a clues array'])
+                clues_data = parsed_clues['clues']
+                if not all(isinstance(row, dict) for row in clues_data):
+                    raise CaseValidationError(['every clues row must be an object'])
+                clues = self._build_clues(clues_data)
+                base_clue_count = len(clues)
+                if base_clue_count < max(3, int(clue_count * 0.6)):
+                    raise CaseValidationError([f'base clue count {base_clue_count}/{clue_count} is below the required minimum'])
+                deductions, questionings = self._build_investigation_rules(
+                    parsed_clues.get('deductions', []), parsed_clues.get('questionings', []),
+                    clues, characters, relevant_sites,
+                )
+                issues = deduction_budget_issues(clues, deductions, difficulty, questionings=questionings)
+                issues.extend(questioning_issues(clues, deductions, questionings))
+                if issues:
+                    raise CaseValidationError(issues)
+                timeline_sources_raw = parsed_clues.get('timeline_sources', [])
+                break
+            except ValueError as error:
+                if draft_attempt == 1:
+                    raise CaseValidationError(getattr(error, 'issues', [str(error)])) from error
+                self.clue_draft_issues = getattr(error, 'issues', [str(error)])
+                feedback = (
+                    '\n\n上次线索草稿未通过校验。诊断：'
+                    + json.dumps(self.clue_draft_issues, ensure_ascii=False)
+                    + f'\n仅重新生成线索阶段，保持上述骨架、人物、时间线不变。输出完整 JSON 对象，包含至少{clue_count}条基础线索及 deductions、questionings、timeline_sources。'
+                    + '只使用列明的已有站点和人物；补全缺失配方字段与引用，不降低难度，不把隐藏结果塞入基础记录。'
+                )
+                logger.warning('Retrying rejected clue draft: %s', '; '.join(self.clue_draft_issues))
 
-        # Reject a shrunken graph before spending calls on website content.
-        budget_issues = deduction_budget_issues(clues, deductions, difficulty, questionings=questionings)
-        budget_issues.extend(questioning_issues(clues, deductions, questionings))
-        if budget_issues:
-            raise CaseValidationError(budget_issues)
+        self.current_step = 'timeline_sources'
+        self.provenance_draft = {
+            'timeline': [event.model_dump() for event in timeline],
+            'clues': [{'title': clue.title, 'description': clue.description} for clue in clues],
+            'timeline_sources': timeline_sources_raw,
+        }
         try:
             timeline = self._bind_timeline_sources(timeline_sources_raw, timeline, clues)
         except CaseValidationError as error:
@@ -534,34 +519,35 @@ class CaseGenerator:
                 except CaseValidationError:
                     continue
                 approved.append(mapping)
-            repair_context = {'issues': error.issues}
             if approved:
-                # Avoid asking the model to re-diagnose a provably invalid row: offer only validated proposals.
-                repair_context['approved_mappings'] = approved
-                repair_system = SYSTEM_TIME_SOURCES_REPAIR + '\n本次已有approved_mappings，只能从中原样选择至少一项。不得新增映射、恢复错误行或改写字段。'
+                # Invalid optional proposals must not discard already verified evidence.
+                # Keep the first valid explicit proposal for each event, without model IO.
+                unique = {}
+                for item in approved:
+                    unique.setdefault(item['event_key'], item)
+                timeline = self._bind_timeline_sources(list(unique.values()), timeline, clues)
+                logger.warning('Discarded invalid timeline source proposals: %s', '; '.join(error.issues))
             else:
-                repair_context.update({
+                repair_context = {
+                    'issues': error.issues,
                     'timeline': [{'event_key': f'event_{index + 1:03d}', 'timestamp': event.timestamp,
                         'description': event.description, 'confirmed': event.confirmed}
                         for index, event in enumerate(timeline)],
                     'clues': [{'title': clue.title, 'description': clue.description} for clue in clues],
                     'timeline_sources': timeline_sources_raw,
-                })
-                repair_system = SYSTEM_TIME_SOURCES_REPAIR + '\n只返回一条有完整原文时间依据的映射；若不存在，不得编造。'
-            repaired = _parse_json_response(await self._agenerate(
-                repair_system,
-                json.dumps(repair_context, ensure_ascii=False),
-                max_tokens=self._stage_budget('validate', difficulty),
-                stage='clues:provenance-repair',
-            ))
-            if not isinstance(repaired, dict):
-                raise CaseValidationError(['timeline provenance repair must return a JSON object'])
-            repaired_sources = repaired.get('timeline_sources')
-            if not isinstance(repaired_sources, list):
-                raise CaseValidationError(['timeline provenance repair requires a timeline_sources array'])
-            if approved and any(mapping not in approved for mapping in repaired_sources):
-                raise CaseValidationError(['timeline provenance repair must select only approved mappings'])
-            timeline = self._bind_timeline_sources(repaired_sources, timeline, clues)
+                }
+                repaired = _parse_json_response(await self._agenerate(
+                    SYSTEM_TIME_SOURCES_REPAIR + '\n只返回有完整原文时间依据的映射；若不存在，不得编造。',
+                    json.dumps(repair_context, ensure_ascii=False),
+                    max_tokens=self._stage_budget('validate', difficulty),
+                    stage='clues:provenance-repair',
+                ))
+                if not isinstance(repaired, dict):
+                    raise CaseValidationError(['timeline provenance repair must return a JSON object'])
+                repaired_sources = repaired.get('timeline_sources')
+                if not isinstance(repaired_sources, list):
+                    raise CaseValidationError(['timeline provenance repair requires a timeline_sources array'])
+                timeline = self._bind_timeline_sources(repaired_sources, timeline, clues)
 
         # ── 事后验证：检查每个 relevant_site 是否有足够线索 ──
         import logging

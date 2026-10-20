@@ -43,8 +43,7 @@ def test_failed_provenance_repair_is_bounded_and_cannot_publish_or_call_websites
     assert not any(stage.startswith('site:') for stage in calls)
 
 
-@pytest.mark.parametrize('broken_reply', [False, True])
-def test_valid_proposals_are_preserved_and_malformed_repair_is_a_validation_error(broken_reply):
+def test_valid_proposals_are_kept_without_asking_model_to_filter_them_again():
     generator, calls, _ = offline_generator()
     original = generator._agenerate
     async def generate(system, user, **kwargs):
@@ -54,14 +53,21 @@ def test_valid_proposals_are_preserved_and_malformed_repair_is_a_validation_erro
             payload['timeline_sources'].append({'event_key': 'missing-event', 'source_title': 'bad', 'source_excerpt': 'bad'})
             return json.dumps(payload)
         if kwargs.get('stage') == 'clues:provenance-repair':
-            assert 'approved_mappings' in json.loads(user)
-            if broken_reply:
-                return '{"timeline_sources":null}'
+            raise AssertionError('Valid references must be preserved deterministically')
         return raw
     generator._agenerate = generate
-    if broken_reply:
-        with pytest.raises(CaseValidationError):
-            asyncio.run(generator.generate_case(Difficulty.EASY))
-        assert not any(stage.startswith('site:') for stage in calls)
-    else:
-        assert validate_case(asyncio.run(generator.generate_case(Difficulty.EASY)), generated=True) == []
+    assert validate_case(asyncio.run(generator.generate_case(Difficulty.EASY)), generated=True) == []
+    assert 'clues:provenance-repair' not in calls
+
+
+def test_malformed_reference_repair_never_calls_websites():
+    generator, calls, _ = generator_with_wrong_event_time()
+    original = generator._agenerate
+    async def generate(system, user, **kwargs):
+        if kwargs.get('stage') == 'clues:provenance-repair':
+            return '{"timeline_sources":null}'
+        return await original(system, user, **kwargs)
+    generator._agenerate = generate
+    with pytest.raises(CaseValidationError):
+        asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert not any(stage.startswith('site:') for stage in calls)

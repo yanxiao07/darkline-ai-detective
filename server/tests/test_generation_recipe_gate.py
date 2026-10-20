@@ -78,7 +78,7 @@ def test_full_offline_generation_keeps_reverse_order_recipes_and_hides_results_f
 
 
 @pytest.mark.parametrize(('broken', 'retry', 'error'), [
-    ('initial-row', False, 'result'), ('retry-row', True, 'result'),
+    ('retry-row', True, 'result'),
     ('missing', False, 'at least 1 deduction'), ('flat', False, 'two-round'),
 ])
 def test_invalid_or_shrunken_recipes_fail_before_requesting_website_content(broken, retry, error):
@@ -98,3 +98,26 @@ def test_quantity_retry_keeps_the_recipe_object_contract_and_all_valid_results()
     assert len(case.deductions) == 1
     assert len([clue for clue in case.clues if clue.id == case.deductions[0].result_clue_id]) == 1
     assert len(case.questionings) == 1
+
+
+@pytest.mark.parametrize('defect', ['recipe', 'site', 'quantity-before-recipe'])
+def test_local_clue_repair_preserves_successful_skeleton_people_and_timeline(defect):
+    generator, calls, prompts = offline_generator()
+    original = generator._agenerate
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs.get('stage') == 'clues':
+            payload = json.loads(raw)
+            if defect == 'recipe':
+                payload['deductions'].append({'requires': ['missing', 'another']})
+            elif defect == 'site':
+                payload['questionings'][0]['site_type'] = 'not-an-available-site'
+            else:
+                payload['clues'] = payload['clues'][:1]
+            return json.dumps(payload)
+        return raw
+    generator._agenerate = generate
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert validate_case(case, generated=True) == []
+    assert all(calls.count(stage) == 1 for stage in ['skeleton', 'characters', 'timeline', 'clues:retry'])
+    assert 'JSON 对象' in prompts['clues:retry'] and '诊断' in prompts['clues:retry']
