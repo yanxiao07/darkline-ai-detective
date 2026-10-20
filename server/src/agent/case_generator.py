@@ -40,7 +40,7 @@ from src.models.case import (
     Case, Character, CharacterRelationship, Clue, TimelineEvent,
     SimulatedSite, SiteContentBlock, CaseSolution,
     CrimeType, Difficulty, SiteType, CharacterRole,
-    TruthGraph, Deduction,
+    TruthGraph, Deduction, Questioning,
 )
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
@@ -1000,7 +1000,7 @@ class CaseGenerator:
         return normalized
 
     @staticmethod
-    def _build_deductions(data: list[dict], clues: list[Clue]) -> list[Deduction]:
+    def _build_deductions(data: list[dict], clues: list[Clue], *, labels: list[str] | None = None) -> list[Deduction]:
         """Allocate every result, then resolve exact titles; never partially append."""
         if not isinstance(data, list):
             raise CaseValidationError(["deductions must be a list"])
@@ -1017,7 +1017,7 @@ class CaseGenerator:
         pending: list[tuple[int, dict, Clue]] = []
         signatures: set[tuple[frozenset[str], str]] = set()
         for index, raw in enumerate(data):
-            path = f"deductions[{index}]"
+            path = labels[index] if labels else f"deductions[{index}]"
             if not isinstance(raw, dict) or not isinstance(raw.get("result"), dict):
                 issues.append(f"{path}.result must be an object")
                 continue
@@ -1058,7 +1058,7 @@ class CaseGenerator:
 
         built: list[Deduction] = []
         for index, raw, result in pending:
-            path = f"deductions[{index}].requires"
+            path = (labels[index] if labels else f"deductions[{index}]") + '.requires'
             references = raw.get("requires")
             if not isinstance(references, list):
                 issues.append(f"{path} must be a list")
@@ -1084,6 +1084,40 @@ class CaseGenerator:
             raise CaseValidationError(issues)
         clues.extend(result for _, _, result in pending)
         return built
+
+    def _build_investigation_rules(self, deductions_raw: list[dict], questions_raw: list[dict],
+                                   clues: list[Clue], characters: list[Character],
+                                   relevant_sites: list[str]) -> tuple[list[Deduction], list[Questioning]]:
+        """Compile both rule types together, keeping all result allocation atomic."""
+        if not isinstance(deductions_raw, list) or not isinstance(questions_raw, list):
+            raise CaseValidationError(['deductions and questionings must be lists'])
+        issues = []
+        for index, raw in enumerate(questions_raw):
+            path = f'questionings[{index}]'
+            if not isinstance(raw, dict):
+                issues.append(f'{path} must be an object')
+                continue
+            for field in ['title', 'speaker', 'site_type', 'statement', 'response']:
+                if not isinstance(raw.get(field), str) or not raw[field].strip():
+                    issues.append(f'{path}.{field} must be a nonempty string')
+            if sum(person.name == raw.get('speaker') for person in characters) != 1:
+                issues.append(f'{path}.speaker must reference one character by exact name')
+            if raw.get('site_type') not in relevant_sites:
+                issues.append(f'{path}.site_type must reference an available site')
+        if issues:
+            raise CaseValidationError(issues)
+        labels = [f'deductions[{i}]' for i in range(len(deductions_raw))]
+        labels.extend(f'questionings[{i}]' for i in range(len(questions_raw)))
+        working = list(clues)
+        combined = self._build_deductions([*deductions_raw, *questions_raw], working, labels=labels)
+        deductions = combined[:len(deductions_raw)]
+        questions = [Questioning(
+            id=chain.id, title=raw['title'].strip(), speaker=raw['speaker'], site_type=SiteType(raw['site_type']),
+            statement=raw['statement'].strip(), response=raw['response'].strip(),
+            requires=chain.requires, result_clue_id=chain.result_clue_id,
+        ) for raw, chain in zip(questions_raw, combined[len(deductions_raw):])]
+        clues.extend(working[len(clues):])
+        return deductions, questions
 
     @staticmethod
     def _derive_key_clue_ids(clues: list[Clue]) -> list[str]:
