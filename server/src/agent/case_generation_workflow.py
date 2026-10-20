@@ -99,7 +99,7 @@ class CaseGenerationWorkflow:
                     {**state, 'stage_history': [*state.get('stage_history', []), GenerationStage.GENERATING]},
                     GenerationStage.VALIDATING, error,
                 )
-                return {**failure, 'failed_step': getattr(self.generator, 'current_step', 'case_validation'),
+                return {**failure, 'failed_step': self._failed_step(error, 'case_validation'),
                         'attempts': attempt, 'usage': self._usage(usage)}
             except Exception as error:
                 last_error = error
@@ -112,7 +112,7 @@ class CaseGenerationWorkflow:
         else:
             assert last_error is not None
             return {**self._record_failure(state, GenerationStage.GENERATING, last_error),
-                    'failed_step': getattr(self.generator, 'current_step', 'model_request'),
+                    'failed_step': self._failed_step(last_error, 'model_request'),
                     'attempts': self.MAX_GENERATION_ATTEMPTS, 'usage': self._usage(usage)}
 
         return {
@@ -122,6 +122,12 @@ class CaseGenerationWorkflow:
             "attempts": attempt,
             "error": None,
         }
+
+    def _failed_step(self, error: Exception, fallback: str) -> str:
+        for note in reversed(getattr(error, '__notes__', [])):
+            if note.startswith('generation_step='):
+                return note.removeprefix('generation_step=')
+        return getattr(self.generator, 'current_step', fallback)
 
     @staticmethod
     def _usage(rows: list[dict]) -> dict | None:

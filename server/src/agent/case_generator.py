@@ -220,10 +220,12 @@ class CaseGenerator:
             resp = await llm.ainvoke([
                 SystemMessage(content=system), HumanMessage(content=user),
             ], config={'metadata': metadata})
-        except Exception as error:
+        except (Exception, asyncio.CancelledError) as error:
+            error.add_note('generation_step=' + stage)
             duration_ms = round((time.perf_counter() - started) * 1000, 1)
             self.stage_usage.append({'stage': stage, 'input_tokens': 0, 'output_tokens': 0,
-                'total_tokens': 0, 'duration_ms': duration_ms, 'usage_source': 'unavailable', 'status': 'failed'})
+                'total_tokens': 0, 'duration_ms': duration_ms, 'usage_source': 'unavailable',
+                'status': 'cancelled' if isinstance(error, asyncio.CancelledError) else 'failed'})
             logging.getLogger(__name__).warning(json.dumps({'event': 'generation.model_failed', **metadata,
                 'duration_ms': duration_ms, 'error_type': type(error).__name__}))
             raise
@@ -1387,6 +1389,20 @@ class CaseGenerator:
                 content_blocks=blocks,
             )
 
-        # 并行生成所有网站！
-        results = await asyncio.gather(*[build_one(st) for st in site_types])
+        async def monitored_site(st: SiteType):
+            try:
+                return await build_one(st)
+            except Exception as error:
+                error.add_note('generation_step=site:' + st.value)
+                raise
+
+        tasks = [asyncio.create_task(monitored_site(st)) for st in site_types]
+        try:
+            results = await asyncio.gather(*tasks)
+        except BaseException:
+            # No old attempt may keep writing usage while a retry starts.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
         return [r for r in results if r is not None]
