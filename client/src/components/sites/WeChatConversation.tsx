@@ -8,6 +8,7 @@ import { Icons } from '../ui/icons'
 export function WeChatConversation({ person, onBack }: { person: Character; onBack: () => void }) {
   const { caseData, investigationId, discoveredClueIds, phase, sendCharacterMessage } = useInvestigationStore()
   const [turns, setTurns] = useState<ConversationTurn[]>([])
+  const [outgoing, setOutgoing] = useState<Omit<ConversationTurn, 'reply' | 'clue_ids'> | null>(null)
   const [before, setBefore] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [historyError, setHistoryError] = useState(false)
@@ -27,6 +28,7 @@ export function WeChatConversation({ person, onBack }: { person: Character; onBa
   const evidenceSearch = useRef<HTMLInputElement>(null)
   const clues = caseData?.clues.filter(clue => discoveredClueIds.includes(clue.id)) || []
   const readOnly = phase === 'case_closed'
+  const displayedTurns = outgoing ? [...turns, { ...outgoing, reply: null, clue_ids: [] }] : turns
   useEffect(() => {
     alive.current = true
     let cancelled = false
@@ -43,7 +45,7 @@ export function WeChatConversation({ person, onBack }: { person: Character; onBa
       list.current.scrollTop = list.current.scrollHeight
       shouldScroll.current = false
     }
-  }, [turns, busy])
+  }, [turns, outgoing, busy])
   useEffect(() => { if (evidenceOpen) evidenceSearch.current?.focus({ preventScroll: true }) }, [evidenceOpen])
   const closeEvidence = () => { setEvidenceOpen(false); attachmentButton.current?.focus({ preventScroll: true }) }
   const older = async () => {
@@ -64,13 +66,25 @@ export function WeChatConversation({ person, onBack }: { person: Character; onBa
     const fingerprint = JSON.stringify([draft.trim(), [...selection].sort()])
     if (retry.current?.fingerprint !== fingerprint) retry.current = { fingerprint, id: crypto.randomUUID() }
     const payload = { request_id: retry.current.id, message: draft.trim(), clue_ids: [...selection] }
+    shouldScroll.current = true
+    setOutgoing(current => ({ request_id: payload.request_id, message: payload.message, character_id: person.id,
+      attachments: clues.filter(clue => selection.includes(clue.id)).map(clue => ({ id: clue.id, title: clue.title })),
+      created_at: current?.request_id === payload.request_id ? current.created_at : new Date().toISOString() }))
+    setDraft(''); setSelection([]); setEvidenceOpen(false)
     try {
       const result = await sendCharacterMessage(person.id, payload)
-      if (!alive.current || !result) return
+      if (!alive.current) return
+      setOutgoing(null)
+      if (!result) return
       shouldScroll.current = true
       setTurns(current => current.some(turn => turn.request_id === result.turn.request_id) ? current : [...current, result.turn])
-      setDraft(''); setSelection([]); setEvidenceOpen(false); retry.current = null
-    } catch { if (alive.current) setError('消息未送达，内容和证据已保留，请重试。') }
+      retry.current = null
+    } catch {
+      if (alive.current) {
+        setDraft(payload.message); setSelection(payload.clue_ids); setEvidenceOpen(evidenceOpen)
+        setError('暂未收到回复，内容和证据已保留，请重试。')
+      }
+    }
     finally { pending.current = false; if (alive.current) setBusy(false) }
   }
   const avatar = <span className="wc-avatar">{person.portrait_url ? <img src={person.portrait_url} alt="" /> : person.name[0]}</span>
@@ -84,22 +98,23 @@ export function WeChatConversation({ person, onBack }: { person: Character; onBa
         : historyError ? <p className="wc-chat-notice" role="alert">聊天记录未能加载。<button type="button" onClick={() => { setLoading(true); setHistoryAttempt(value => value + 1) }}>重试加载</button></p>
         : <>
           {before && <button type="button" className="wc-history-button" onClick={() => { void older() }}>查看更早的消息</button>}
-          {!turns.length && <p className="wc-chat-notice">你们可以开始聊天了</p>}
-          {turns.map(turn => <div key={turn.request_id} className="wc-turn">
+          {!displayedTurns.length && <p className="wc-chat-notice">你们可以开始聊天了</p>}
+          {displayedTurns.map(turn => <div key={turn.request_id} className="wc-turn">
             <p className="wc-chat-time">{new Date(turn.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</p>
             <div className="wc-message wc-message-out"><div className="wc-bubble"><p>{turn.message}</p>
               {turn.attachments.map(item => <span className="wc-sent-evidence" key={item.id}><Icons.fileText size={14} />{item.title}</span>)}
+              {turn.reply === null && !busy && <small className="wc-delivery-note" role="status">未收到回复，请重试</small>}
             </div><span className="wc-avatar wc-avatar-player">你</span></div>
-            <div className="wc-message wc-message-in">{avatar}<div className="wc-bubble wc-reply"><p>{turn.reply}</p>
+            {turn.reply !== null && <div className="wc-message wc-message-in">{avatar}<div className="wc-bubble wc-reply"><p>{turn.reply}</p>
               {turn.clue_ids.length > 0 && <div className="wc-recorded" role="status"><Icons.badgeCheck size={14} /><strong>补充证词 · 已记录</strong></div>}
               {turn.clue_ids.map(id => {
                 const clue = clues.find(item => item.id === id)
                 return clue && <button key={id} type="button" className="wc-result-link" aria-label={`查看线索 ${clue.title}`}
                   onClick={() => useUIStore.getState().showClueDiscovery(clue, clue.analysis || '')}>{clue.title}<span aria-hidden="true">›</span></button>
               })}
-            </div></div>
+            </div></div>}
           </div>)}
-          {busy && <p className="wc-chat-notice" role="status">等待对方回复…</p>}
+          {busy && <div className="wc-message wc-message-in">{avatar}<div className="wc-bubble wc-typing" role="status" aria-label="对方正在输入">对方正在输入…</div></div>}
         </>}
     </div>
     <footer className="wc-composer" aria-busy={busy}>
@@ -122,7 +137,7 @@ export function WeChatConversation({ person, onBack }: { person: Character; onBa
         {selection.length > 0 && <div className="wc-attachments">{clues.filter(clue => selection.includes(clue.id)).map(clue => <span key={clue.id}>{clue.title}<button type="button" disabled={busy} aria-label={`移除举证 ${clue.title}`} onClick={() => setSelection(current => current.filter(id => id !== clue.id))}>×</button></span>)}</div>}
         <textarea aria-label={`给${person.name}发消息`} placeholder="输入消息…" maxLength={2000} value={draft} disabled={busy || loading || historyError}
           onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} />
-        <div className="wc-composer-actions"><small>Enter 发送 · Shift+Enter 换行</small><button type="button" className="wc-send-button" disabled={busy || loading || historyError || !draft.trim()} onClick={() => { void send() }}><Icons.send size={15} />{busy ? '发送中…' : '发送'}</button></div>
+        <div className="wc-composer-actions"><small>Enter 发送 · Shift+Enter 换行</small><button type="button" className="wc-send-button" disabled={busy || loading || historyError || !draft.trim()} onClick={() => { void send() }}><Icons.send size={15} />{busy ? '等待回复' : '发送'}</button></div>
       </>}
     </footer>
   </section>

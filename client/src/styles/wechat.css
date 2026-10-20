@@ -30,6 +30,7 @@
 .wc-bubble{max-width:min(78%,720px);border:1px solid #e3e5e3;border-radius:3px 8px 8px;background:white;padding:12px 14px;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
 .wc-bubble>small{display:block;font-size:10px;color:#79827b;margin-bottom:5px}.wc-bubble>p{margin:0;white-space:pre-wrap}
 .wc-message-out .wc-bubble{background:#95ec69;border-color:#88d75e;border-radius:8px 3px 8px 8px}
+.wc-bubble>.wc-delivery-note{margin:8px 0 0;color:#704219}.wc-typing{color:#636b66;font-size:12px}
 .wc-sent-evidence{display:flex;gap:7px;align-items:center;margin-top:8px;padding:7px 8px;background:#ffffff80;border-radius:3px;font-size:12px;line-height:1.5}
 .wc-recorded{display:flex;align-items:center;gap:6px;border-top:1px solid #e6ebe7;padding-top:10px;margin-top:12px;font-size:11px;color:var(--wc-green)}
 .wc-result-link{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:8px;padding:8px 10px;background:#f1f6f2;color:#396449;border:1px solid #dce8df;border-radius:3px;font-size:12px;cursor:pointer;text-align:left}

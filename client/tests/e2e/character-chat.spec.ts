@@ -1,5 +1,57 @@
 import { expect, test } from '@playwright/test'
 
+for (const width of [320, 768, 1024, 1440]) {
+  test(`outgoing messages appear before a delayed reply at ${width}px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 })
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    const { investigation_id: id } = await (await request.post('/api/cases/tutorial_001/investigate')).json()
+    await request.post(`/api/investigations/${id}/clues?clue_id=tut_clue_04&analyze=false`)
+    await page.addInitScript(() => sessionStorage.setItem('tutorial_dismissed', '1'))
+    await page.goto(`/case/tutorial_001?investigation=${id}`)
+    await page.getByRole('button', { name: '继续调查', exact: true }).click()
+    await page.locator('.dt-site-tile').filter({ hasText: '微信' }).click()
+    await page.getByRole('button', { name: '与小李对话', exact: true }).click()
+    const chat = page.getByRole('region', { name: '小李的调查对话', exact: true })
+    const input = chat.getByRole('textbox', { name: '给小李发消息', exact: true })
+    await expect(input).toBeEnabled()
+    await chat.getByRole('button', { name: '选择证据', exact: true }).click()
+    await chat.getByRole('checkbox', { name: '举证 张伟的朋友圈', exact: true }).check()
+    await chat.getByRole('button', { name: '关闭证据选择', exact: true }).click()
+    await input.fill('你好，方便聊聊这张照片吗？')
+    const topBefore = await chat.evaluate(el => el.getBoundingClientRect().top)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let posts = 0
+    await page.route('**/conversations/*', async route => {
+      if (route.request().method() === 'POST') { posts += 1; await gate }
+      await route.continue()
+    })
+    try {
+      await chat.getByRole('button', { name: '发送', exact: true }).click()
+      await expect(chat.locator('.wc-message-out')).toHaveCount(1)
+      await expect(chat.locator('.wc-message-out')).toContainText('你好，方便聊聊这张照片吗？')
+      await expect(chat.locator('.wc-message-out .wc-sent-evidence')).toHaveText('张伟的朋友圈')
+      await expect(input).toHaveValue('')
+      await expect(chat.getByRole('status', { name: '对方正在输入' })).toBeVisible()
+      await expect(chat.locator('.wc-reply')).toHaveCount(0)
+      expect((await (await request.get(`/api/investigations/${id}/conversations/tut_char_02`)).json()).turns).toEqual([])
+      expect(Math.abs((await chat.evaluate(el => el.getBoundingClientRect().top)) - topBefore)).toBeLessThan(2)
+      expect(await chat.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+      if (width === 1440) await page.screenshot({ path: 'test-results/wechat-outgoing-pending.png' })
+    } finally { release() }
+    await expect(chat.locator('.wc-reply')).toHaveCount(1)
+    await expect(chat.locator('.wc-message-out')).toHaveCount(1)
+    await expect(chat.getByRole('status', { name: '对方正在输入' })).toHaveCount(0)
+    expect(posts).toBe(1)
+    await page.reload()
+    await page.getByRole('button', { name: '与小李对话', exact: true }).click()
+    await expect(chat.locator('.wc-message-out')).toHaveCount(1)
+    await expect(chat.locator('.wc-reply')).toHaveCount(1)
+    expect(errors).toEqual([])
+  })
+}
+
 test('every tutorial person supports ordinary chat without exposing authored targets', async ({ page, request }) => {
   const { investigation_id: id } = await (await request.post('/api/cases/tutorial_001/investigate')).json()
   const visible = await (await request.get(`/api/cases/tutorial_001?investigation_id=${id}`)).json()
@@ -31,15 +83,21 @@ test('every tutorial person supports ordinary chat without exposing authored tar
 
 test('a lost accepted reply retries the same request without duplicating conversation', async ({ page, request }) => {
   const { investigation_id: id } = await (await request.post('/api/cases/tutorial_001/investigate')).json()
+  await request.post(`/api/investigations/${id}/clues?clue_id=tut_clue_04&analyze=false`)
   await page.addInitScript(() => sessionStorage.setItem('tutorial_dismissed', '1'))
   await page.goto(`/case/tutorial_001?investigation=${id}`)
   await page.getByRole('button', { name: '继续调查', exact: true }).click()
   await page.locator('.dt-site-tile').filter({ hasText: '微信' }).click()
   await page.getByRole('button', { name: '与小李对话', exact: true }).click()
   const input = page.getByRole('textbox', { name: '给小李发消息', exact: true })
+  await page.getByRole('button', { name: '选择证据', exact: true }).click()
+  await page.getByRole('checkbox', { name: '举证 张伟的朋友圈', exact: true }).check()
+  await page.getByRole('button', { name: '关闭证据选择', exact: true }).click()
   await input.fill('你那天在做什么？')
   let dropped = false
+  const requestIds: string[] = []
   await page.route('**/conversations/*', async route => {
+    if (route.request().method() === 'POST') requestIds.push(route.request().postDataJSON().request_id)
     if (route.request().method() === 'POST' && !dropped) {
       dropped = true
       await route.fetch()
@@ -49,9 +107,19 @@ test('a lost accepted reply retries the same request without duplicating convers
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('内容和证据已保留')
   await expect(input).toHaveValue('你那天在做什么？')
+  await expect(page.locator('.wc-attachments')).toContainText('张伟的朋友圈')
+  await expect(page.locator('.wc-message-out')).toHaveCount(1)
+  await expect(page.locator('.wc-message-out')).toContainText('未收到回复')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.locator('.wc-reply')).toHaveCount(1)
+  await expect(page.locator('.wc-message-out')).toHaveCount(1)
+  await expect(page.locator('.wc-message-out')).not.toContainText('未收到回复')
+  await expect(page.locator('.wc-message-out .wc-sent-evidence')).toHaveText('张伟的朋友圈')
+  await expect(page.locator('.wc-attachments')).toHaveCount(0)
+  expect(requestIds).toHaveLength(2)
+  expect(requestIds[1]).toBe(requestIds[0])
   await page.reload()
   await page.getByRole('button', { name: '与小李对话', exact: true }).click()
   await expect(page.locator('.wc-reply')).toHaveCount(1)
+  await expect(page.locator('.wc-message-out')).toHaveCount(1)
 })
