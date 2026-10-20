@@ -587,7 +587,7 @@ class CaseGenerator:
                     'clues': [{'title': clue.title, 'description': clue.description} for clue in clues],
                     'timeline_sources': timeline_sources_raw,
                 }
-                if not any(event.confirmed and event.timestamp.strip() and event.timestamp in clue.description
+                if not any(clue.tier < 2 and event.confirmed and event.timestamp.strip() and event.timestamp in clue.description
                            for event in timeline for clue in clues):
                     raise CaseValidationError([
                         'clues require a readable source record containing a confirmed event timestamp verbatim; '
@@ -611,46 +611,29 @@ class CaseGenerator:
 
         self.current_step = 'timeline_sources'
         try:
-            timeline = self._bind_timeline_sources(timeline_sources_raw, timeline, clues)
+            timeline = self._bind_verified_timeline_sources(timeline_sources_raw, timeline, clues)
         except CaseValidationError as error:
             # One bounded reference-only repair: never rewrite source facts to fit author events.
-            approved = []
-            for mapping in timeline_sources_raw if isinstance(timeline_sources_raw, list) else []:
-                try:
-                    self._bind_timeline_sources([mapping], timeline, clues)
-                except CaseValidationError:
-                    continue
-                approved.append(mapping)
-            if approved:
-                # Invalid optional proposals must not discard already verified evidence.
-                # Keep the first valid explicit proposal for each event, without model IO.
-                unique = {}
-                for item in approved:
-                    unique.setdefault(item['event_key'], item)
-                timeline = self._bind_timeline_sources(list(unique.values()), timeline, clues)
-                logger.warning(json.dumps({'event': 'generation.sources_filtered', 'run_id': getattr(self, 'run_id', None),
-                    'retained': len(unique), 'issues': error.issues}, ensure_ascii=False))
-            else:
-                repair_context = {
-                    'issues': error.issues,
-                    'timeline': [{'event_key': f'event_{index + 1:03d}', 'timestamp': event.timestamp,
-                        'description': event.description, 'confirmed': event.confirmed}
-                        for index, event in enumerate(timeline)],
-                    'clues': [{'title': clue.title, 'description': clue.description} for clue in clues],
-                    'timeline_sources': timeline_sources_raw,
-                }
-                repaired = _parse_json_response(await self._agenerate(
-                    SYSTEM_TIME_SOURCES_REPAIR + '\n只返回有完整原文时间依据的映射；若不存在，不得编造。',
-                    json.dumps(repair_context, ensure_ascii=False),
-                    max_tokens=self._stage_budget('validate', difficulty),
-                    stage='clues:provenance-repair',
-                ))
-                if not isinstance(repaired, dict):
-                    raise CaseValidationError(['timeline provenance repair must return a JSON object'])
-                repaired_sources = repaired.get('timeline_sources')
-                if not isinstance(repaired_sources, list):
-                    raise CaseValidationError(['timeline provenance repair requires a timeline_sources array'])
-                timeline = self._bind_timeline_sources(repaired_sources, timeline, clues)
+            repair_context = {
+                'issues': error.issues,
+                'timeline': [{'event_key': f'event_{index + 1:03d}', 'timestamp': event.timestamp,
+                    'description': event.description, 'confirmed': event.confirmed}
+                    for index, event in enumerate(timeline)],
+                'clues': [{'title': clue.title, 'description': clue.description} for clue in clues if clue.tier < 2],
+                'timeline_sources': timeline_sources_raw,
+            }
+            repaired = _parse_json_response(await self._agenerate(
+                SYSTEM_TIME_SOURCES_REPAIR + '\n只返回有完整原文时间依据的映射；若不存在，不得编造。',
+                json.dumps(repair_context, ensure_ascii=False),
+                max_tokens=self._stage_budget('validate', difficulty),
+                stage='clues:provenance-repair',
+            ))
+            if not isinstance(repaired, dict):
+                raise CaseValidationError(['timeline provenance repair must return a JSON object'])
+            repaired_sources = repaired.get('timeline_sources')
+            if not isinstance(repaired_sources, list):
+                raise CaseValidationError(['timeline provenance repair requires a timeline_sources array'])
+            timeline = self._bind_verified_timeline_sources(repaired_sources, timeline, clues)
 
         # ── 事后验证：检查每个 relevant_site 是否有足够线索 ──
         import logging
@@ -1010,6 +993,26 @@ class CaseGenerator:
             clue.connects_to_clue_ids = related[:5]
 
         return clues
+
+    def _bind_verified_timeline_sources(self, raw: list[dict], timeline: list[TimelineEvent], clues: list[Clue]) -> list[TimelineEvent]:
+        """Keep independently verified proposals in both initial and repaired responses."""
+        try:
+            return self._bind_timeline_sources(raw, timeline, clues)
+        except CaseValidationError as error:
+            verified = {}
+            for proposal in raw if isinstance(raw, list) else []:
+                try:
+                    self._bind_timeline_sources([proposal], timeline, clues)
+                except CaseValidationError:
+                    continue
+                verified.setdefault(proposal['event_key'], proposal)
+            if not verified:
+                raise
+            logging.getLogger('case_generator').warning(json.dumps({
+                'event': 'generation.sources_filtered', 'run_id': getattr(self, 'run_id', None),
+                'retained': len(verified), 'issues': error.issues,
+            }, ensure_ascii=False))
+            return self._bind_timeline_sources(list(verified.values()), timeline, clues)
 
     @staticmethod
     def _bind_timeline_sources(raw: list[dict], timeline: list[TimelineEvent], clues: list[Clue]) -> list[TimelineEvent]:

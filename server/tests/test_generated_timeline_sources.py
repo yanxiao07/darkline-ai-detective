@@ -65,6 +65,19 @@ def test_unconfirmed_events_cannot_be_promoted_by_a_source_mapping():
         bind([mapping()], timeline, clues)
 
 
+def test_generated_sources_must_be_original_records_even_when_inferences_repeat_the_time():
+    from src.domain.timeline_sources import timeline_source_issues
+
+    timeline, clues = content()
+    clues[0].tier = 2
+    with pytest.raises(CaseValidationError, match='base record'):
+        bind([mapping()], timeline, clues)
+    # The publication validator must enforce this even for an already bound archive.
+    timeline[0].source_clue_id = clues[0].id
+    timeline[0].source_excerpt = QUOTE
+    assert any('base record' in issue for issue in timeline_source_issues(timeline, clues))
+
+
 def test_prebound_model_event_cannot_bypass_the_explicit_mapping_stage():
     timeline, clues = content()
     timeline[0].source_clue_id = 'scan'

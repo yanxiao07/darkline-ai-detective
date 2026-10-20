@@ -17,6 +17,8 @@ def timeline_source_issues(timeline: list[TimelineEvent], clues: list[Clue]) -> 
         if source is None:
             issues.append(f'{path} references an unknown source clue')
             continue
+        if source.tier >= 2:
+            issues.append(f'{path} source must be a base record, not an inferred result')
         if not event.confirmed:
             issues.append(f'{path} source facts must be confirmed')
         if not event.source_excerpt or event.source_excerpt not in source.description:

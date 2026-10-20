@@ -128,3 +128,59 @@ def test_missing_timestamp_in_source_records_reauthors_clues_before_reference_on
     assert 'clues:provenance-repair' not in calls
     assert all(calls.count(stage) == 1 for stage in ['skeleton', 'characters', 'timeline'])
     assert '完整时间' in prompts['clues:retry']
+
+
+@pytest.mark.parametrize('always_missing', [False, True])
+def test_time_in_a_deduction_cannot_replace_missing_original_record_time(always_missing):
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        stage = kwargs.get('stage')
+        if stage == 'clues' or always_missing and stage == 'clues:retry':
+            data = json.loads(raw)
+            for clue in data['clues']:
+                clue['description'] = clue['description'].replace('2026-10-19 18:20', '当日傍晚')
+            result = data['deductions'][0]['result']
+            result['description'] += '2026-10-19 18:20，推理作者声称发生了寄件。'
+            data['timeline_sources'][0]['source_title'] = result['title']
+            data['timeline_sources'][0]['source_excerpt'] = result['description']
+            return json.dumps(data)
+        return raw
+
+    generator._agenerate = generate
+    if always_missing:
+        with pytest.raises(CaseValidationError, match='source record'):
+            asyncio.run(generator.generate_case(Difficulty.EASY))
+        assert not any(stage.startswith('site:') for stage in calls)
+    else:
+        case = asyncio.run(generator.generate_case(Difficulty.EASY))
+        source = next(clue for clue in case.clues if clue.id == case.timeline[0].source_clue_id)
+        assert source.tier == 1
+    assert calls.count('clues:retry') == 1
+    assert 'clues:provenance-repair' not in calls
+
+
+def test_reference_repair_keeps_valid_mapping_when_an_optional_mapping_is_invalid():
+    generator, calls, _ = generator_with_wrong_event_time()
+    original = generator._agenerate
+
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs.get('stage') == 'clues:provenance-repair':
+            data = json.loads(raw)
+            valid = data['timeline_sources'][0]
+            data['timeline_sources'].extend([
+                {**valid, 'source_excerpt': '并不存在的原文'},
+                {**valid, 'event_key': 'event_999'},
+                None,
+            ])
+            return json.dumps(data)
+        return raw
+
+    generator._agenerate = generate
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert validate_case(case, generated=True) == []
+    assert case.timeline[0].source_clue_id == case.clues[0].id
+    assert calls.count('clues:provenance-repair') == 1
