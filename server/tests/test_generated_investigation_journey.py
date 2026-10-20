@@ -65,7 +65,8 @@ def test_generated_questioning_and_private_time_sources_survive_json_and_sqlite_
             preview = player_case(case)
             assert preview['timeline'] == []
             assert question.response not in json.dumps(preview, ensure_ascii=False)
-            assert 'requires' not in preview['questionings'][0]
+            assert preview['questionings'] == []
+            assert question.id not in json.dumps(preview)
             async with sessions() as db:
                 await store.save_case(db, case)
                 progress = await service.create(db, case.id, case.title, len(case.clues))

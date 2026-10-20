@@ -2,7 +2,7 @@
 import unicodedata
 import re
 
-from src.models.case import Case, Character, Questioning, SiteType
+from src.models.case import Case, Character, Questioning
 
 
 def _legacy_topic_matches(rule: Questioning, text: str) -> bool:
@@ -25,7 +25,7 @@ def triggered_testimony(case: Case, person: Character, message: str,
         return None
     text = unicodedata.normalize('NFKC', message).casefold()
     for rule in case.questionings:
-        if (rule.site_type == SiteType.CHAT and rule.speaker == person.name
+        if (rule.speaker == person.name
                 and submitted == set(rule.requires)
                 and (all(any(term.casefold() in text for term in group) for group in rule.dialogue_trigger_terms)
                      if rule.dialogue_trigger_terms else _legacy_topic_matches(rule, text))):
@@ -39,7 +39,9 @@ def dialogue_context(case: Case, person: Character, discovered: list[str],
     return {
         'person': {'name': person.name, 'occupation': person.occupation,
                    'personality': person.personality,
-                   'allowed_facts': person.dialogue_facts or [q.statement for q in case.questionings if q.speaker == person.name]},
+                   'allowed_facts': list(dict.fromkeys([
+                       *person.dialogue_facts, *(q.statement for q in case.questionings if q.speaker == person.name),
+                   ]))},
         'setting': {'location': case.location, 'time_period': case.time_period},
         'opened_testimony': [q.response for q in case.questionings
                              if q.speaker == person.name and q.result_clue_id in known],

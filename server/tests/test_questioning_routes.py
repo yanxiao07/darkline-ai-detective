@@ -39,8 +39,8 @@ def test_unavailable_speaker_cannot_be_interrogated_through_legacy_endpoint(ques
 def test_hidden_recipe_and_response_until_evidence_succeeds(questioning_case):
     preview = asyncio.run(cases.get_case(questioning_case.id))
     assert "SECRET_RESPONSE" not in json.dumps(preview)
-    assert "requires" not in preview["questionings"][0]
-    assert not preview["questionings"][0]["completed"]
+    assert preview["questionings"] == []
+    assert preview["has_chat_testimony"] is True
     db = make_db("clue-1", "clue-2")
     result = question(db, "clue-2", "clue-1")
     assert result["hit"] and result["response"] == "SECRET_RESPONSE"

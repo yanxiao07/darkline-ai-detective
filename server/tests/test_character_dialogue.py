@@ -78,3 +78,44 @@ def test_preserved_legacy_claims_can_be_challenged_without_rewriting_case():
     assert triggered_testimony(case, person, '电脑包真好看', evidence, set(evidence)) is None
     assert triggered_testimony(case, person, '请解释这个电脑包与你的现场说法。', evidence, set(evidence))
     assert case.questionings[0].statement in dialogue_context(case, person, [], [], [])['person']['allowed_facts']
+
+
+@pytest.mark.parametrize('source_site', ['police_db', 'email', 'bank', 'social', 'news'])
+def test_testimony_source_does_not_force_a_second_interview_interface(source_site):
+    case = tutorial()
+    person = next(c for c in case.characters if c.name == '张伟')
+    rule = case.questionings[0]
+    rule.site_type = type(rule.site_type)(source_site)
+    original = case.model_dump_json()
+    evidence = ['tut_clue_04', 'tut_clue_05']
+    assert triggered_testimony(case, person, '电脑包是你的？你去过收银台吗？', evidence, set(evidence)) == rule
+    public = player_case(case)
+    assert public['questionings'] == []
+    assert rule.response not in json.dumps(public, ensure_ascii=False)
+    assert case.model_dump_json() == original
+
+
+def test_characters_remain_contactable_when_the_case_has_no_authored_chat_records():
+    import asyncio
+    from src.services.site_service import SiteService
+
+    case = tutorial()
+    case.sites = [site for site in case.sites if site.site_type != 'chat']
+    original = case.model_dump_json()
+    public = player_case(case)
+    assert len([site for site in public['sites'] if site['site_type'] == 'chat']) == 1
+    site = asyncio.run(SiteService().get_site_content(case, type(case.sites[0].site_type)('chat')))
+    assert site['site_name'] == '微信'
+    assert site['content_blocks'] == []
+    assert site['discoverable_clues'] == []
+    assert case.model_dump_json() == original
+
+
+def test_initial_dialogue_facts_do_not_hide_the_persons_authored_claim():
+    case = tutorial()
+    person = next(c for c in case.characters if c.name == '张伟')
+    person.dialogue_facts = ['我平时在这附近工作。']
+    context = dialogue_context(case, person, [], [], [])
+    assert person.dialogue_facts[0] in context['person']['allowed_facts']
+    assert case.questionings[0].statement in context['person']['allowed_facts']
+    assert case.questionings[0].response not in json.dumps(context, ensure_ascii=False)

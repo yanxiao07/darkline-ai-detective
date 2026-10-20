@@ -1,4 +1,6 @@
 """Player-facing projections; author-only facts never cross this boundary."""
+from copy import deepcopy
+import re
 from src.models.case import Case, Character, CharacterRole, Clue, SimulatedSite, SiteContentBlock
 from src.models.investigation import InvestigationPhase, InvestigationProgress
 from src.domain.character_availability import contact_unavailable_reason
@@ -8,6 +10,18 @@ INTERNAL_CLUE_TAGS = {
     "red_herring", "red-herring", "red herring", "redherring", "红鲱鱼", "误导",
     "perpetrator", "culprit", "key_clue", "真凶",
 }
+
+PRIVATE_IMAGE_FIELDS = {'image_description', 'image_descriptions', 'image_prompt', 'prompt', 'negative_prompt'}
+
+
+def player_image_generation(job: dict) -> dict:
+    public = {key: deepcopy(value) for key, value in job.items()
+              if key in {'status', 'total', 'completed', 'failed', 'usage'}}
+    if 'tasks' in job:
+        public['tasks'] = [{key: deepcopy(value) for key, value in task.items()
+                           if key in {'id', 'kind', 'status', 'attempts', 'error', 'source', 'usage', 'duration_ms'}}
+                          for task in job['tasks']]
+    return public
 
 
 def player_clue(clue: Clue, *, discovered: bool = True) -> dict:
@@ -63,10 +77,13 @@ def player_case(case: Case, progress: InvestigationProgress | None = None) -> di
     })
     return {
         **data,
+        'scene_images': [{key: deepcopy(value) for key, value in image.items()
+                          if key in {'url', 'caption', 'source'}} for image in case.scene_images],
+        'image_generation': player_image_generation(case.image_generation),
         "total_clues": len(case.clues),
         "deduction_count": len(case.deductions),
         "has_character_dialogue": bool(case.characters),
-        "has_chat_testimony": any(q.site_type == 'chat' for q in case.questionings),
+        "has_chat_testimony": bool(case.questionings),
         "verdict": {
             "mode": "local" if case.solution.verdict_claims else "model",
             "claims": [{"id": claim.id, "title": claim.title} for claim in case.solution.verdict_claims],
@@ -85,16 +102,21 @@ def player_case(case: Case, progress: InvestigationProgress | None = None) -> di
             "completed": item.result_clue_id in discovered,
             **({"response": item.response, "result_clue_id": item.result_clue_id}
                if item.result_clue_id in discovered else {}),
-        } for item in case.questionings if item.site_type != 'chat' or item.result_clue_id in discovered],
-        "sites": [player_site(case, site).model_dump() for site in case.sites],
+        } for item in case.questionings if item.result_clue_id in discovered],
+        "sites": [site.model_dump() for site in player_sites(case)],
     }
+
+
+def player_sites(case: Case) -> list[SimulatedSite]:
+    sites = [player_site(case, site) for site in case.sites]
+    if case.characters and not any(site.site_type == 'chat' for site in sites):
+        sites.append(SimulatedSite(id=f'contacts-{case.id}', site_type='chat', name='微信', url_base='https://wx.qq.com/'))
+    return sites
 
 
 def player_site(case: Case, site: SimulatedSite) -> SimulatedSite:
     inferred_ids = {clue.id for clue in case.clues if clue.tier >= 2}
     hidden = [block for block in site.content_blocks if inferred_ids.intersection(block.linked_clue_ids)]
-    if not hidden:
-        return site
     blocks = [block for block in site.content_blocks if not inferred_ids.intersection(block.linked_clue_ids)]
     visible_ids = {clue_id for block in blocks for clue_id in block.linked_clue_ids}
     removed_ids = {clue_id for block in hidden for clue_id in block.linked_clue_ids}
@@ -107,4 +129,15 @@ def player_site(case: Case, site: SimulatedSite) -> SimulatedSite:
                 raw_content=clue.description, linked_clue_ids=[clue.id],
                 metadata={"source": "旧案卷基础记录", "archived": "true"},
             ))
-    return site.model_copy(update={"content_blocks": blocks})
+    public_blocks = []
+    for block in blocks:
+        metadata = deepcopy(block.metadata)
+        descriptions = metadata.get('image_descriptions')
+        if metadata.get('image_description') or descriptions or metadata.get('image_url'):
+            metadata.setdefault('has_image', 'true')
+        if isinstance(descriptions, str):
+            metadata['image_count'] = str(min(9, len([item for item in re.split(r'\|\||\n', descriptions) if item.strip()])))
+        for field in PRIVATE_IMAGE_FIELDS:
+            metadata.pop(field, None)
+        public_blocks.append(block.model_copy(deep=True, update={'metadata': metadata}))
+    return site.model_copy(update={"content_blocks": public_blocks})

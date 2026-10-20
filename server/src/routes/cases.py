@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.engine import get_db
-from src.domain.player_visibility import player_case, player_character
+from src.domain.player_visibility import player_case, player_character, player_image_generation
 from src.services.case_service import case_service
 from src.services.investigation_service import investigation_service
 from src.agent.case_generator import CaseGenerator
@@ -122,7 +122,7 @@ async def retry_case_images(case_id: str):
         raise HTTPException(status_code=404, detail="Case not found")
     if not queue_case_image_generation(case):
         raise HTTPException(status_code=409, detail="Image generation is not configured")
-    return {"queued": True, "image_generation": case.image_generation}
+    return {"queued": True, "image_generation": player_image_generation(case.image_generation)}
 
 
 @router.get("/{case_id}")

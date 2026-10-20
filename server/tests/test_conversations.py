@@ -43,8 +43,10 @@ def test_unavailable_victim_cannot_reply_or_unlock_evidence(monkeypatch, crime):
     asyncio.run(run())
 
 
-def test_chat_persistence_idempotence_and_evidence_gate(monkeypatch):
+@pytest.mark.parametrize('source_site', ['chat', 'police_db', 'email'])
+def test_chat_persistence_idempotence_and_evidence_gate(monkeypatch, source_site):
     case = tutorial()
+    case.questionings[0].site_type = type(case.questionings[0].site_type)(source_site)
     calls = []
     class Agent:
         async def reply(self, context, message):

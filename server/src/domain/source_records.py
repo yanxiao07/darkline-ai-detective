@@ -37,7 +37,9 @@ def compile_source_blocks(clues: list[Clue], *, character_names: Sequence[str] =
         if clue.site_type == SiteType.CHAT:
             if metadata.get('has_moments') == 'true' or '朋友圈' in clue.title:
                 metadata['has_moments'] = 'true'
-                author = next((name for name in character_names if name in clue.title), '朋友圈动态')
+                first_line = clue.description.split('\n', 1)[0].strip()
+                author = metadata.get('author') or next((name for name in character_names if first_line == name), None)
+                author = author or next((name for name in character_names if name in clue.title), '朋友圈动态')
                 metadata.setdefault('participants', author)
                 metadata.setdefault('sender_0', metadata['participants'])
             else:

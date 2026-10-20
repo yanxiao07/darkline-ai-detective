@@ -41,6 +41,13 @@ def test_moments_posts_remain_separate_from_chat_and_have_canonical_authors():
     assert block.raw_content == clue.description
 
 
+def test_moments_author_comes_from_the_authored_record_when_the_title_omits_the_name():
+    clue = Clue(site_type='chat', title='朋友圈：深夜加班的行政主管', description='潘佩兰\n报表终于做完了。',
+                source_metadata={'author': '潘佩兰', 'has_image': True})
+    block, = compile_source_blocks([clue], character_names=['潘佩兰', '许海峰'])
+    assert block.metadata['participants'] == block.metadata['sender_0'] == '潘佩兰'
+
+
 def test_author_answers_and_unverified_media_or_dates_are_not_source_frame_fields():
     clue = Clue(site_type='news', title='报道', description='2026-10-19 18:20，公开通报。',
         source_metadata={'analysis': 'PRIVATE_ANSWER', 'role_in_case': 'perpetrator',
