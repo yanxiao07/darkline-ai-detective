@@ -164,6 +164,7 @@ SYSTEM_TIMELINE = """你是一位悬疑推理小说作家。基于案件骨架�
 - 时间精确到小时
 - 每个事件要关联到具体人物
 - 让时间线中存在矛盾点（不同人对同一时间的不同说法）
+- 不要输出 source_clue_id 或 source_excerpt；此阶段尚无线索，来源在线索阶段通过明确引用绑定
 
 ## 输出格式（JSON列表）
 [
@@ -241,19 +242,45 @@ SYSTEM_CLUES = """你是一位悬疑推理游戏设计师。基于案件信息�
       }},
       "insight": "联想引导语：提示玩家把哪两条线索放在一起思考（不直接给答案）"
     }}
+  ],
+  "questionings": [
+    {{
+      "title": "核对人物的一段具体说法",
+      "speaker": "与人物列表完全相同的姓名",
+      "site_type": "email/chat/police_db 等本案已有网站类型",
+      "statement": "追问前公开的原说法，不得包含补充回应",
+      "requires": ["已声明的推理判断标题", "用于核对的基础记录标题"],
+      "response": "用证据核对后才获得的补充回应，至少16字，保留自然人物语气",
+      "result": {{
+        "title": "补充证词线索标题", "site_type": "本案已有网站类型",
+        "description": "获得的补充证词，可包含回应原文", "analysis": "这项补充能说明什么",
+        "tier": 2, "is_red_herring": false, "supports_truth": ["method"]
+      }}
+    }}
+  ],
+  "timeline_sources": [
+    {{"event_key": "输入时间线中提供的event_001等键", "source_title": "已声明的来源线索标题",
+      "source_excerpt": "从该线索description逐字复制的摘录，必须含对应事件完整timestamp"}}
   ]
 }}
 
 ## 联想推理链（deductions）设计规范——核心玩法！
 灵感来自《孙美琪疑案》：分散的低级线索串联起来，才能推出接近真相的高级线索。
-- requires：2-3 条不同的线索**标题**，可以引用 clues 中的基础记录，也可以引用任一 deductions.result.title；必须逐字匹配，不得编造标题
+- requires：2-3 条不同的线索**标题**，可以引用 clues 中的基础记录，也可以引用任一 deductions.result.title 或 questionings.result.title；必须逐字匹配，不得编造标题
 - 所有基础线索和结果的标题必须非空且互不重复；结果可以在数组任意位置声明，不依赖输出顺序。禁止自引用、循环和重复配方
 - result：联想产出的新线索（tier=2 推理线索，或 tier=3 核心线索）。它不出现在任何网站里，只能通过联想获得
 - {deduction_spec}
 - easy 至少 1 条可达配方；medium 至少 2 条、hard 至少 3 条。medium/hard 必须实际包含“基础记录 → tier=2 判断 → tier=3 核心”的两轮路径，平行的单层配方或仅标注 tier=3 不算两轮
-- 不要另设从基础记录直接解锁同一核心结果的捷径，否则两轮学习目标不成立。数量重试仍必须返回同时包含 clues 和 deductions 的完整 JSON 对象
+- 不要另设从基础记录直接解锁同一核心结果的捷径，否则两轮学习目标不成立。数量重试仍必须返回包含 clues、deductions、questionings 和 timeline_sources 的完整 JSON 对象
 - 最终的 tier=3 核心线索必须直接指向真凶身份或完整手法（supports_truth 含 "perpetrator"）
 - insight 是给玩家卡住时的提示文案，口吻克制（如"把目击者的说法与银行流水放在一起看看"）
+
+## 举证追问与时间来源
+- 至少设计一项追问，且至少一项的输入包含 deductions 的实际结果。说法、人物、已有站点、2–3 条证据、回应和结果必须完整；与联想共用结果标题空间，允许前向引用，禁止循环
+- 追问结果必须非红鲱鱼，并声明合法非空 supports_truth。不得把完整回应提前写进基础/可提前获得的推理线索正文、分析、其他公开说法或网站内容；追问不是重复一条已经写明的答案
+- 至少为一个 confirmed=true 的时间事件给出明确来源。用输入中的 event_key 精确引用，不要按标签或相似时间猜配对；不要映射未确认事件
+- source_excerpt 必须逐字存在于 source_title 对应线索的 description，并包含原事件完整 timestamp；可以在真实来源记录中写清相应日期时间，不得为了映射把隐藏作者真相塞进基础记录
+- 未有可读依据的作者事件保持无来源，结案前不展示。不要另输出 source_clue_id，由应用解析标题后分配真实 ID
 
 ## supports_truth 字段契约
 - 必须是 JSON 数组，只能包含以下固定英文值："perpetrator"、"motive"、"method"、"timeline"

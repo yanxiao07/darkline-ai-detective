@@ -5,6 +5,8 @@ it is exposed as playable content.
 """
 from src.models.case import Case
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
+from src.domain.generated_investigation import generated_questioning_issues
+from src.domain.timeline_sources import timeline_source_issues
 
 
 class CaseValidationError(ValueError):
@@ -170,6 +172,8 @@ def validate_case(case: Case, *, generated: bool = False) -> list[str]:
 
     if generated:
         issues.extend(deduction_budget_issues(case.clues, case.deductions, case.difficulty, questionings=case.questionings))
+        issues.extend(generated_questioning_issues(case))
+        issues.extend(timeline_source_issues(case.timeline, case.clues))
     if issues:
         raise CaseValidationError(issues)
     return []

@@ -45,6 +45,7 @@ from src.models.case import (
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
 from src.domain.timeline_sources import timeline_source_issues
+from src.domain.generated_investigation import questioning_issues
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho, WorldEchoService
 
@@ -448,7 +449,8 @@ class CaseGenerator:
         user_clue = USER_CLUES.format(
             case_json=case_json,
             characters_json=chars_json,
-            timeline_json=json.dumps(tl_data, ensure_ascii=False),
+            timeline_json=json.dumps([{'event_key': f'event_{index + 1:03d}', 'timestamp': event.timestamp,
+                'description': event.description, 'confirmed': event.confirmed} for index, event in enumerate(timeline)], ensure_ascii=False),
             clue_count=clue_count,
             red_herring_count=red_herring_count,
             relevant_sites_note=relevant_sites_note,
@@ -463,16 +465,20 @@ class CaseGenerator:
         )
         parsed_clues = _parse_json_response(raw_clues)
         deductions_raw: list[dict] = []
+        questionings_raw: list[dict] = []
+        timeline_sources_raw: list[dict] = []
         if isinstance(parsed_clues, dict) and isinstance(parsed_clues.get("clues"), list):
-            # 新格式：{clues: [...], deductions: [...]}
+            # Shared payload keeps recipes, testimony and explicit time provenance together.
             clues_data = parsed_clues["clues"]
             deductions_raw = parsed_clues.get("deductions", [])
+            questionings_raw = parsed_clues.get('questionings', [])
+            timeline_sources_raw = parsed_clues.get('timeline_sources', [])
         else:
             clues_data = parsed_clues
         if isinstance(clues_data, dict):
             clues_data = [clues_data]
         clues = self._build_clues(clues_data)
-        deductions = self._build_deductions(deductions_raw, clues)
+        deductions, questionings = self._build_investigation_rules(deductions_raw, questionings_raw, clues, characters, relevant_sites)
 
         # 数量防线：LLM 偶发无视数量要求（如只输出 1 条）。低于目标 60% 时
         # 带明确缺口提示重试一次，仍不达标则交由 validator 拒绝发布。
@@ -486,7 +492,7 @@ class CaseGenerator:
             retry_user = (
                 user_clue
                 + f"\n\n## ⚠️ 上一次输出只有 {base_clue_count} 条基础线索，不满足要求。"
-                f"必须输出包含 clues 和 deductions 的完整 JSON 对象；clues 中提供 {clue_count} 条基础线索，"
+                f"必须输出包含 clues、deductions、questionings 和 timeline_sources 的完整 JSON 对象；clues 中提供 {clue_count} 条基础线索，"
                 "deductions 中保留满足本难度数量与层数的全部联想配方。不要改成单独的 JSON 数组。"
             )
             raw_clues = await self._agenerate(
@@ -499,18 +505,24 @@ class CaseGenerator:
             if isinstance(parsed_retry, dict) and isinstance(parsed_retry.get("clues"), list):
                 clues_data = parsed_retry["clues"]
                 retry_deductions = parsed_retry.get("deductions", [])
+                questionings_raw = parsed_retry.get('questionings', [])
+                timeline_sources_raw = parsed_retry.get('timeline_sources', [])
             else:
                 clues_data = parsed_retry
                 retry_deductions = []
+                questionings_raw = []
+                timeline_sources_raw = []
             if isinstance(clues_data, dict):
                 clues_data = [clues_data]
             clues = self._build_clues(clues_data)
-            deductions = self._build_deductions(retry_deductions, clues)
+            deductions, questionings = self._build_investigation_rules(retry_deductions, questionings_raw, clues, characters, relevant_sites)
 
         # Reject a shrunken graph before spending calls on website content.
-        budget_issues = deduction_budget_issues(clues, deductions, difficulty)
+        budget_issues = deduction_budget_issues(clues, deductions, difficulty, questionings=questionings)
+        budget_issues.extend(questioning_issues(clues, deductions, questionings))
         if budget_issues:
             raise CaseValidationError(budget_issues)
+        timeline = self._bind_timeline_sources(timeline_sources_raw, timeline, clues)
 
         # ── 事后验证：检查每个 relevant_site 是否有足够线索 ──
         import logging
@@ -579,6 +591,8 @@ class CaseGenerator:
                 "timeline": [t.model_dump() for t in timeline],
                 "clues": [c.model_dump() for c in clues],
                 "sites": [s.model_dump() for s in sites],
+                "deductions": [chain.model_dump() for chain in deductions],
+                "questionings": [question.model_dump() for question in questionings],
             }
             user_val = USER_VALIDATE.format(
                 full_case_json=json.dumps(full_case_for_validation, ensure_ascii=False)
@@ -626,6 +640,7 @@ class CaseGenerator:
             ),
             status="ready",
             deductions=deductions,
+            questionings=questionings,
         )
         refined_title = await self._refine_case_title(
             case,

@@ -21,10 +21,14 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
     by_id = {clue.id: clue for clue in case.clues}
     recipes = [{'requires': [by_id[id].title for id in chain.requires], 'result': by_id[chain.result_clue_id].model_dump()}
                for chain in reversed(case.deductions)]
+    questions = [{**question.model_dump(exclude={'id', 'requires', 'result_clue_id'}),
+                  'requires': [by_id[id].title for id in question.requires],
+                  'result': by_id[question.result_clue_id].model_dump()} for question in case.questionings]
     if broken == 'flat':
         next(raw for raw in recipes if raw['result']['tier'] == 3)['requires'] = [basic[0]['title'], basic[2]['title']]
     if broken == 'missing':
         recipes = []
+        questions[0]['requires'] = [basic[0]['title'], basic[2]['title']]
     generator = CaseGenerator.__new__(CaseGenerator)
     calls = []
     prompts = {}
@@ -44,9 +48,11 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
         if stage == 'characters':
             return json.dumps([person.model_dump() for person in case.characters])
         if stage == 'timeline':
-            return '[]'
+            return json.dumps([event.model_dump(exclude={'source_clue_id', 'source_excerpt'}) for event in case.timeline])
         if stage.startswith('clues'):
-            payload = {'clues': basic[:3] if retry and stage == 'clues' else basic, 'deductions': deepcopy(recipes)}
+            payload = {'clues': basic[:3] if retry and stage == 'clues' else basic, 'deductions': deepcopy(recipes),
+                'questionings': deepcopy(questions), 'timeline_sources': [{'event_key': 'event_001',
+                    'source_title': basic[0]['title'], 'source_excerpt': case.timeline[0].source_excerpt}]}
             if broken == 'initial-row' and stage == 'clues' or broken == 'retry-row' and stage == 'clues:retry':
                 payload['deductions'].append({'requires': [basic[0]['title'], basic[1]['title']]})
             return json.dumps(payload)
@@ -90,4 +96,5 @@ def test_quantity_retry_keeps_the_recipe_object_contract_and_all_valid_results()
     assert 'JSON 对象' in prompts['clues:retry']
     assert 'deductions' in prompts['clues:retry']
     assert len(case.deductions) == 1
-    assert len([clue for clue in case.clues if clue.tier == 2]) == 1
+    assert len([clue for clue in case.clues if clue.id == case.deductions[0].result_clue_id]) == 1
+    assert len(case.questionings) == 1

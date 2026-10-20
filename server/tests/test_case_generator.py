@@ -13,6 +13,8 @@ def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
     generator = CaseGenerator.__new__(CaseGenerator)
     fixture = make_case()
     base = [clue.model_dump() for clue in fixture.clues]
+    source_quote = '2026-10-19 18:20，扫描器记录了一次寄件。'
+    base[0]['description'] += source_quote
     for index, clue in enumerate(base):
         clue["site_type"] = "email" if index < 3 else "bank"
     site_prompts = []
@@ -30,12 +32,17 @@ def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
         if stage == "characters":
             return json.dumps([person.model_dump() for person in fixture.characters])
         if stage == "timeline":
-            return "[]"
+            return json.dumps([{'timestamp': '2026-10-19 18:20', 'description': 'AUTHOR_ONLY_EVENT', 'confirmed': True}])
         if stage.startswith("clues"):
             return json.dumps({"clues": base, "deductions": [{
                 "requires": [base[0]["title"], base[1]["title"]],
                 "result": {"title": "隐藏推理结论", "description": "只在联想之后出现", "site_type": "email", "tier": 2},
-            }]})
+            }], 'questionings': [{'title': '核对记录', 'speaker': 'Lin Mei', 'site_type': 'email',
+                'statement': '款项来自材料报销。', 'requires': ['隐藏推理结论', base[2]['title']],
+                'response': '这段补充证词在核对资料之后才取得，原来的收款说法需要修正。',
+                'result': {'title': '隐藏补充证词', 'description': '收款用途需要按记录重新核对。',
+                    'site_type': 'email', 'tier': 2, 'supports_truth': ['method']}}],
+                'timeline_sources': [{'event_key': 'event_001', 'source_title': base[0]['title'], 'source_excerpt': source_quote}]})
         if stage.startswith("site:"):
             site_prompts.append(user)
             return '[{"block_type":"noise","title":"日常记录","raw_content":"背景","linked_clue_ids":[]}]'
@@ -45,10 +52,10 @@ def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
     generator._load_previous_cases = previous
     generator.world_echo_service = SimpleNamespace(recent_echoes=no_history)
     case = asyncio.run(generator.generate_case(Difficulty.EASY, CrimeType.FRAUD))
-    inferred = next(clue for clue in case.clues if clue.tier == 2)
-    assert all(inferred.title not in prompt for prompt in site_prompts)
+    inferred = [clue for clue in case.clues if clue.tier >= 2]
+    assert all(clue.title not in prompt for clue in inferred for prompt in site_prompts)
     blocks = [block for site in case.sites for block in site.content_blocks]
-    assert all(inferred.id not in block.linked_clue_ids for block in blocks)
+    assert all(clue.id not in block.linked_clue_ids for clue in inferred for block in blocks)
     embedded = {clue_id for block in blocks for clue_id in block.linked_clue_ids}
     assert {clue.id for clue in case.clues if clue.tier == 1} <= embedded
 

@@ -4,19 +4,19 @@ import json
 import pytest
 
 from src.domain.case_validator import CaseValidationError, validate_case
-from src.models.case import Clue, Deduction, Difficulty, Questioning, SiteType
+from src.models.case import Clue, Deduction, Difficulty, Questioning, SiteType, TimelineEvent
 from src.services.case_service import CaseService
 from tests.test_case_validator import make_case
 
 
-def make_generated_case(difficulty=Difficulty.EASY, **solution_overrides):
+def make_generated_case(difficulty=Difficulty.EASY, *, with_investigation_content=True, **solution_overrides):
     case = make_case(**solution_overrides)
     case.difficulty = difficulty
     minimum = {Difficulty.EASY: 6, Difficulty.MEDIUM: 10, Difficulty.HARD: 13}[difficulty]
     case.clues.extend(Clue(id=f'clue-{index}', site_type=SiteType.EMAIL, title=f'记录 {index}', description='原始记录')
                       for index in range(7, minimum + 1))
     case.sites[0].content_blocks[0].linked_clue_ids = [clue.id for clue in case.clues]
-    case.clues.append(Clue(id='judgment', title='机会判断', description='两条记录支持机会', site_type=SiteType.EMAIL, tier=2))
+    case.clues.append(Clue(id='judgment', title='机会判断', description='两条记录支持机会', site_type=SiteType.EMAIL, tier=2, supports_truth=['timeline']))
     case.deductions = [Deduction(id='first', requires=['clue-1', 'clue-2'], result_clue_id='judgment')]
     if difficulty != Difficulty.EASY:
         case.clues.append(Clue(id='core', title='结果闭环', description='机会判断与资金记录一致', site_type=SiteType.EMAIL, tier=3))
@@ -24,6 +24,16 @@ def make_generated_case(difficulty=Difficulty.EASY, **solution_overrides):
     if difficulty == Difficulty.HARD:
         case.clues.append(Clue(id='other', title='另一项判断', description='另一组独立记录', site_type=SiteType.EMAIL, tier=2))
         case.deductions.append(Deduction(id='third', requires=['clue-4', 'clue-5'], result_clue_id='other'))
+    if with_investigation_content:
+        quote = '2026-10-19 18:20，扫描器记录了一次寄件。'
+        response = '我承认款项来自私下交接设备，之前说成材料报销是为了隐瞒这次交易。'
+        case.clues[0].description += quote
+        case.timeline = [TimelineEvent(timestamp='2026-10-19 18:20', description='AUTHOR_ONLY_TRUTH',
+            confirmed=True, source_clue_id='clue-1', source_excerpt=quote)]
+        case.clues.append(Clue(id='testimony', title='补充的收款记录', description=response, site_type=SiteType.EMAIL,
+            tier=2, supports_truth=['method']))
+        case.questionings = [Questioning(id='question', title='核对收款', speaker='Lin Mei', site_type=SiteType.EMAIL,
+            statement='款项来自材料报销，与交接无关。', requires=['judgment', 'clue-3'], result_clue_id='testimony', response=response)]
     return case
 
 
@@ -37,6 +47,7 @@ def test_generation_rejects_a_case_with_no_deduction_budget(difficulty):
     case = make_generated_case(difficulty)
     case.clues = [clue for clue in case.clues if clue.tier == 1]
     case.deductions = []
+    case.questionings = []
     assert validate_case(case) == []  # Legacy/read compatibility does not use the generation gate.
     with pytest.raises(CaseValidationError, match=f'{difficulty.value}.*at least.*deduction'):
         validate_case(case, generated=True)
@@ -56,7 +67,7 @@ def test_parallel_or_shortcut_recipes_cannot_masquerade_as_two_round_inference(d
 
 def test_two_round_core_requires_a_judgment_ancestor_not_just_tier_labels():
     case = make_generated_case(Difficulty.MEDIUM)
-    case.clues[-2].tier = 3
+    next(clue for clue in case.clues if clue.id == 'judgment').tier = 3
     with pytest.raises(CaseValidationError, match='two-round.*core'):
         validate_case(case, generated=True)
 
@@ -122,6 +133,10 @@ def test_questioning_shortcut_cannot_bypass_the_earliest_core_round(difficulty):
 
 def test_questioning_can_supply_a_judgment_without_breaking_a_true_two_round_path():
     case = make_generated_case(Difficulty.MEDIUM)
+    case.clues.append(Clue(id='independent', title='独立记录判断', description='另一组资料的判断',
+                          site_type=SiteType.EMAIL, tier=2))
+    case.deductions[0].result_clue_id = 'independent'
+    case.questionings[0].requires = ['core', 'clue-3']
     case.questionings.append(Questioning(id='alternative', title='核对记录', speaker='Lin Mei', site_type=SiteType.EMAIL,
-        statement='请核对记录', requires=['clue-1', 'clue-3'], result_clue_id='judgment', response='补充记录'))
+        statement='请核对记录', requires=['clue-1', 'clue-3'], result_clue_id='judgment', response='这段补充记录仅在核对资料之后出现，不含其他追问的回应。'))
     assert validate_case(case, generated=True) == []
