@@ -6,7 +6,7 @@
 
 ## 1. 结论与本轮边界
 
-2026-10-20 用户反馈插入的[微信人物举证对话](specs/wechat-investigation-chat.md)已完成代码与自动验收：修复聊天带动外层滚动，将举证、回应与线索记录整合进人物会话；本轮前端 unit 45、Chromium 67 项通过，lint/build 通过。下一代码任务仍为 T12；本片只覆盖微信，不视作全站 T13 已完成。
+2026-10-20 根据用户进一步纠正，旧版预设话题举证界面已被[人物自由微信聊天](specs/character-roleplay-chat.md)取代：所有相关人物均作为普通联系人，不下发未开放的目标/话题；真实配置模型按角色知情范围回应，服务端按相关问题与已发现附件开放核准证词，保存完整聊天并支持幂等重试。同步完成[教程剧情证据审查与预置图](specs/tutorial-quality-and-live-generation.md)：十张写实图已固化，旧图已核对引用后归档清理，设备身份/订单/回款形成独立证据链。当前后端318、前端unit46、Chromium71项通过，lint/build通过；五次真实教程人物模型调用已核验，共3,096 Token。额外整案生成按用户指示停止，既有第二宗案卷不改动，真实整案生成质量仍未通过验收。后续代码任务仍为T12，本轮不记作全站T13完成。
 
 暗线已有清晰的风格和可工作的调查循环，下一步最值得投入的是让证据真正改变调查、让结案可信、让卡住的玩家知道如何继续。继续增加动画、网站数量或模型调用，收益低于补齐这个闭环。
 
@@ -23,7 +23,7 @@ M0 的 T01、T02、T03、T03b 已完成。M1 的 T04–T07 已实现；T04 新�
 | 选择、生成、恢复案件 | `client/src/pages/LobbyPage.tsx`、`HistoryPage.tsx`；`server/src/routes/cases.py` | 大厅、简报、案卷与调查入口 |
 | 浏览和取证 | `components/browser/BrowserFrame.tsx`、`components/sites/`；`routes/sites.py`、`services/site_service.py` | 六类信息源、站内内容、线索发现 |
 | 整理和联想 | `pages/EvidenceWallPage.tsx`、`hooks/useDeduction.ts`、`components/evidence/`；`routes/investigations.py` | 已发现证据组合、确定性配方验证、判断复用 |
-| 举证追问 | `components/browser/QuestioningPanel.tsx`；`Case.questionings`、调查路由 | 用证据核对说法，解锁补充证词 |
+| 人物交流与举证追问 | `components/sites/WeChatConversation.tsx`、`components/browser/QuestioningPanel.tsx`；`services/conversation_service.py`、`Case.questionings` | 微信自由对话、按人物/问题/证据开放核准证词、隔离历史持久化；其他站点保留旧追问 |
 | 恢复与保存 | `stores/investigationStore.ts`、`hooks/useBoardInvestigation.ts`；`services/investigation_service.py` | 调查状态、计时、布局、顺序保存 |
 | 提交推理 | `pages/InvestigationPage.tsx`；`agent/investigation_agent.py`、调查路由 | 显式规则案本地举证裁定；旧案保留文本模型评分 |
 | 生成和出版 | `agent/case_generator.py`、`case_generation_workflow.py`、`domain/case_validator.py` | 生成 → 确定性校验 → 发布；配图异步增强 |
