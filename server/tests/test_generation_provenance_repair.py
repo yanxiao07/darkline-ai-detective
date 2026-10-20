@@ -99,3 +99,32 @@ def test_timeline_14_wrong_timestamp_does_not_destroy_other_verified_sources():
     assert case.timeline[14].source_clue_id is None
     assert 'PRIVATE_DISCOVERY_EVENT' not in json.dumps(player_timeline(case, {c.id for c in case.clues}))
     assert 'clues:provenance-repair' not in calls
+
+
+@pytest.mark.parametrize('always_missing', [False, True])
+def test_missing_timestamp_in_source_records_reauthors_clues_before_reference_only_repair(always_missing):
+    generator, calls, prompts = offline_generator()
+    original = generator._agenerate
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        stage = kwargs.get('stage')
+        if stage == 'clues' or always_missing and stage == 'clues:retry':
+            data = json.loads(raw)
+            for clue in data['clues']:
+                clue['description'] = clue['description'].replace('2026-10-19 18:20', '10月19日傍晚')
+            data['timeline_sources'][0]['source_excerpt'] = '10月19日傍晚，扫描器记录了一次寄件。'
+            return json.dumps(data)
+        return raw
+    generator._agenerate = generate
+    if always_missing:
+        with pytest.raises(CaseValidationError, match='source record'):
+            asyncio.run(generator.generate_case(Difficulty.EASY))
+        assert not any(stage.startswith('site:') for stage in calls)
+    else:
+        case = asyncio.run(generator.generate_case(Difficulty.EASY))
+        assert validate_case(case, generated=True) == []
+        assert case.timeline[0].timestamp in case.timeline[0].source_excerpt
+    assert calls.count('clues:retry') == 1
+    assert 'clues:provenance-repair' not in calls
+    assert all(calls.count(stage) == 1 for stage in ['skeleton', 'characters', 'timeline'])
+    assert '完整时间' in prompts['clues:retry']

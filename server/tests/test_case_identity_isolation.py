@@ -4,6 +4,7 @@ import json
 import pytest
 
 from src.domain.case_validator import CaseValidationError
+from src.domain.case_identity import historical_name_issues, unused_character_names
 from src.models.case import Difficulty
 from src.services.case_memory_service import CaseMemoryService
 from tests.test_case_validator import make_case
@@ -94,3 +95,38 @@ def test_near_identical_three_character_name_is_not_used_as_a_new_identity():
     case = asyncio.run(generator.generate_case(Difficulty.EASY))
     assert 'characters:retry' in calls
     assert '苏婉晴' not in case.model_dump_json()
+
+
+def test_unused_name_pool_is_distinct_from_history_and_from_its_own_near_duplicates():
+    reserved = ['苏婉清', '赵启明', '陈默', '小李']
+    names = unused_character_names(reserved)
+    assert len(names) == len(set(names)) == 24
+    for index, name in enumerate(names):
+        assert historical_name_issues({'name': name}, reserved + names[:index]) == []
+
+
+def test_fresh_nonrepeating_name_outside_suggestions_is_allowed():
+    generator, calls, _ = offline_generator()
+    async def previous():
+        return {'avoidance_context': '', 'titles': [], 'forbidden_names': ['苏婉清'],
+                'name_candidates': ['胡志恒']}
+    generator._load_previous_cases = previous
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert case.characters[0].name == case.solution.perpetrator == 'Lin Mei'
+    assert calls.count('skeleton') == calls.count('characters') == 1
+
+
+def test_character_stage_cannot_lose_the_skeleton_identity_before_timeline_generation():
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs['stage'].startswith('characters'):
+            people = json.loads(raw)
+            people[0]['name'] = 'Another Person'
+            return json.dumps(people)
+        return raw
+    generator._agenerate = generate
+    with pytest.raises(CaseValidationError, match='skeleton'):
+        asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert calls == ['skeleton', 'characters', 'characters:retry']

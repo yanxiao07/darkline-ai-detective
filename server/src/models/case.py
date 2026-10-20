@@ -118,6 +118,7 @@ class Clue(BaseModel):
     content_type: str = ""
     title: str
     description: str
+    source_metadata: dict[str, str | int | float | bool] = Field(default_factory=dict)  # Private source frame; body stays description.
     analysis: str = ""
     tags: list[str] = []
     connects_to_clue_ids: list[str] = []

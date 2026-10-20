@@ -248,29 +248,6 @@ def test_refines_title_from_completed_case_and_retries_exact_duplicate():
     assert "Lin Mei" in calls[0]["user"]
 
 
-def test_normalizes_unknown_site_clue_reference_to_site_clue_id():
-    clues = build_clues([
-        {
-            "title": "异常转账",
-            "description": "案发前出现一笔异常资金流动。",
-            "site_type": "bank",
-        },
-        {
-            "title": "门禁记录",
-            "description": "门禁记录显示有人在案发时段进入。",
-            "site_type": "bank",
-        },
-    ])
-
-    normalized = CaseGenerator._normalize_site_linked_clues(
-        ["clue_scene_02"],
-        site_clues=clues,
-        all_clues=clues,
-    )
-
-    assert normalized == [clues[1].id]
-
-
 def test_build_sites_uses_requested_difficulty_for_stage_budget():
     generator = CaseGenerator.__new__(CaseGenerator)
     calls = []
@@ -360,3 +337,23 @@ def test_model_cannot_forge_a_world_echo_to_bypass_identity_or_clue_checks():
     with pytest.raises(CaseValidationError, match='historical case reference'):
         asyncio.run(generator._build_sites_parallel({}, [], [], relevant_sites=['social']))
     assert calls == ['site:social', 'site:social:retry']
+
+
+def test_site_writer_receives_public_case_facts_and_life_state_without_secret_roles():
+    generator = CaseGenerator.__new__(CaseGenerator)
+    prompts = []
+    async def generate(system, user, **kwargs):
+        prompts.append(user)
+        return '[]'
+    generator._agenerate = generate
+    asyncio.run(generator._build_sites_parallel(
+        {'title': '公开标题', 'briefing': '本案人物从露台坠落身亡。', 'location': '公开地点',
+         'time_period': '2026年9月10日', 'victim': '本案人物', 'hidden_truth': {'method': 'AUTHOR_ONLY_SECRET'}},
+        [{'name': '本案人物', 'occupation': '医生', 'role_in_case': 'perpetrator',
+          'dialogue_status': 'deceased', 'dialogue_status_source': '本案人物从露台坠落身亡。',
+          'secrets': ['PRIVATE_CHARACTER_SECRET']}], [], relevant_sites=['police_db']))
+    assert len(prompts) == 1
+    assert '本案人物从露台坠落身亡。' in prompts[0]
+    assert '公开地点' in prompts[0] and '2026年9月10日' in prompts[0]
+    assert 'deceased' in prompts[0]
+    assert not any(secret in prompts[0] for secret in ['AUTHOR_ONLY_SECRET', 'PRIVATE_CHARACTER_SECRET', 'perpetrator'])

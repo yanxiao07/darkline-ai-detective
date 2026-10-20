@@ -23,6 +23,7 @@ import json
 import asyncio
 import time
 import logging
+import random
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
@@ -46,9 +47,10 @@ from src.models.case import (
 )
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.character_availability import resolve_contact_status, public_contact_fact, character_state_issues
-from src.domain.case_identity import historical_name_issues
+from src.domain.case_identity import historical_name_issues, unused_character_names
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
 from src.domain.timeline_sources import timeline_source_issues
+from src.domain.source_records import compile_source_blocks, is_unrelated_noise
 from src.domain.generated_investigation import questioning_issues
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho, WorldEchoService
@@ -266,14 +268,15 @@ class CaseGenerator:
         """
         加载已有案件的压缩摘要，仅用于避免生成相似案件。
 
-        世界彩蛋由 WorldEchoService 单独处理，避免这里意外把历史案件的
-        完整解答传入后续站点生成提示词。
+        旧案回访由程序单独编排，完整旧案不进入本案站点的模型上下文。
         """
         memory_context, memory_titles = self._load_avoidance_memory()
+        reserved_names = self.memory_service.reserved_character_names()
         return {
             "titles": sorted(memory_titles),
             "avoidance_context": memory_context,
-            "forbidden_names": self.memory_service.reserved_character_names(),
+            "forbidden_names": reserved_names,
+            "name_candidates": unused_character_names(reserved_names),
         }
 
     def _check_identity(self, payload: object) -> None:
@@ -282,7 +285,10 @@ class CaseGenerator:
             raise CaseValidationError(issues)
 
     def _identity_instruction(self) -> str:
-        return ('\n\n本案人物、关系和证据独立。下列姓名仅为禁用清单，不是本案人物或创作素材；'
+        return ('\n\n本案人物、关系和证据独立。以下是未复用姓名建议，也可自创其他未重名的新名字；'
+                '姓名没有预定身份、性别、职业或真凶。每个名字至多对应一个人物，后续阶段保持骨架既定姓名。\n本次可用姓名建议：'
+                + json.dumps(getattr(self, '_name_pool', []), ensure_ascii=False)
+                + '\n下列姓名仅为禁用清单，不是本案人物或创作素材；'
                 '主要人物、记者署名、好友评论等均不得复用，不要只改同名人物的最后一个字。'
                 '历史新闻由程序单独添加，禁止自行生成跨案彩蛋或 referenced_case_id。\n禁用姓名：'
                 + json.dumps(getattr(self, '_reserved_names', []), ensure_ascii=False))
@@ -300,7 +306,9 @@ class CaseGenerator:
             except CaseValidationError as error:
                 if attempt:
                     raise
-                feedback = '\n仅重写本阶段，保持本案既定事实，修复旧案身份混入：' + str(error)
+                feedback = ('\n修复这份尚未发布的草稿，只修复所列身份问题并同步其本阶段的所有指代，其他事实保持一致。'
+                            '\n不合格草稿：' + json.dumps(payload, ensure_ascii=False)
+                            + '\n问题：' + str(error))
 
     async def generate_case(self, difficulty: Difficulty,
                             crime_type: CrimeType | None = None,
@@ -311,7 +319,7 @@ class CaseGenerator:
         优化点：
         - 人物先生成，时间线随后生成（时间线依赖人物名单和关系）
         - 所有网站内容并行生成（都只依赖骨架+人物+线索）
-        - easy/medium 难度跳过验证审核（节省1次LLM调用）
+        - 所有难度在发布前通过结构化剧情审核
         - 注入已有案件标题避免重复
         - 历史案件以虚拟时间线为准生成无剧透彩蛋
         - 按难度区分人物数量、线索数量、红鲱鱼比例、噪音比例、剧情复杂度
@@ -376,6 +384,7 @@ class CaseGenerator:
         prev = await self._load_previous_cases()
         avoid_hint = prev["avoidance_context"]
         self._reserved_names = prev.get('forbidden_names', [])
+        self._name_pool = prev.get('name_candidates', [])
 
         # ── 第1步：案件骨架（按难度调整剧情复杂度 + 随机种子增加多样性） ──
         self.stage_usage = []
@@ -446,6 +455,11 @@ class CaseGenerator:
                 issues = character_state_issues(skel.get('briefing', ''), characters)
                 if len({person.name for person in characters}) != len(characters):
                     issues.append('character names must be unique')
+                fixed_names = [skel.get('hidden_truth', {}).get('perpetrator'), skel.get('victim')]
+                for reference in filter(None, fixed_names):
+                    canonical = self._canonical_character_reference(reference, characters)
+                    if canonical not in {person.name for person in characters}:
+                        issues.append('characters must preserve the skeleton victim and perpetrator identities')
                 if issues:
                     raise CaseValidationError(issues)
                 break
@@ -568,6 +582,16 @@ class CaseGenerator:
                 if issues:
                     raise CaseValidationError(issues)
                 timeline_sources_raw = parsed_clues.get('timeline_sources', [])
+                self.provenance_draft = {
+                    'timeline': [event.model_dump() for event in timeline],
+                    'clues': [{'title': clue.title, 'description': clue.description} for clue in clues],
+                    'timeline_sources': timeline_sources_raw,
+                }
+                if not any(event.confirmed and event.timestamp.strip() and event.timestamp in clue.description
+                           for event in timeline for clue in clues):
+                    raise CaseValidationError([
+                        'clues require a readable source record containing a confirmed event timestamp verbatim; '
+                        'reference-only repair cannot create missing original records'])
                 break
             except ValueError as error:
                 if draft_attempt == 1:
@@ -578,16 +602,14 @@ class CaseGenerator:
                     + json.dumps(self.clue_draft_issues, ensure_ascii=False)
                     + f'\n仅重新生成线索阶段，保持上述骨架、人物、时间线不变。输出完整 JSON 对象，包含至少{clue_count}条基础线索及 deductions、questionings、timeline_sources。'
                     + '只使用列明的已有站点和人物；补全缺失配方字段与引用，不降低难度，不把隐藏结果塞入基础记录。'
+                    + '\n必须同时保证时间来源：至少一份可读记录正文含对应 confirmed=true 事件的完整时间戳原字串，'
+                    + '并写清该记录实际证明的事件；source_excerpt 从正文逐字复制且包含完整时间。'
+                    + '优先公开收付款、报案、预约等直接有据的记录，不把隐藏身份或警方发现时间硬加进邮件正文。'
                 )
                 logger.warning(json.dumps({'event': 'generation.clue_retry', 'run_id': getattr(self, 'run_id', None),
                     'issues': self.clue_draft_issues}, ensure_ascii=False))
 
         self.current_step = 'timeline_sources'
-        self.provenance_draft = {
-            'timeline': [event.model_dump() for event in timeline],
-            'clues': [{'title': clue.title, 'description': clue.description} for clue in clues],
-            'timeline_sources': timeline_sources_raw,
-        }
         try:
             timeline = self._bind_timeline_sources(timeline_sources_raw, timeline, clues)
         except CaseValidationError as error:
@@ -704,6 +726,11 @@ class CaseGenerator:
             "sites": [s.model_dump() for s in sites],
             "deductions": [chain.model_dump() for chain in deductions],
             "questionings": [question.model_dump() for question in questionings],
+            "gameplay_contract": {
+                "completion": "player submits a theory using collected evidence",
+                "terminal_testimony_is_usable_evidence": True,
+                "extra_final_deduction_required": False,
+            },
             "mechanical_reachability": {
                 "collectible_base_ids": [clue.id for clue in clues if clue.tier < 2],
                 "eventually_reachable_ids": sorted(reachable),
@@ -966,6 +993,7 @@ class CaseGenerator:
                 content_type=d.get("content_type", ""),
                 title=d.get("title", ""),
                 description=d.get("description", ""),
+                source_metadata=d.get('source_metadata', {}),
                 analysis=d.get("analysis", ""),
                 tags=d.get("tags", []),
                 is_red_herring=is_red_herring,
@@ -1047,58 +1075,6 @@ class CaseGenerator:
         if matches:
             return max(matches, key=lambda character: len(normalize(character.name))).name
         return reference
-
-    @staticmethod
-    def _normalize_site_linked_clues(
-        raw_references: object,
-        *,
-        site_clues: list[Clue],
-        all_clues: list[Clue],
-        block_text: str = "",
-    ) -> list[str]:
-        """Keep site links inside the current case's clue ID namespace."""
-        import re
-
-        if isinstance(raw_references, str):
-            references = [raw_references]
-        elif isinstance(raw_references, (list, tuple, set)):
-            references = list(raw_references)
-        else:
-            references = []
-
-        by_id = {clue.id: clue.id for clue in all_clues}
-        normalized_titles = {
-            re.sub(r"\s+", "", clue.title).casefold(): clue.id
-            for clue in site_clues if clue.title.strip()
-        }
-        normalized_block_text = re.sub(r"\s+", "", block_text).casefold()
-        normalized: list[str] = []
-
-        for raw_reference in references:
-            if not isinstance(raw_reference, str):
-                continue
-            reference = raw_reference.strip()
-            if not reference:
-                continue
-
-            clue_id = by_id.get(reference)
-            if clue_id is None:
-                clue_id = normalized_titles.get(re.sub(r"\s+", "", reference).casefold())
-            if clue_id is None and normalized_block_text:
-                for title, candidate_id in normalized_titles.items():
-                    if len(title) >= 4 and title in normalized_block_text:
-                        clue_id = candidate_id
-                        break
-            if clue_id is None and re.search(r"clue|evidence|线索", reference, re.IGNORECASE):
-                number_match = re.findall(r"\d+", reference)
-                if number_match:
-                    index = int(number_match[-1]) - 1
-                    if 0 <= index < len(site_clues):
-                        clue_id = site_clues[index].id
-
-            if clue_id is not None and clue_id not in normalized:
-                normalized.append(clue_id)
-        return normalized
 
     @staticmethod
     def _normalize_truth_targets(
@@ -1326,95 +1302,53 @@ class CaseGenerator:
             is_social = st == SiteType.SOCIAL
             is_news = st == SiteType.NEWS
 
-            # ── 内容量指令：社交/新闻网站需要大量噪音帖子和文章 ──
-            if is_social:
-                content_quantity = (
-                    "## 数量要求（极其重要！）\n"
-                    "微博是公开信息广场，必须生成大量内容才能显得真实。\n"
-                    f"- 线索相关的微博帖子：{len(site_clues)} 条（必须全部嵌入）\n"
-                    "- 误导性帖子（看似有关但无关）：2-4 条（block_type=noise，但有 linked_clue_ids 指向红鲱鱼线索）\n"
-                    "- 纯噪音帖子（完全无关）：**至少 10-15 条**，从噪音类型池中多样化选择\n"
-                    "- 总计：至少 16-25 个内容块\n"
-                    "- 每条微博的发布时间要自然分布（不要都挤在同一时间）\n"
-                    "- 点赞/评论/转发数随机变化（有的热门、有的冷清）\n"
-                    "## ⚠️ 内容排列顺序（极其重要！）\n"
-                    "线索帖子必须随机穿插在噪音帖子之间，绝不能把所有线索帖放在前面、噪音帖放在后面！\n"
-                    "要像真实的微博时间线一样：一条线索帖 → 几条噪声帖 → 又一条线索 → 更多噪声 → 误导帖 → 噪声...\n"
-                    "线索帖子之间的间隔随机为 2-5 条噪声帖。这样玩家需要仔细浏览才能发现线索。\n"
-                )
-            elif is_chat:
-                content_quantity = (
-                    "## 数量要求（极其重要！）\n"
-                    "微信包含聊天对话和朋友圈两部分，都需要足够丰富。\n"
-                    f"- 线索相关的内容块：{len(site_clues)} 条（必须全部嵌入，分布在聊天对话和朋友圈中）\n"
-                    "- 纯噪音聊天对话（闲聊天气/吃饭/八卦）：至少 2-3 条\n"
-                    "- 纯噪音朋友圈（日常晒图/转载/碎碎念）：至少 3-5 条\n"
-                    "- 总计：至少 8-15 个内容块\n"
-                    "- 聊天对话和朋友圈的比例大约 1:1\n"
-                    "- 朋友圈的发布时间要分散（不要同一时间），模拟真实社交节奏\n"
-                )
-            elif is_news:
-                content_quantity = (
-                    "## 数量要求（极其重要！）\n"
-                    "新闻门户每天发布大量报道，案件相关新闻只是其中一小部分。\n"
-                    f"- 案件相关的新闻报道：{len(site_clues)} 篇（必须全部嵌入）\n"
-                    "- 误导性报道（看似有关但无关）：2-3 篇（block_type=noise，有 linked_clue_ids 指向红鲱鱼线索）\n"
-                    "- 纯噪音报道（完全无关）：**至少 8-12 篇**，从噪音类型池中多样化选择\n"
-                    "- 总计：至少 14-20 个内容块\n"
-                    "- 报道发布时间合理分布\n"
-                    "- 头条/要闻位置放重要新闻，普通位置放一般新闻\n"
-                    "## ⚠️ 内容排列顺序（极其重要！）\n"
-                    "案件相关报道必须随机穿插在各类无关新闻之间，绝不能连续排列所有案件报道！\n"
-                    "要像真实的新闻门户：一篇案件报道 → 几条体育/财经/科技 → 又一篇案件 → 天气/娱乐 → 案件...\n"
-                    "案件报道之间的间隔随机为 3-6 条无关新闻。玩家需要翻阅才能找全所有线索。\n"
-                )
-            else:
-                content_quantity = "请生成3-5个内容区块，确保所有线索都被嵌入。"
-
-            # ── 难度噪音指令 ──
-            noise_instruction = f"\n\n## 噪音比例（根据案件难度）\n当前案件难度要求的噪音比例为 {noise_ratio}。请严格遵循此比例生成无关内容。难度越高，噪音越多，真相越被稀释。"
+            # Evidence is compiled from authored records; this model writes unrelated background only.
+            noise_count = 8 if is_social else 6 if is_news else 4 if is_chat else 3
+            content_quantity = f'只生成约{noise_count}条普通背景内容；linked_clue_ids 全部为 []。不要生成、复述或扩写任何本案记录。'
+            noise_instruction = ('\n本次只生成无关生活背景，本案基础记录由程序固定嵌入。'
+                                 '不要使用本案人物作为发言者、记者或评论者，不要报道本案或自行创造案件进展。'
+                                 '公安与银行仅生成系统公告，不生成额外检验、案情、转账或资金结论。')
 
             user_site = USER_SITE_CONTENT.format(
                 site_type=st.value, site_name=site_names[st],
-                clues_for_this_site=json.dumps([c.model_dump() for c in site_clues], ensure_ascii=False),
+                clues_for_this_site="不提供：原始记录由程序嵌入，本次仅生成无关背景。",
                 # 站点内容只需要人物的可公开面：秘密/背景/不在场证明不进入站点生成，
                 # 既减少输入 token，也避免未发现的真相泄漏进玩家可见内容
                 characters_json=json.dumps(self._compact_characters(chars_data, {
-                    "name", "age", "occupation", "role_in_case", "personality",
+                    "name", "age", "occupation", "personality", "dialogue_status", "dialogue_status_source",
                 }), ensure_ascii=False),
                 extra_instructions=(
                     ("重要：微信包含朋友圈功能。如果有朋友圈相关的线索（如人物发布私人动态、定位签到、配图），请生成至少1条朋友圈内容块（block_type=chat_log, has_moments=true）。" if is_chat else "")
                     + noise_instruction
+                    + '\n\n本案公开事实（保持一致，不是隐藏真相）：'
+                    + json.dumps({key: skel[key] for key in
+                                  ['title', 'location', 'time_period', 'victim', 'briefing'] if key in skel},
+                                 ensure_ascii=False)
                 ),
                 content_quantity_instruction=content_quantity,
                 moments_note=("必须包含至少1条朋友圈内容" if is_chat else ""),
             )
             content_data = await self._independent_draft(
-                SYSTEM_SITE_CONTENT,
+                SYSTEM_SITE_CONTENT + "\n当前调用仅生成无关背景，原始证据已定稿；不要生成线索内容或线索引用。",
                 user_site,
                 max_tokens=self._stage_budget("site", difficulty),
                 stage=f"site:{st.value}",
             )
             if isinstance(content_data, dict):
                 content_data = [content_data]
-            blocks = []
+            character_names = [str(person.get('name', '')) for person in chars_data]
+            blocks = compile_source_blocks(site_clues, character_names=character_names)
             for block_data in content_data:
-                if not isinstance(block_data, dict):
+                if not isinstance(block_data, dict) or not is_unrelated_noise(block_data, character_names):
                     continue
-                metadata = block_data.get("metadata") if isinstance(block_data.get("metadata"), dict) else {}
+                raw_metadata = block_data.get('metadata') if isinstance(block_data.get('metadata'), dict) else {}
+                metadata = {key: str(value).lower() if isinstance(value, bool) else str(value)
+                            for key, value in raw_metadata.items() if isinstance(value, (str, int, float, bool))
+                            and key not in {'image_url', 'image_source', 'portrait_url'}}
                 blocks.append(SiteContentBlock(
-                    block_type=block_data.get("block_type", ""),
-                    title=block_data.get("title", ""),
-                    raw_content=block_data.get("raw_content", ""),
-                    rendered_html="",
-                    linked_clue_ids=self._normalize_site_linked_clues(
-                        block_data.get("linked_clue_ids", []),
-                        site_clues=site_clues,
-                        all_clues=clues,
-                        block_text=f"{block_data.get('title', '')}\n{block_data.get('raw_content', '')}",
-                    ),
-                    metadata=metadata,
-                ))
+                    block_type=block_data.get('block_type', 'noise'), title=block_data.get('title', ''),
+                    raw_content=block_data.get('raw_content', ''), linked_clue_ids=[], metadata=metadata))
+            random.SystemRandom().shuffle(blocks)
             # Historical facts never enter the model's current-story context.
             for echo in (world_echoes or [])[:2]:
                 background = WorldEchoService.background_block(echo, st,

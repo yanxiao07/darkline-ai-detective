@@ -45,3 +45,6 @@ def test_accepted_review_is_private_and_not_used_as_solution_text(difficulty):
     contract = json.loads(prompts['validate'].split('请审核以下完整案件：', 1)[1])['mechanical_reachability']
     assert contract['unreachable_ids'] == []
     assert set(contract['eventually_reachable_ids']) == {clue.id for clue in case.clues}
+    gameplay = json.loads(prompts['validate'].split('请审核以下完整案件：', 1)[1])['gameplay_contract']
+    assert gameplay['terminal_testimony_is_usable_evidence'] is True
+    assert gameplay['extra_final_deduction_required'] is False
