@@ -29,6 +29,8 @@
 
 开发入口：[当前不足与开发计划（2026-10-19）](docs/development-plan.md) · [文档索引](docs/README.md)。M0 已完成玩家信息边界、调查恢复与缓存保护，见[实施记录](docs/specs/investigation-integrity.md)；M1 已加入[调查时间、教程离线举证结案与分级提示](docs/specs/evidence-verdict.md)。源码已新增固定短案[《慢了十分钟的出库单》](docs/specs/fixed-short-case.md)，其余 M2/M3 按计划推进；本轮未重新发布安装包。
 
+生成玩法已补充[举证追问与明确时间来源](docs/specs/generated-questioning.md)：至少一项追问使用联想结果，成功后获得补充证词；记录来源后才显示对应时间摘录。代码和离线验收已通过，真实模型质量与人工通关仍待验收；下一代码任务为银行主动筛查。
+
 源码新增迭代（尚未发布）：联想沿用墨色纸卡界面，选择两至三条证据直接验证。线索目录新增分层筛选、阅读全文与跨层组合保留；底部可查看和移除已选证据。教程新增使用推理判断的举证追问，成功后取得补充证词并立即上墙。详见 [当前实现与验收](docs/specs/layered-evidence-gameplay.md)；玩法依据见 [《孙美琪》关联录像的实际查看记录](docs/specs/association-reference-review.md)。
 
 ![分层线索目录与跨层联想](docs/screenshots/28-layered-evidence-register.png)
