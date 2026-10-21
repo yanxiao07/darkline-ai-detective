@@ -1680,6 +1680,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .inv-victory-glow > div {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .inv-victory-glow .wb-primary { opacity: 1 !important; }
   .dt-investigation-page *, .dt-board-page *, .hist-page *, .set-page *,
   .wb-layer, .wb-sheet, .clue-layer, .clue-sheet {
     animation-duration: .01ms !important;

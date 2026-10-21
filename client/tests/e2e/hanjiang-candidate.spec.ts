@@ -55,6 +55,9 @@ for (const width of [390, 1440]) {
     ] as const) for (const title of titles) await verdict.getByRole('group', { name: claim }).getByLabel(title, { exact: true }).check()
     await verdict.getByRole('button', { name: '提交推理', exact: true }).click()
     await expect(verdict.getByText('案件破解', { exact: true })).toBeVisible()
+    for (const panel of await verdict.locator('.inv-victory-glow > div').all()) {
+      await expect(panel).toHaveCSS('opacity', '1', { timeout: 200 })
+    }
     await page.screenshot({ path: `test-results/preview-hanjiang-closure-${width}.png` })
     await verdict.getByRole('button', { name: '查看案件档案', exact: true }).click()
     await page.reload()
