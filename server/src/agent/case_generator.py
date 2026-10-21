@@ -24,6 +24,7 @@ import asyncio
 import time
 import logging
 import random
+from pydantic import ValidationError
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
@@ -54,6 +55,7 @@ from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issue
 from src.domain.timeline_sources import timeline_source_issues
 from src.domain.source_records import compile_source_blocks, is_unrelated_noise
 from src.domain.generated_investigation import questioning_issues
+from src.domain.evidence_basis import bind_evidence_basis, evidence_basis_issues
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho, WorldEchoService
 
@@ -651,7 +653,7 @@ class CaseGenerator:
                     raise CaseValidationError([f'base clue count {base_clue_count}/{clue_count} is below the required minimum'])
                 deductions, questionings = self._build_investigation_rules(
                     parsed_clues.get('deductions', []), parsed_clues.get('questionings', []),
-                    clues, characters, relevant_sites,
+                    clues, characters, relevant_sites, require_evidence=True,
                 )
                 issues = [f'clue {clue.title} references unavailable site {clue.site_type.value}'
                           for clue in clues if clue.site_type.value not in relevant_sites]
@@ -680,6 +682,7 @@ class CaseGenerator:
                     + json.dumps(self.clue_draft_issues, ensure_ascii=False)
                     + f'\n仅重新生成线索阶段，保持上述骨架、人物、时间线不变。输出完整 JSON 对象，包含至少{clue_count}条基础线索及 deductions、questionings、timeline_sources。'
                     + '只使用列明的已有站点和人物；补全缺失配方字段与引用，不降低难度，不把隐藏结果塞入基础记录。'
+                    + '每项联想和追问必须有 evidence_basis，逐条摘录其 requires 输入正文，并说明当前结论的依据与局限；不能引用其他来源或作者秘密。'
                     + '\n必须同时保证时间来源：至少一份可读记录正文含对应 confirmed=true 事件的完整时间戳原字串，'
                     + '并写清该记录实际证明的事件；source_excerpt 从正文逐字复制且包含完整时间。'
                     + '优先公开收付款、报案、预约等直接有据的记录，不把隐藏身份或警方发现时间硬加进邮件正文。'
@@ -1340,7 +1343,7 @@ class CaseGenerator:
 
     def _build_investigation_rules(self, deductions_raw: list[dict], questions_raw: list[dict],
                                    clues: list[Clue], characters: list[Character],
-                                   relevant_sites: list[str]) -> tuple[list[Deduction], list[Questioning]]:
+                                   relevant_sites: list[str], *, require_evidence: bool = False) -> tuple[list[Deduction], list[Questioning]]:
         """Compile both rule types together, keeping all result allocation atomic."""
         if not isinstance(deductions_raw, list) or not isinstance(questions_raw, list):
             raise CaseValidationError(['deductions and questionings must be lists'])
@@ -1366,12 +1369,25 @@ class CaseGenerator:
         labels.extend(f'questionings[{i}]' for i in range(len(questions_raw)))
         working = list(clues)
         combined = self._build_deductions([*deductions_raw, *questions_raw], working, labels=labels)
+        by_title = {clue.title.strip(): clue for clue in working}
+        for index, (raw, chain) in enumerate(zip([*deductions_raw, *questions_raw], combined)):
+            if raw.get('evidence_basis') is not None:
+                try:
+                    chain.evidence_basis = bind_evidence_basis(raw['evidence_basis'], by_title)
+                except ValidationError:
+                    issues.append(f'{labels[index]}.evidence_basis has invalid fact or text fields')
+                except ValueError as error:
+                    issues.append(f'{labels[index]}: {error}')
+        issues.extend(evidence_basis_issues(working, combined, required=require_evidence))
+        if issues:
+            raise CaseValidationError(issues)
         deductions = combined[:len(deductions_raw)]
         questions = [Questioning(
             id=chain.id, title=raw['title'].strip(), speaker=raw['speaker'], site_type=SiteType(raw['site_type']),
             statement=raw['statement'].strip(), response=raw['response'].strip(),
             requires=chain.requires, result_clue_id=chain.result_clue_id,
             dialogue_trigger_terms=raw.get('dialogue_trigger_terms', []),
+            evidence_basis=chain.evidence_basis,
         ) for raw, chain in zip(questions_raw, combined[len(deductions_raw):])]
         clues.extend(working[len(clues):])
         return deductions, questions

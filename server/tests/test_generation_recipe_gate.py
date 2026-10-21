@@ -29,6 +29,13 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
     if broken == 'missing':
         recipes = []
         questions[0]['requires'] = [basic[0]['title'], basic[2]['title']]
+    by_title = {clue.title: clue for clue in case.clues}
+    for raw in [*recipes, *questions]:
+        raw['evidence_basis'] = {
+            'facts': [{'clue_title': title, 'excerpt': by_title[title].description} for title in raw['requires']],
+            'reasoning': '离线夹具只验证引用与编译；实际语义充分性仍需要独立审核。',
+            'limitations': '这些引用不是模型真实生成的质量验收证据。',
+        }
     generator = CaseGenerator.__new__(CaseGenerator)
     calls = []
     prompts = {}
