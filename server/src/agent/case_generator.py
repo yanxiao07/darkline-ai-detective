@@ -29,6 +29,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 from src.agent.llm_client import build_llm, content_to_text, extract_usage
 from src.agent.generation_policy import is_transient
+from src.agent.generation_draft import GenerationDraft
 from src.config import settings
 from src.agent.prompts.case_generation import (
     SYSTEM_SKELETON, USER_SKELETON,
@@ -329,27 +330,8 @@ class CaseGenerator:
                             '\n不合格草稿：' + json.dumps(payload, ensure_ascii=False)
                             + '\n问题：' + str(error))
 
-    async def generate_case(self, difficulty: Difficulty,
-                            crime_type: CrimeType | None = None,
-                            db=None) -> Case:
-        """
-        执行案件生成流水线（优化版：局部并行化 + 去重）。
-
-        优化点：
-        - 人物先生成，时间线随后生成（时间线依赖人物名单和关系）
-        - 所有网站内容并行生成（都只依赖骨架+人物+线索）
-        - 所有难度在发布前通过结构化剧情审核
-        - 注入已有案件标题避免重复
-        - 历史案件以虚拟时间线为准生成无剧透彩蛋
-        - 按难度区分人物数量、线索数量、红鲱鱼比例、噪音比例、剧情复杂度
-
-        参数:
-            db: AsyncSession | None — 数据库会话，用于查询真正已破解的案件
-        """
-        ct = crime_type.value if crime_type else "各类"
-
-        # ── 难度参数化配置 ──
-        diff_value = difficulty.value
+    @staticmethod
+    def _difficulty_config(difficulty: Difficulty) -> dict:
         diff_config = {
             "easy": {
                 "clue_count": 10, "red_herring_ratio": 0.15,
@@ -393,21 +375,36 @@ class CaseGenerator:
                 ),
             },
         }
-        cfg = diff_config.get(diff_value, diff_config["medium"])
-        clue_count = cfg["clue_count"]
-        char_min, char_max = cfg["char_min"], cfg["char_max"]
-        noise_ratio = cfg["noise_ratio"]
-        complexity_instruction = cfg["complexity"]
+        return diff_config[difficulty.value]
 
-        # ── 去重记忆（世界彩蛋在骨架确定虚拟日期后加载） ──
-        prev = await self._load_previous_cases()
-        avoid_hint = prev["avoidance_context"]
-        self._reserved_names = prev.get('forbidden_names', [])
-        self._name_pool = prev.get('name_candidates', [])
+    AUTHORING_STAGES = ('skeleton', 'characters', 'timeline', 'clues', 'sites', 'review', 'assemble')
 
-        # ── 第1步：案件骨架（按难度调整剧情复杂度 + 随机种子增加多样性） ──
+    async def generate_case(self, difficulty: Difficulty,
+                            crime_type: CrimeType | None = None, db=None) -> Case:
+        """Execute typed authoring stages, then the deterministic publish gate."""
         self.stage_usage = []
         self.provenance_draft = None
+        draft = GenerationDraft(difficulty=difficulty, crime_type=crime_type,
+                                config=self._difficulty_config(difficulty),
+                                previous=await self._load_previous_cases())
+        self._reserved_names = draft.previous.get('forbidden_names', [])
+        self._name_pool = draft.previous.get('name_candidates', [])
+        for stage in self.AUTHORING_STAGES:
+            self.current_step = stage
+            await getattr(self, '_author_' + stage)(draft, db=db)
+        assert draft.case is not None
+        return draft.case
+
+    async def _author_skeleton(self, draft: GenerationDraft, *, db=None):
+        difficulty = draft.difficulty
+        diff_value = difficulty.value
+        crime_type = draft.crime_type
+        cfg = draft.config
+        skel = draft.skeleton
+        ct = crime_type.value if crime_type else "各类"
+        complexity_instruction = cfg['complexity']
+        avoid_hint = draft.previous['avoidance_context']
+        # ── 第1步：案件骨架（按难度调整剧情复杂度 + 随机种子增加多样性） ──
         import random as _random
         random_seed = _random.randint(1, 99999)
         system_skel = SYSTEM_SKELETON.replace("{difficulty}", diff_value)
@@ -441,6 +438,17 @@ class CaseGenerator:
             target_time_period=str(skel.get("time_period", "")),
         )
 
+        draft.skeleton = skel
+        draft.crime_type = crime_type
+        draft.world_echoes = world_echoes
+
+    async def _author_characters(self, draft: GenerationDraft, *, db=None):
+        difficulty = draft.difficulty
+        diff_value = difficulty.value
+        cfg = draft.config
+        skel = draft.skeleton
+        case_json = json.dumps(skel, ensure_ascii=False)
+        char_min, char_max = cfg['char_min'], cfg['char_max']
         # ── 第2+3步：人物 + 时间线 ──
         case_json = json.dumps(skel, ensure_ascii=False)
         suspect_min = 3 if diff_value == "hard" else (2 if diff_value == "medium" else 1)
@@ -449,10 +457,6 @@ class CaseGenerator:
             case_json=case_json,
             char_min=char_min, char_max=char_max,
             suspect_min=suspect_min, false_alibi_count=false_alibi_count,
-        )
-        user_tl = USER_TIMELINE.format(
-            case_json=case_json,
-            characters_json="[将在人物生成后填充]",
         )
 
         # 先生成人物（时间线需要人物信息，所以时间线稍后）
@@ -494,6 +498,14 @@ class CaseGenerator:
             raw_person['dialogue_status'] = person.dialogue_status
             raw_person['dialogue_status_source'] = person.dialogue_status_source
 
+        draft.characters_raw = chars_data
+        draft.characters = characters
+
+    async def _author_timeline(self, draft: GenerationDraft, *, db=None):
+        difficulty = draft.difficulty
+        skel = draft.skeleton
+        case_json = json.dumps(skel, ensure_ascii=False)
+        chars_data = draft.characters_raw
         # 时间线：只需要人物的身份事实（姓名/年龄/职业/角色/不在场证明），
         # 秘密与背景细节会显著增加输入 token 却不参与时间编排
         chars_json = json.dumps(
@@ -513,6 +525,19 @@ class CaseGenerator:
             tl_data = [tl_data]
         timeline = self._build_timeline(tl_data)
 
+        draft.timeline = timeline
+
+    async def _author_clues(self, draft: GenerationDraft, *, db=None):
+        difficulty = draft.difficulty
+        cfg = draft.config
+        skel = draft.skeleton
+        case_json = json.dumps(skel, ensure_ascii=False)
+        chars_json = json.dumps(self._compact_characters(draft.characters_raw, {
+            "name", "age", "occupation", "role_in_case", "alibi", "relationships", "dialogue_status",
+        }), ensure_ascii=False)
+        timeline = draft.timeline
+        characters = draft.characters
+        clue_count = cfg['clue_count']
         # ── 第4步：线索（只分配到 relevant_sites 中的网站） ──
         # 从骨架中提取相关网站列表
         relevant_sites: list[str] = skel.get("relevant_sites", [
@@ -681,6 +706,23 @@ class CaseGenerator:
                 f"Case title: {skel.get('title', '?')}"
             )
 
+        draft.timeline = timeline
+        draft.clues = clues
+        draft.deductions = deductions
+        draft.questionings = questionings
+        draft.relevant_sites = relevant_sites
+        draft.provenance = self.provenance_draft
+
+    async def _author_sites(self, draft: GenerationDraft, *, db=None):
+        difficulty = draft.difficulty
+        cfg = draft.config
+        skel = draft.skeleton
+        chars_data = draft.characters_raw
+        clues = draft.clues
+        world_echoes = draft.world_echoes
+        noise_ratio = cfg['noise_ratio']
+        relevant_sites = draft.relevant_sites
+        logger = logging.getLogger('case_generator')
         # ── 第5步：网站内容（只构建 relevant_sites 中的网站！按难度调整噪音比例） ──
         sites = await self._build_sites_parallel(
             skel, chars_data, [clue for clue in clues if clue.tier < 2], world_echoes, noise_ratio, relevant_sites, difficulty
@@ -714,6 +756,17 @@ class CaseGenerator:
                 ))
             logger.info(f"归档补嵌 {len(missing)} 条遗漏线索: {[c.title for c in missing]}")
 
+        draft.sites = sites
+
+    async def _author_review(self, draft: GenerationDraft, *, db=None):
+        difficulty = draft.difficulty
+        skel = draft.skeleton
+        characters = draft.characters
+        timeline = draft.timeline
+        clues = draft.clues
+        deductions = draft.deductions
+        questionings = draft.questionings
+        sites = draft.sites
         # Every difficulty must pass the same semantic gate before publication.
         reachable = {clue.id for clue in clues if clue.tier < 2}
         while True:
@@ -748,6 +801,22 @@ class CaseGenerator:
             self.provenance_draft['story_review'] = raw_val
         review = self._parse_story_review(raw_val)
 
+        draft.review = review
+        draft.provenance = self.provenance_draft
+
+    async def _author_assemble(self, draft: GenerationDraft, *, db=None):
+        difficulty = draft.difficulty
+        crime_type = draft.crime_type
+        skel = draft.skeleton
+        characters = draft.characters
+        timeline = draft.timeline
+        clues = draft.clues
+        deductions = draft.deductions
+        questionings = draft.questionings
+        sites = draft.sites
+        review = draft.review
+        prev = draft.previous
+        avoid_hint = prev['avoidance_context']
         # ── 组装最终 Case 对象 ──
         truth = skel.get("hidden_truth", {})
         perpetrator = self._canonical_character_reference(
@@ -807,7 +876,7 @@ class CaseGenerator:
         case.generation_usage = {"stages": self.stage_usage, "totals": totals}
         self.current_step = 'case_validation'
         validate_case(case, generated=True)
-        return case
+        draft.case = case
 
     # ── 构建辅助方法 ──
 
