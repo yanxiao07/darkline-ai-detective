@@ -1,0 +1,83 @@
+import json
+
+import pytest
+from pydantic import ValidationError
+
+from src.domain.evidence_basis import bind_evidence_basis, evidence_basis_issues
+from src.models.evidence import EvidenceBasis
+from src.models.case import Clue, Deduction, SiteType
+
+
+def sources():
+    return [Clue(id='a', title='回单', description='2026-10-21 09:00，回单记载账户转账。', site_type=SiteType.BANK),
+            Clue(id='b', title='门禁', description='2026-10-21 09:10，系统登记刷卡进入。', site_type=SiteType.BANK),
+            Clue(id='c', title='日记', description='作者私有背景不应偷偷成为当前输入。', site_type=SiteType.BANK)]
+
+
+def raw_basis():
+    return {'facts': [{'clue_title': '回单', 'excerpt': '09:00，回单记载账户转账。'},
+                      {'clue_title': '门禁', 'excerpt': '09:10，系统登记刷卡进入。'}],
+            'reasoning': '两份记录分别显示转账和刷卡，提示需要核验账户与人员的对应关系。',
+            'limitations': '记录先后不直接证明因果，也不独立证明操作人身份。'}
+
+
+def rule():
+    return Deduction(id='chain', requires=['a', 'b'], result_clue_id='result')
+
+
+def test_author_titles_bind_to_stable_ids_and_survive_json_roundtrip():
+    clues = sources()
+    basis = bind_evidence_basis(raw_basis(), {clue.title: clue for clue in clues})
+    assert [fact.clue_id for fact in basis.facts] == ['a', 'b']
+    chain = rule().model_copy(update={'evidence_basis': basis})
+    assert evidence_basis_issues(clues, [chain], required=True) == []
+    restored = Deduction.model_validate_json(chain.model_dump_json())
+    assert restored.evidence_basis == basis
+
+
+@pytest.mark.parametrize('bad', ['empty', 'unknown_title', 'wrong_excerpt', 'duplicate', 'outside_inputs', 'missing_input'])
+def test_invalid_grounds_cannot_be_smuggled_from_analysis_or_an_unused_source(bad):
+    clues = sources()
+    raw = raw_basis()
+    if bad == 'empty': raw['reasoning'] = ' '
+    if bad == 'unknown_title': raw['facts'][0]['clue_title'] = '作者掌握的秘密'
+    if bad == 'wrong_excerpt':
+        clues[0].analysis = '陈某亲自操作了账户并实施了杀害。'
+        raw['facts'][0]['excerpt'] = clues[0].analysis
+    if bad == 'duplicate': raw['facts'][1] = dict(raw['facts'][0])
+    if bad == 'outside_inputs': raw['facts'][1] = {'clue_title': '日记', 'excerpt': clues[2].description}
+    if bad == 'missing_input': raw['facts'].pop()
+    try:
+        basis = bind_evidence_basis(raw, {clue.title: clue for clue in clues})
+    except (ValueError, ValidationError):
+        return
+    assert evidence_basis_issues(clues, [rule().model_copy(update={'evidence_basis': basis})], required=True)
+
+
+def test_old_rules_are_compatible_but_new_rules_cannot_omit_their_basis():
+    assert evidence_basis_issues(sources(), [rule()], required=False) == []
+    assert 'requires evidence_basis' in evidence_basis_issues(sources(), [rule()], required=True)[0]
+
+
+def test_short_or_unknown_fields_are_rejected_instead_of_silently_ignored():
+    raw = {'facts': [{'clue_id': 'a', 'excerpt': 'x'}, {'clue_id': 'b', 'excerpt': 'y'}],
+           'reasoning': '看起来可疑', 'limitations': '无', 'approved': True}
+    with pytest.raises(ValidationError): EvidenceBasis.model_validate(raw)
+
+
+def test_a_valid_basis_is_provenance_not_an_automatic_truth_certificate():
+    basis = bind_evidence_basis(raw_basis(), {clue.title: clue for clue in sources()})
+    assert 'approved' not in json.loads(basis.model_dump_json())
+
+
+def test_even_unlocked_player_rules_do_not_expose_private_author_basis():
+    from src.domain.player_visibility import player_case
+    from src.models.investigation import InvestigationProgress
+    from tests.test_case_validator import make_case
+    case = make_case()
+    case.clues = [*sources(), Clue(id='result', title='待核验事项', description='两条记录仍需进一步核验。', site_type=SiteType.BANK, tier=2)]
+    basis = bind_evidence_basis(raw_basis(), {clue.title: clue for clue in case.clues})
+    case.deductions = [rule().model_copy(update={'evidence_basis': basis})]
+    projected = player_case(case, InvestigationProgress(case_id=case.id, discovered_clue_ids=['a', 'b', 'result']))
+    assert projected['deductions']
+    assert 'evidence_basis' not in json.dumps(projected)
