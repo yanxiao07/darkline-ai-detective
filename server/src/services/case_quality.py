@@ -11,7 +11,7 @@ from src.domain.evidence_basis import evidence_basis_issues, evidence_source_iss
 from src.models.case import Case
 
 
-EVALUATOR_VERSION = '2'
+EVALUATOR_VERSION = '3'
 
 
 def _missing_ids(data) -> list[dict]:
@@ -32,7 +32,7 @@ def _missing_ids(data) -> list[dict]:
     return issues
 
 
-def evaluate_case_bytes(payload: bytes, *, profile: str) -> dict:
+def evaluate_case_bytes(payload: bytes, *, profile: str, require_local_verdict: bool = False) -> dict:
     if profile not in {'legacy', 'generated'}:
         raise ValueError('Unknown evaluation profile')
     report = {
@@ -119,5 +119,25 @@ def evaluate_case_bytes(payload: bytes, *, profile: str) -> dict:
     reachability_issues = [f'unreachable_result:{key}' for key in unreachable] + [f'blocked_chain:{key}' for key in blocked]
     report['checks']['sources'] = {'passed': not source_issues, 'issues': source_issues}
     report['checks']['reachability'] = {'passed': not reachability_issues, 'issues': reachability_issues}
+    claims = case.solution.verdict_claims
+    closure_claims = []
+    for claim in claims:
+        available, unavailable_sets = [], []
+        for evidence in claim.evidence_sets:
+            (available if set(evidence) <= reachable else unavailable_sets).append(list(evidence))
+        closure_claims.append({'id': claim.id, 'category': claim.category,
+                               'reachable_evidence_sets': available,
+                               'unreachable_evidence_sets': unavailable_sets})
+    closure_issues = [f'unreachable_verdict_claim:{claim["id"]}' for claim in closure_claims
+                      if not claim['reachable_evidence_sets']]
+    if require_local_verdict and not claims:
+        closure_issues.append('local_verdict_required')
+    report['checks']['closure'] = {'passed': not closure_issues, 'issues': closure_issues}
     report['deterministic_passed'] = all(check['passed'] for check in report['checks'].values())
+    report['closure'] = {
+        'mode': 'local' if claims else 'model',
+        'deterministic_ready': bool(claims) and report['deterministic_passed'],
+        'missing_categories': sorted({'identity', 'opportunity', 'result'} - {c.category for c in claims}),
+        'claims': closure_claims,
+    }
     return report

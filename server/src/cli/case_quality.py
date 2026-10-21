@@ -11,6 +11,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description='Read-only case evaluation. No model calls; semantic review remains required.')
     parser.add_argument('inputs', nargs='+', type=Path, help='Case JSON files or directories (non-recursive)')
     parser.add_argument('--profile', choices=['legacy', 'generated'], required=True)
+    parser.add_argument('--require-local-verdict', action='store_true',
+                        help='Fail cases that still need model-based theory evaluation')
     parser.add_argument('--output', type=Path, help='New private JSON report; existing files are never overwritten')
     args = parser.parse_args(argv)
     try:
@@ -21,8 +23,10 @@ def main(argv=None) -> int:
         if args.output and (args.output.exists() or any(
                 args.output.resolve().is_relative_to(path.parent) for path in paths)):
             raise ValueError('Output must be new and outside input directories')
-        results = [dict(input_name=path.name, **evaluate_case_bytes(path.read_bytes(), profile=args.profile)) for path in paths]
+        results = [dict(input_name=path.name, **evaluate_case_bytes(path.read_bytes(), profile=args.profile,
+                       require_local_verdict=args.require_local_verdict)) for path in paths]
         report = {'schema_version': 1, 'evaluator_version': EVALUATOR_VERSION, 'profile': args.profile,
+                  'require_local_verdict': args.require_local_verdict,
                   'model_calls': 0, 'summary': {'cases': len(results),
                       'deterministic_passed': sum(item['deterministic_passed'] for item in results),
                       'semantic_review_required': len(results)}, 'cases': results}

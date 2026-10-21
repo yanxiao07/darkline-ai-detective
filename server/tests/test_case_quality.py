@@ -32,6 +32,53 @@ def test_good_structure_is_repeatable_but_never_certifies_story_quality():
     assert first['coverage']['missing_source_ids'] == []
 
 
+def test_local_closure_is_distinguished_from_model_evaluation_and_can_be_required():
+    data = readable_case()
+    report = evaluate(data)
+    assert report['closure']['mode'] == 'model'
+    assert not report['closure']['deterministic_ready']
+    strict = evaluate_case_bytes(json.dumps(data).encode(), profile='legacy', require_local_verdict=True)
+    assert not strict['deterministic_passed']
+    assert strict['checks']['closure']['issues'] == ['local_verdict_required']
+
+
+def test_closure_coverage_tracks_actual_readable_sources_and_alternative_sets():
+    from tests.test_hanjiang_candidate import CANDIDATE
+    data = json.loads(CANDIDATE.read_bytes())
+    complete = evaluate(data, 'generated')
+    assert complete['closure']['deterministic_ready']
+    # Without the medical record, both the direct and inferred result paths fail.
+    police = next(site for site in data['sites'] if site['site_type'] == 'police_db')
+    police['content_blocks'] = [b for b in police['content_blocks'] if 'hj_c07' not in b['linked_clue_ids']]
+    broken = evaluate(data, 'generated')
+    assert not broken['closure']['deterministic_ready']
+    result = next(claim for claim in broken['closure']['claims'] if claim['id'] == 'result')
+    assert result['reachable_evidence_sets'] == []
+    assert result['unreachable_evidence_sets'] == [['hj_c06', 'hj_c07'], ['hj_c14']]
+    assert 'unreachable_verdict_claim:result' in broken['checks']['closure']['issues']
+
+
+def test_duplicate_or_incomplete_claims_never_report_offline_closure_ready():
+    from tests.test_hanjiang_candidate import CANDIDATE
+    data = json.loads(CANDIDATE.read_bytes())
+    data['solution']['verdict_claims'] = data['solution']['verdict_claims'][:1] * 2
+    report = evaluate(data)
+    assert not report['closure']['deterministic_ready']
+    assert report['closure']['missing_categories'] == ['opportunity', 'result']
+
+
+def test_cli_explicitly_requires_local_closure_without_modifying_case(tmp_path):
+    path = tmp_path / 'legacy.json'
+    payload = json.dumps(readable_case()).encode()
+    path.write_bytes(payload)
+    result = subprocess.run([sys.executable, '-m', 'src.cli.case_quality', '--profile', 'legacy',
+                             '--require-local-verdict', str(path)],
+                            cwd=Path(__file__).parents[1], capture_output=True, timeout=15)
+    assert result.returncode == 1
+    assert json.loads(result.stdout)['cases'][0]['closure']['mode'] == 'model'
+    assert path.read_bytes() == payload
+
+
 def test_missing_actual_record_blocks_downstream_even_when_validator_assumes_base_available():
     data = readable_case()
     data['clues'].append({**data['clues'][0], 'id': 'result', 'tier': 2})
@@ -172,7 +219,7 @@ def test_evaluation_reports_missing_basis_coverage_separately_from_story_approva
     case = make_generated_case()
     case.sites[0].content_blocks = compile_source_blocks(case.clues)
     report = evaluate(case.model_dump(), 'generated')
-    assert report['evaluator_version'] == '2'
+    assert report['evaluator_version'] == '3'
     assert report['evidence']['missing_rule_ids'] == []
     assert report['checks']['evidence_basis']['passed']
     case.deductions[0].evidence_basis = None
