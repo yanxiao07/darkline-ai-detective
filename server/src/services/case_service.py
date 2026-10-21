@@ -12,6 +12,9 @@
 """
 import json
 import logging
+import os
+import re
+import uuid
 from pathlib import Path
 from datetime import datetime
 
@@ -41,17 +44,26 @@ class CaseService:
         return self.cases_dir / f"{case_id}.json"
 
     async def save_case(self, db: AsyncSession, case: Case) -> Case:
-        """
-        保存案件：写入 JSON 文件 + 插入/更新 SQLite 元数据。
+        """Publish once, or reconcile an identical already-published archive.
 
-        Pydantic model_dump() 将整个 Case 对象序列化为 JSON。
+        Files and SQLite cannot share a transaction. Install complete JSON before
+        committing its index, compensate known rollbacks, and retain ambiguous
+        outcomes for explicit retry with the same ID.
         """
         validate_case(case)
+        if re.fullmatch(r'[A-Za-z0-9_-]{1,80}', case.id) is None:
+            raise ValueError('Invalid case id')
         path = self._case_path(case.id)
-        path.write_text(
-            json.dumps(case.model_dump(), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        indexed = await db.get(CaseRecord, case.id)
+        existing = await self.get_case(case.id) if path.exists() else None
+        if existing:
+            if self._authored_content(existing) != self._authored_content(case):
+                raise ValueError('Case id already belongs to a different archive')
+            if indexed:
+                return existing
+            case = existing  # Recover an unindexed file without overwriting enrichment.
+        elif indexed:
+            raise ValueError('Case index exists without its archive; explicit repair required')
 
         record = CaseRecord(
             id=case.id,
@@ -59,15 +71,42 @@ class CaseService:
             crime_type=case.crime_type.value,
             difficulty=case.difficulty.value,
             location=case.location,
-            generated_at=datetime.now(),
+            generated_at=datetime.fromisoformat(case.generated_at),
             status=case.status,
             json_path=str(path),
             clue_count=len(case.clues),
             character_count=len(case.characters),
             generation_tokens=int((case.generation_usage or {}).get("totals", {}).get("total_tokens") or 0),
         )
-        await db.merge(record)
-        await db.commit()
+        temporary = path.with_suffix(f'.{uuid.uuid4().hex}.tmp')
+        payload = json.dumps(case.model_dump(), ensure_ascii=False, indent=2).encode('utf-8')
+        installed = False
+        try:
+            if existing is None:
+                with temporary.open('xb') as handle:
+                    handle.write(payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            await db.merge(record)
+            await db.flush()
+            if existing is None:
+                temporary.replace(path)
+                installed = True
+            await db.commit()
+        except BaseException:
+            try:
+                # https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html#sqlalchemy.ext.asyncio.AsyncSession.rollback
+                await db.rollback()
+                committed = await db.get(CaseRecord, case.id, populate_existing=True)
+                if installed and committed is None and path.exists() and path.read_bytes() == payload:
+                    path.unlink()
+            except Exception:
+                # An uncertain commit must keep its complete archive for reconciliation.
+                logger.warning('Case publication requires reconciliation: %s', case.id)
+            self._cache.pop(case.id, None)
+            raise
+        finally:
+            temporary.unlink(missing_ok=True)
         try:
             self.memory_service.upsert_case(case)
         except Exception:
@@ -76,6 +115,22 @@ class CaseService:
         # 更新缓存
         self._cache[case.id] = (case, path.stat().st_mtime_ns)
         return case
+
+    @staticmethod
+    def _authored_content(case: Case) -> dict:
+        """Compare source facts while retaining newer optional media on replay."""
+        data = case.model_dump(exclude={'scene_images', 'image_generation', 'generation_usage'})
+        for person in data['characters']:
+            person.pop('portrait_url', None)
+        for site in data['sites']:
+            for block in site['content_blocks']:
+                block.pop('portrait_url', None)
+                for key in ('image_url', 'image_source'):
+                    block['metadata'].pop(key, None)
+                fallback = f"{block['title'] or '内容配图'}：{block['raw_content'][:220]}"
+                if block['metadata'].get('image_description') == fallback:
+                    block['metadata'].pop('image_description')
+        return data
 
     async def get_case(self, case_id: str) -> Case | None:
         """

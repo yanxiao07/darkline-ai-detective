@@ -50,6 +50,12 @@ def test_save_and_delete_keep_case_memory_in_sync(tmp_path):
             return object()
 
     class FakeDb:
+        async def get(self, *args, **kwargs):
+            return None
+
+        async def flush(self):
+            return None
+
         async def merge(self, record):
             return record
 
