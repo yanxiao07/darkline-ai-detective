@@ -61,6 +61,8 @@ def validate_case(case: Case, *, generated: bool = False) -> list[str]:
             issues.append(f"key clue {clue_id} cannot be a red herring")
 
     for clue in case.clues:
+        if not clue.title.strip() or not clue.description.strip():
+            issues.append(f"clue {clue.id} requires a nonempty title and description")
         if clue.site_type not in site_types:
             issues.append(f"clue {clue.id} has no matching site")
         for referenced_id in clue.connects_to_clue_ids + clue.prerequisite_clue_ids:

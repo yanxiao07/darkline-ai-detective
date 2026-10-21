@@ -152,3 +152,14 @@ def test_unavailable_live_speaker_cannot_be_counted_as_a_reachable_testimony():
     report = evaluate(case.model_dump())
     assert report['coverage']['blocked_chain_ids'] == ['question']
     assert report['coverage']['unreachable_result_ids'] == ['testimony']
+
+
+def test_empty_clue_body_cannot_pass_by_matching_the_empty_substring_in_an_old_block():
+    from src.domain.source_records import compile_source_blocks
+    from tests.test_deduction_validation import make_generated_case
+    case = make_generated_case()
+    case.sites[0].content_blocks = compile_source_blocks(case.clues)
+    case.clues[1].description = '  '
+    report = evaluate(case.model_dump(), 'generated')
+    assert not report['deterministic_passed']
+    assert not report['checks']['structure']['passed']
