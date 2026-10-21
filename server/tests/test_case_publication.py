@@ -21,7 +21,7 @@ async def database(tmp_path):
     return engine, async_sessionmaker(engine, expire_on_commit=False), store
 
 
-@pytest.mark.parametrize('failure', ['commit', 'replace'])
+@pytest.mark.parametrize('failure', ['commit', 'replace', 'cancel'])
 def test_failed_publication_leaves_no_lobby_entry_or_partial_archive(tmp_path, monkeypatch, failure):
     async def run():
         engine, sessions, store = await database(tmp_path)
@@ -29,13 +29,16 @@ def test_failed_publication_leaves_no_lobby_entry_or_partial_archive(tmp_path, m
         case.sites[0].content_blocks[0].metadata['has_image'] = 'true'
         try:
             async with sessions() as db:
-                if failure == 'commit':
-                    async def fail(): raise OSError('database unavailable')
+                if failure in {'commit', 'cancel'}:
+                    async def fail():
+                        if failure == 'cancel': raise asyncio.CancelledError()
+                        raise OSError('database unavailable')
                     monkeypatch.setattr(db, 'commit', fail)
                 else:
                     def fail(*args): raise OSError('replace denied')
                     monkeypatch.setattr(Path, 'replace', fail)
-                with pytest.raises(OSError): await store.save_case(db, case)
+                with pytest.raises(asyncio.CancelledError if failure == 'cancel' else OSError):
+                    await store.save_case(db, case)
             async with sessions() as db:
                 assert await db.get(CaseRecord, case.id) is None
             assert not (store.cases_dir / f'{case.id}.json').exists()

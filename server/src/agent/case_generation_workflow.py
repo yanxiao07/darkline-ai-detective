@@ -50,6 +50,8 @@ Publisher = Callable[..., Awaitable[Case]]
 class CaseGenerationWorkflow:
     """Run generation, deterministic validation, and publication as explicit stages."""
 
+    AUTHORING_TIMEOUT_SECONDS = 20 * 60
+
     def __init__(self, generator: Any, publisher: Publisher, *, journal: GenerationJournal | None = None,
                  run_store: GenerationRunStore | None = None):
         self.generator = generator
@@ -91,8 +93,9 @@ class CaseGenerationWorkflow:
     async def _generate(self, state: GenerationState) -> dict[str, object]:
         attempt = self.generator.generation_attempt
         try:
-            case = await self.generator.generate_case(
-                difficulty=state['difficulty'], crime_type=state.get('crime_type'), db=state.get('db'))
+            async with asyncio.timeout(self.AUTHORING_TIMEOUT_SECONDS):
+                case = await self.generator.generate_case(
+                    difficulty=state['difficulty'], crime_type=state.get('crime_type'), db=state.get('db'))
         except Exception as error:
             failed_stage = GenerationStage.GENERATING
             if isinstance(error, CaseValidationError):
@@ -209,8 +212,8 @@ class CaseGenerationWorkflow:
             result = await self.graph.ainvoke(initial)
         except asyncio.CancelledError:
             result = {**initial, 'stage': GenerationStage.CANCELLED,
-                'failed_step': getattr(self.generator, 'current_step', 'generating'),
-                'error_type': 'CancelledError'}
+                'failed_step': run.record.get('step') if run else getattr(self.generator, 'current_step', 'generating'),
+                'error_type': 'CancelledError', 'usage': self._generator_usage()}
             if run:
                 run.usage(getattr(self.generator, 'stage_usage', run.record['usage']))
                 run.finish(result, resumable=True)

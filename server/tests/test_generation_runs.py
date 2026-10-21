@@ -168,3 +168,20 @@ def test_publication_retry_reuses_complete_case_without_model_calls(tmp_path):
     assert result['case'].id == first['case'].id
     assert result['usage']['totals'] == first['usage']['totals']
     assert calls == []
+
+
+def test_resume_checks_names_published_since_the_checkpoint_without_paying_for_more_calls(tmp_path):
+    from src.services.case_memory_service import CaseMemoryService
+    from tests.test_case_validator import make_case
+    runner, _, _ = workflow(tmp_path / 'runs', fail_stage='validate')
+    first = asyncio.run(runner.run(difficulty=Difficulty.EASY))
+    history = tmp_path / 'history'
+    (history / 'cases').mkdir(parents=True)
+    other_case = make_case()
+    (history / 'cases' / f'{other_case.id}.json').write_text(other_case.model_dump_json(), encoding='utf-8')
+    runner2, generator, calls = workflow(tmp_path / 'runs')
+    generator.memory_service = CaseMemoryService(history)
+    result = asyncio.run(runner2.run(difficulty=Difficulty.EASY, run_id=first['run_id'], resume=True))
+    assert result['stage'] == GenerationStage.FAILED
+    assert 'historical character name' in result['error']
+    assert calls == []

@@ -55,3 +55,22 @@ def test_success_after_transport_retry_keeps_unknown_failed_usage(monkeypatch):
     assert asyncio.run(generator._agenerate('rules', 'data', stage='clues')) == '{}'
     assert [row['status'] for row in generator.stage_usage] == ['failed', 'completed']
     assert sum(row['total_tokens'] for row in generator.stage_usage) == 15
+
+
+def test_total_call_timeout_stops_a_model_that_never_returns(monkeypatch):
+    calls = []
+    async def invoke(*args, **kwargs):
+        calls.append('started')
+        await asyncio.Event().wait()
+    async def no_wait(*args): pass
+    monkeypatch.setattr(asyncio, 'sleep', no_wait)
+    generator = CaseGenerator.__new__(CaseGenerator)
+    generator.MODEL_TIMEOUT_SECONDS = 0.01
+    generator.llm = SimpleNamespace(ainvoke=invoke)
+    generator.stage_usage = []
+    async def bounded():
+        return await asyncio.wait_for(generator._agenerate('rules', 'data', stage='clues'), timeout=0.2)
+    with pytest.raises(TimeoutError):
+        asyncio.run(bounded())
+    assert len(calls) == 2
+    assert len(generator.stage_usage) == 2

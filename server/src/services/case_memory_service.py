@@ -116,10 +116,10 @@ class CaseMemoryService:
             return actual
         return records
 
-    def reserved_character_names(self) -> list[str]:
+    def reserved_character_names(self, *, exclude_case_id: str | None = None) -> list[str]:
         """Untruncated identities from source files, including tutorial and older cases."""
         return sorted({person.name.strip() for case in self._source_cases(include_tutorial=True)
-                       for person in case.characters if person.name.strip()})
+                       if case.id != exclude_case_id for person in case.characters if person.name.strip()})
 
     def recent_records(self, limit: int = 8) -> list[CaseMemoryRecord]:
         return self.all_records()[:limit]

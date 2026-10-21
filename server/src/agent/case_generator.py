@@ -155,6 +155,9 @@ class CaseGenerator:
     每一步的 prompt 定义在 src/agent/prompts/case_generation.py 中。
     """
 
+    MODEL_TIMEOUT_SECONDS = 240.0
+    SITE_CONCURRENCY = 3
+
     def __init__(self):
         # 单次调用超时：LLM 挂起时快速失败，避免整个生成流程无限等待
         # Own retries here so each failed request has visible cost/latency.
@@ -258,9 +261,10 @@ class CaseGenerator:
         if run:
             run.enter(stage)
         try:
-            resp = await llm.ainvoke([
-                SystemMessage(content=system), HumanMessage(content=user),
-            ], config={'metadata': metadata})
+            async with asyncio.timeout(self.MODEL_TIMEOUT_SECONDS):
+                resp = await llm.ainvoke([
+                    SystemMessage(content=system), HumanMessage(content=user),
+                ], config={'metadata': metadata})
         except (Exception, asyncio.CancelledError) as error:
             error.add_note('generation_step=' + stage)
             duration_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -404,6 +408,14 @@ class CaseGenerator:
         self.provenance_draft = draft.provenance
         self._reserved_names = draft.previous.get('forbidden_names', [])
         self._name_pool = draft.previous.get('name_candidates', [])
+        if run and run.record['execution'] > 1 and getattr(self, 'memory_service', None):
+            current_names = self.memory_service.reserved_character_names(
+                exclude_case_id=draft.case.id if draft.case else None)
+            self._reserved_names = sorted(set(self._reserved_names) | set(current_names))
+            # Another case may have been published while this one was paused.
+            # Check current-story facts, excluding legitimate compiled old-case echoes.
+            self._check_identity({'skeleton': draft.skeleton, 'characters': draft.characters_raw,
+                'clues': [{'title': c.title, 'description': c.description} for c in draft.clues]})
         for stage in self.AUTHORING_STAGES:
             if run and stage in run.record['completed_stages']:
                 continue
@@ -1483,9 +1495,12 @@ class CaseGenerator:
                 run.site(site)
             return site
 
+        slots = asyncio.Semaphore(self.SITE_CONCURRENCY)
+
         async def monitored_site(st: SiteType):
             try:
-                return await build_one(st)
+                async with slots:
+                    return await build_one(st)
             except Exception as error:
                 error.add_note('generation_step=site:' + st.value)
                 raise
