@@ -6,6 +6,7 @@ import pytest
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.models.case import Clue, Deduction, Difficulty, Questioning, SiteType, TimelineEvent
 from src.services.case_service import CaseService
+from src.models.evidence import EvidenceBasis
 from tests.test_case_validator import make_case
 
 
@@ -34,6 +35,17 @@ def make_generated_case(difficulty=Difficulty.EASY, *, with_investigation_conten
             tier=2, supports_truth=['method']))
         case.questionings = [Questioning(id='question', title='核对收款', speaker='Lin Mei', site_type=SiteType.EMAIL,
             statement='款项来自材料报销，与交接无关。', requires=['judgment', 'clue-3'], result_clue_id='testimony', response=response)]
+    return with_fixture_bases(case)
+
+
+def with_fixture_bases(case):
+    """Keep explicitly changed positive fixtures consistent with their own inputs."""
+    by_id = {clue.id: clue for clue in case.clues}
+    for chain in [*case.deductions, *case.questionings]:
+        chain.evidence_basis = EvidenceBasis(
+            facts=[{'clue_id': key, 'excerpt': by_id[key].description} for key in chain.requires],
+            reasoning='离线夹具声明当前输入的对应关系，只验证规则边界而不认证剧情充分性。',
+            limitations='模型与人工仍需独立核验结果没有超出这些记录能证明的范围。')
     return case
 
 
@@ -101,7 +113,7 @@ def test_cycle_is_rejected_even_when_an_alternative_recipe_makes_every_result_re
 def test_same_inputs_for_different_results_and_distinct_relationship_rules_remain_valid():
     case = make_generated_case(Difficulty.MEDIUM)
     case.deductions[1].requires = ['clue-1', 'clue-2']
-    assert validate_case(case) == []
+    assert validate_case(with_fixture_bases(case)) == []
     case = make_generated_case()
     case.deductions[0].relation = 'supports'
     case.deductions.append(Deduction(id='other-relation', requires=['clue-2', 'clue-1'], result_clue_id='judgment', relation='explains'))
@@ -139,4 +151,4 @@ def test_questioning_can_supply_a_judgment_without_breaking_a_true_two_round_pat
     case.questionings[0].requires = ['core', 'clue-3']
     case.questionings.append(Questioning(id='alternative', title='核对记录', speaker='Lin Mei', site_type=SiteType.EMAIL,
         statement='请核对记录', requires=['clue-1', 'clue-3'], result_clue_id='judgment', response='这段补充记录仅在核对资料之后出现，不含其他追问的回应。'))
-    assert validate_case(case, generated=True) == []
+    assert validate_case(with_fixture_bases(case), generated=True) == []

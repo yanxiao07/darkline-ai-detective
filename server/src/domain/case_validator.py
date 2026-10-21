@@ -8,6 +8,7 @@ from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issue
 from src.domain.generated_investigation import generated_questioning_issues
 from src.domain.timeline_sources import timeline_source_issues
 from src.domain.character_availability import contact_unavailable_reason, character_state_issues
+from src.domain.evidence_basis import evidence_basis_issues
 
 
 class CaseValidationError(ValueError):
@@ -176,6 +177,7 @@ def validate_case(case: Case, *, generated: bool = False) -> list[str]:
                 if clue_id not in clue_ids:
                     issues.append(f"site block {block.id} references missing clue {clue_id}")
 
+    issues.extend(evidence_basis_issues(case.clues, [*case.deductions, *case.questionings], required=generated))
     if generated:
         issues.extend(character_state_issues(case.briefing, case.characters))
         issues.extend(deduction_budget_issues(case.clues, case.deductions, case.difficulty, questionings=case.questionings))

@@ -2,7 +2,7 @@
 from collections.abc import Iterable
 
 from src.models.case import Case, Clue, Deduction, Questioning
-from src.domain.player_visibility import player_case, player_clue
+from src.domain.player_visibility import player_case, player_clue, player_deduction
 
 
 def text_values(value) -> Iterable[str]:
@@ -47,7 +47,7 @@ def questioning_issues(clues: list[Clue], deductions: list[Deduction], questions
         texts = [*always_visible]
         texts.extend(text for clue in clues if clue.id in reachable for text in text_values(player_clue(clue)))
         texts.extend(text for chain in deductions if chain.result_clue_id in reachable
-                     for text in text_values(chain.model_dump()))
+                     for text in text_values(player_deduction(chain)))
         texts.extend(q.response for q in questions if q.id != question.id and q.result_clue_id in reachable)
         # The player projection also exposes response when any action discovers its result.
         if question.result_clue_id in reachable or (question.response.strip()

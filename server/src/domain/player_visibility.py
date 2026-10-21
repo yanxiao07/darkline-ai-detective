@@ -1,7 +1,7 @@
 """Player-facing projections; author-only facts never cross this boundary."""
 from copy import deepcopy
 import re
-from src.models.case import Case, Character, CharacterRole, Clue, SimulatedSite, SiteContentBlock
+from src.models.case import Case, Character, CharacterRole, Clue, Deduction, SimulatedSite, SiteContentBlock
 from src.models.investigation import InvestigationPhase, InvestigationProgress
 from src.domain.character_availability import contact_unavailable_reason
 
@@ -47,6 +47,10 @@ def player_character(character: Character) -> dict:
     if character.role_in_case == CharacterRole.PERPETRATOR:
         data["role_in_case"] = CharacterRole.SUSPECT.value
     return data
+
+
+def player_deduction(chain: Deduction) -> dict:
+    return chain.model_dump(include={'id', 'requires', 'result_clue_id', 'insight', 'relation'})
 
 
 def player_timeline(case: Case, discovered_ids: set[str], *, solved: bool = False) -> list[dict]:
@@ -95,7 +99,7 @@ def player_case(case: Case, progress: InvestigationProgress | None = None) -> di
         "timeline": player_timeline(case, discovered, solved=solved),
         "clues": [player_clue(clue, discovered=clue.id in discovered)
                   for clue in case.clues if clue.tier < 2 or clue.id in discovered],
-        "deductions": [chain.model_dump(include={'id', 'requires', 'result_clue_id', 'insight', 'relation'})
+        "deductions": [player_deduction(chain)
                        for chain in case.deductions if chain.result_clue_id in discovered],
         "questionings": [{
             "id": item.id, "title": item.title, "speaker": item.speaker,

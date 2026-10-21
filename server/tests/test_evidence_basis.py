@@ -81,3 +81,36 @@ def test_even_unlocked_player_rules_do_not_expose_private_author_basis():
     projected = player_case(case, InvestigationProgress(case_id=case.id, discovered_clue_ids=['a', 'b', 'result']))
     assert projected['deductions']
     assert 'evidence_basis' not in json.dumps(projected)
+
+
+def test_final_generated_gate_requires_basis_while_legacy_reading_remains_compatible():
+    from src.domain.case_validator import validate_case, CaseValidationError
+    from tests.test_deduction_validation import make_generated_case
+    case = make_generated_case()
+    for chain in [*case.deductions, *case.questionings]: chain.evidence_basis = None
+    assert validate_case(case) == []
+    with pytest.raises(CaseValidationError, match='requires evidence_basis'):
+        validate_case(case, generated=True)
+
+
+def test_invalid_provided_basis_is_rejected_even_for_a_legacy_archive():
+    from src.domain.case_validator import validate_case, CaseValidationError
+    from tests.test_deduction_validation import make_generated_case
+    case = make_generated_case()
+    case.clues[0].description = '这份记录的正文已经修改，原摘录失效。'
+    with pytest.raises(CaseValidationError, match='excerpt is not in input'):
+        validate_case(case)
+
+
+def test_private_basis_notes_are_not_mistaken_for_a_public_testimony_leak():
+    from src.domain.generated_investigation import generated_questioning_issues
+    from tests.test_deduction_validation import make_generated_case
+    case = make_generated_case()
+    by_id = {clue.id: clue for clue in case.clues}
+    response = case.questionings[0].response
+    case.deductions[0].evidence_basis = EvidenceBasis(
+        facts=[{'clue_id': key, 'excerpt': by_id[key].description} for key in case.deductions[0].requires],
+        reasoning=response, limitations='这是私有作者审核笔记，不是玩家能看到的说法。')
+    assert generated_questioning_issues(case) == []
+    case.deductions[0].insight = response
+    assert any('leaks' in issue for issue in generated_questioning_issues(case))
