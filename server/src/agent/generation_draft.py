@@ -1,5 +1,6 @@
 """JSON-only authoring state; database sessions and model clients stay outside it."""
 from pydantic import BaseModel, Field
+import random
 
 from src.models.case import (
     Case, Character, Clue, CrimeType, Deduction, Difficulty, Questioning,
@@ -11,6 +12,7 @@ from src.services.world_echo_service import WorldEcho
 class GenerationDraft(BaseModel):
     difficulty: Difficulty
     crime_type: CrimeType | None = None
+    entropy: int = Field(default_factory=lambda: random.randint(1, 99999))
     config: dict = Field(default_factory=dict)
     previous: dict = Field(default_factory=dict)
     skeleton: dict = Field(default_factory=dict)

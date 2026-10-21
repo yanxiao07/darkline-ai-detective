@@ -254,6 +254,9 @@ class CaseGenerator:
         self.current_step = stage
         metadata = {'run_id': getattr(self, 'run_id', None), 'step': stage,
                     'attempt': getattr(self, 'generation_attempt', 1), 'model_attempt': model_attempt}
+        run = getattr(self, 'run_context', None)
+        if run:
+            run.enter(stage)
         try:
             resp = await llm.ainvoke([
                 SystemMessage(content=system), HumanMessage(content=user),
@@ -264,7 +267,9 @@ class CaseGenerator:
             self.stage_usage.append({'stage': stage, 'input_tokens': 0, 'output_tokens': 0,
                 'total_tokens': 0, 'duration_ms': duration_ms, 'usage_source': 'unavailable',
                 'status': 'cancelled' if isinstance(error, asyncio.CancelledError) else 'failed',
-                'model_attempt': model_attempt})
+                'model_attempt': model_attempt, 'attempt': metadata['attempt']})
+            if run:
+                run.usage(self.stage_usage)
             logging.getLogger(__name__).warning(json.dumps({'event': 'generation.model_failed', **metadata,
                 'duration_ms': duration_ms, 'error_type': type(error).__name__}))
             raise
@@ -279,7 +284,10 @@ class CaseGenerator:
             "usage_source": "provider" if usage else "unavailable",
             "status": "completed",
             "model_attempt": model_attempt,
+            "attempt": metadata['attempt'],
         })
+        if run:
+            run.usage(self.stage_usage)
         logging.getLogger(__name__).info(json.dumps({'event': 'generation.model_completed', **metadata,
             'duration_ms': duration_ms, 'total_tokens': usage.get('total_tokens')}))
         return content_to_text(resp.content)
@@ -382,16 +390,29 @@ class CaseGenerator:
     async def generate_case(self, difficulty: Difficulty,
                             crime_type: CrimeType | None = None, db=None) -> Case:
         """Execute typed authoring stages, then the deterministic publish gate."""
-        self.stage_usage = []
-        self.provenance_draft = None
-        draft = GenerationDraft(difficulty=difficulty, crime_type=crime_type,
-                                config=self._difficulty_config(difficulty),
-                                previous=await self._load_previous_cases())
+        run = getattr(self, 'run_context', None)
+        self.stage_usage = list(run.record['usage']) if run else []
+        if run and run.record['draft'] is not None:
+            draft = GenerationDraft.model_validate(run.record['draft'])
+        else:
+            draft = GenerationDraft(difficulty=difficulty, crime_type=crime_type,
+                                    config=self._difficulty_config(difficulty),
+                                    previous=await self._load_previous_cases())
+            if run:
+                run.record['draft'] = draft.model_dump(mode='json')
+                run.save()
+        self.provenance_draft = draft.provenance
         self._reserved_names = draft.previous.get('forbidden_names', [])
         self._name_pool = draft.previous.get('name_candidates', [])
         for stage in self.AUTHORING_STAGES:
+            if run and stage in run.record['completed_stages']:
+                continue
             self.current_step = stage
+            if run:
+                run.enter(stage)
             await getattr(self, '_author_' + stage)(draft, db=db)
+            if run:
+                run.checkpoint(stage, draft, self.stage_usage)
         assert draft.case is not None
         return draft.case
 
@@ -405,8 +426,7 @@ class CaseGenerator:
         complexity_instruction = cfg['complexity']
         avoid_hint = draft.previous['avoidance_context']
         # ── 第1步：案件骨架（按难度调整剧情复杂度 + 随机种子增加多样性） ──
-        import random as _random
-        random_seed = _random.randint(1, 99999)
+        random_seed = draft.entropy
         system_skel = SYSTEM_SKELETON.replace("{difficulty}", diff_value)
         system_skel += (
             f"\n\n[系统内部参数: 随机熵={random_seed}，确保与之前生成的故事完全不同。"
@@ -1382,6 +1402,9 @@ class CaseGenerator:
         }
 
         async def build_one(st: SiteType) -> SimulatedSite | None:
+            run = getattr(self, 'run_context', None)
+            if run and st.value in run.record['sites']:
+                return SimulatedSite.model_validate(run.record['sites'][st.value])
             site_clues = [c for c in clues if c.site_type == st and c.tier < 2]
             if not site_clues:
                 # 即使没有线索，也生成噪音网站（保持沉浸感，但不误导玩家找线索）
@@ -1451,11 +1474,14 @@ class CaseGenerator:
                 if background is not None:
                     blocks.insert(min(2, len(blocks)), background)
                     break
-            return SimulatedSite(
+            site = SimulatedSite(
                 site_type=st, name=site_names[st],
                 url_base=f"{st.value}.example.com", description=f"模拟{site_names[st]}",
                 content_blocks=blocks,
             )
+            if run:
+                run.site(site)
+            return site
 
         async def monitored_site(st: SiteType):
             try:
