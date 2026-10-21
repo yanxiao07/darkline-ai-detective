@@ -209,6 +209,7 @@ export interface Case {
   total_clues?: number;
   generation_usage?: GenerationUsage | null;
   image_generation?: {
+    revision?: number;
     status: 'queued' | 'running' | 'completed' | 'completed_with_failures';
     total: number;
     completed: number;

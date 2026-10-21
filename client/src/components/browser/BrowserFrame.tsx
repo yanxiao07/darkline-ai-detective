@@ -78,14 +78,19 @@ export default function BrowserFrame() {
 
   // Keep server content immutable; render player discovery state as a derived view.
   const visibleSiteCache = useMemo(() => Object.fromEntries(
-    Object.entries(siteCache).map(([siteType, site]) => [siteType, {
-      ...site,
-      discovered_clue_ids: [...new Set([
-        ...(site.discovered_clue_ids || []),
-        ...discoveredClueIds,
-      ])],
-    }]),
-  ) as Record<string, SiteContent>, [discoveredClueIds, siteCache])
+    Object.entries(siteCache).map(([siteType, site]) => {
+      const media = new Map(caseData?.sites.find(item => item.site_type === siteType)?.content_blocks
+        .map(block => [block.id, block.metadata]))
+      return [siteType, { ...site,
+        content_blocks: site.content_blocks.map(block => {
+          const latest = media.get(block.id) || {}
+          const fields = Object.fromEntries(['image_url', 'image_source'].filter(key => key in latest).map(key => [key, latest[key]]))
+          return { ...block, metadata: { ...block.metadata, ...fields } }
+        }),
+        discovered_clue_ids: [...new Set([...(site.discovered_clue_ids || []), ...discoveredClueIds])],
+      }]
+    }),
+  ) as Record<string, SiteContent>, [discoveredClueIds, siteCache, caseData?.sites])
 
   // If no sites open yet, show the available sites for this case
   const availableSites = caseData?.sites.map(s => s.site_type) || []
@@ -138,20 +143,23 @@ export default function BrowserFrame() {
       const result = await api.retryCaseImages(caseData.id)
       if (useInvestigationStore.getState().investigationId !== investigationId) return
       const queuedState = result.image_generation
-      useInvestigationStore.setState(state => ({
-        caseData: state.caseData ? {
+      useInvestigationStore.setState(state => {
+        if (state.caseData?.id !== caseData.id) return state
+        const currentRevision = state.caseData.image_generation?.revision
+        if (currentRevision !== undefined && (queuedState.revision === undefined || queuedState.revision < currentRevision)) return state
+        return { caseData: {
           ...state.caseData,
           image_generation: {
-            ...imageGeneration,
+            ...state.caseData.image_generation,
             ...queuedState,
             total: queuedState.total ?? imageGeneration?.total ?? 0,
             completed: queuedState.completed ?? imageGeneration?.completed ?? 0,
             failed: queuedState.failed ?? imageGeneration?.failed ?? 0,
             tasks: queuedState.tasks ?? imageGeneration?.tasks ?? [],
-            status: 'queued',
+            status: queuedState.status ?? 'queued',
           },
-        } : null,
-      }))
+        } }
+      })
     } catch {
       setImageRetryError('图片重试未能启动，请检查生图服务配置。')
     } finally {

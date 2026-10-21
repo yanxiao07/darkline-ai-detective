@@ -15,6 +15,33 @@ const originalGetCase = api.getCase
 const originalGetInvestigation = api.getInvestigation
 const originalSubmitTheory = api.submitTheory
 const originalHint = api.requestHint
+
+for (const revision of [2, undefined]) test(`late media polling at revision ${revision} cannot erase newer pictures or completed progress`, () => {
+  const latest = structuredClone(fixture)
+  latest.image_generation = { revision: 5, status: 'completed', total: 1, completed: 1, failed: 0, tasks: [] }
+  latest.characters[0].portrait_url = '/media/new-portrait.png'
+  latest.scene_images = [{ url: '/media/new-scene.png', caption: '现场' }]
+  latest.sites[0].content_blocks[0].metadata.image_url = '/media/new-source.png'
+  useInvestigationStore.setState({ caseData: latest })
+  const old = structuredClone(fixture)
+  old.image_generation = { revision, status: 'running', total: 1, completed: 0, failed: 0, tasks: [] }
+  useInvestigationStore.getState().mergeCaseData(old)
+  const merged = useInvestigationStore.getState().caseData!
+  expect(merged.image_generation?.status).toBe('completed')
+  expect(merged.characters[0].portrait_url).toBe('/media/new-portrait.png')
+  expect(merged.scene_images?.[0].url).toBe('/media/new-scene.png')
+  expect(merged.sites[0].content_blocks[0].metadata.image_url).toBe('/media/new-source.png')
+})
+
+test('a new image retry can advance revision even when its completed count is lower', () => {
+  const latest = structuredClone(fixture)
+  latest.image_generation = { revision: 5, status: 'completed', total: 1, completed: 1, failed: 0, tasks: [] }
+  useInvestigationStore.setState({ caseData: latest })
+  const next = structuredClone(fixture)
+  next.image_generation = { revision: 6, status: 'running', total: 2, completed: 0, failed: 0, tasks: [] }
+  useInvestigationStore.getState().mergeCaseData(next)
+  expect(useInvestigationStore.getState().caseData?.image_generation).toEqual(next.image_generation)
+})
 const storageDescriptors = ['sessionStorage', 'localStorage'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
 
 function memoryStorage(): Storage {

@@ -336,6 +336,12 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
 
   mergeCaseData: (caseData) => set(state => {
     if (state.caseData?.id !== caseData.id) return state
+    const currentRevision = state.caseData.image_generation?.revision
+    const incomingRevision = caseData.image_generation?.revision
+    if (currentRevision !== undefined && (incomingRevision === undefined || incomingRevision < currentRevision)) {
+      caseData = { ...caseData, image_generation: state.caseData.image_generation,
+        characters: state.caseData.characters, sites: state.caseData.sites, scene_images: state.caseData.scene_images }
+    }
     // Optional image refreshes may have started before a deduction completed.
     const currentClues = state.caseData.clues.filter(clue => state.discoveredClueIds.includes(clue.id))
     const clues = new Map(caseData.clues.map(clue => [clue.id, clue]))
