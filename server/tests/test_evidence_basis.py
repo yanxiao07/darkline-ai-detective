@@ -114,3 +114,12 @@ def test_private_basis_notes_are_not_mistaken_for_a_public_testimony_leak():
     assert generated_questioning_issues(case) == []
     case.deductions[0].insight = response
     assert any('leaks' in issue for issue in generated_questioning_issues(case))
+
+
+def test_new_generated_quotes_must_also_exist_in_the_actual_readable_source():
+    from src.domain.case_validator import validate_case, CaseValidationError
+    from tests.test_deduction_validation import make_generated_case
+    case = make_generated_case()
+    case.sites[0].content_blocks[0].raw_content = '这份网页没有提供任何所引用的记录原文。'
+    with pytest.raises(CaseValidationError, match='readable source'):
+        validate_case(case, generated=True)

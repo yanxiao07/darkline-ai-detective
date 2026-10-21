@@ -41,6 +41,10 @@ def make_generated_case(difficulty=Difficulty.EASY, *, with_investigation_conten
 def with_fixture_bases(case):
     """Keep explicitly changed positive fixtures consistent with their own inputs."""
     by_id = {clue.id: clue for clue in case.clues}
+    for site in case.sites:
+        for block in site.content_blocks:
+            block.raw_content = '\n'.join(by_id[key].description for key in block.linked_clue_ids
+                                           if key in by_id and by_id[key].tier < 2)
     for chain in [*case.deductions, *case.questionings]:
         chain.evidence_basis = EvidenceBasis(
             facts=[{'clue_id': key, 'excerpt': by_id[key].description} for key in chain.requires],

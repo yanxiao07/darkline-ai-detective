@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.character_availability import contact_unavailable_reason
 from src.domain.player_visibility import player_site
-from src.domain.evidence_basis import evidence_basis_issues
+from src.domain.evidence_basis import evidence_basis_issues, evidence_source_issues, unanchored_evidence_sources
 from src.models.case import Case
 
 
@@ -65,12 +65,16 @@ def evaluate_case_bytes(payload: bytes, *, profile: str) -> dict:
     report['checks']['structure'] = {'passed': not issues, 'issues': issues}
     rules = [*case.deductions, *case.questionings]
     basis_issues = evidence_basis_issues(case.clues, rules, required=profile == 'generated')
+    unanchored = unanchored_evidence_sources(case)
+    if profile == 'generated':
+        basis_issues.extend(evidence_source_issues(case))
     report['checks']['evidence_basis'] = {'passed': not basis_issues, 'issues': basis_issues}
     report['evidence'] = {
         'total_rules': len(rules),
         'covered_rule_ids': sorted(rule.id for rule in rules if rule.evidence_basis is not None and
                                   not evidence_basis_issues(case.clues, [rule])),
         'missing_rule_ids': sorted(rule.id for rule in rules if rule.evidence_basis is None),
+        'source_unverified_rule_ids': sorted(unanchored),
         'invalid_rule_ids': sorted(rule.id for rule in rules if rule.evidence_basis is not None and
                                   evidence_basis_issues(case.clues, [rule])),
     }
@@ -110,7 +114,8 @@ def evaluate_case_bytes(payload: bytes, *, profile: str) -> dict:
     source_differences = [f'divergent_source:{key}' for key in divergent]
     if profile == 'generated':
         source_issues.extend(source_differences)
-    report['review_notes'] = source_differences if profile == 'legacy' else []
+    report['review_notes'] = (source_differences + [f'unverified_evidence_source:{key}' for key in sorted(unanchored)]
+                              if profile == 'legacy' else [])
     reachability_issues = [f'unreachable_result:{key}' for key in unreachable] + [f'blocked_chain:{key}' for key in blocked]
     report['checks']['sources'] = {'passed': not source_issues, 'issues': source_issues}
     report['checks']['reachability'] = {'passed': not reachability_issues, 'issues': reachability_issues}

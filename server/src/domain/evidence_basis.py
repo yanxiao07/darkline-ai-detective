@@ -1,6 +1,6 @@
 """Check reference ownership and literal excerpts, never certify entailment."""
 from src.models.evidence import EvidenceBasis
-from src.models.case import Clue, Deduction, Questioning
+from src.models.case import Case, Clue, Deduction, Questioning
 
 
 def bind_evidence_basis(raw, by_title: dict[str, Clue]) -> EvidenceBasis:
@@ -35,3 +35,29 @@ def evidence_basis_issues(clues: list[Clue], rules: list[Deduction | Questioning
             if source is None or fact.excerpt not in source.description:
                 issues.append(f'{path} excerpt is not in input {fact.clue_id} description')
     return issues
+
+
+def unanchored_evidence_sources(case: Case) -> dict[str, list[str]]:
+    """Find base-record quotes absent from what the player can actually read."""
+    from src.domain.player_visibility import player_site
+    base = {clue.id: clue for clue in case.clues if clue.tier < 2}
+    texts = {key: [] for key in base}
+    for site in case.sites:
+        for block in player_site(case, site).content_blocks:
+            for key in block.linked_clue_ids:
+                if key in base and base[key].site_type == site.site_type:
+                    texts[key].append(block.raw_content)
+    unanchored = {}
+    for rule in [*case.deductions, *case.questionings]:
+        if rule.evidence_basis is None:
+            continue
+        missing = sorted({fact.clue_id for fact in rule.evidence_basis.facts if fact.clue_id in base and
+                          not any(fact.excerpt in text for text in texts[fact.clue_id])})
+        if missing:
+            unanchored[rule.id] = missing
+    return unanchored
+
+
+def evidence_source_issues(case: Case) -> list[str]:
+    return [f'rule {rule_id} evidence_basis input {key} is not quoted in a readable source'
+            for rule_id, keys in unanchored_evidence_sources(case).items() for key in keys]

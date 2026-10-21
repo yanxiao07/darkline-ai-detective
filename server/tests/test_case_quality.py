@@ -183,3 +183,14 @@ def test_evaluation_reports_missing_basis_coverage_separately_from_story_approva
     legacy = evaluate(case.model_dump(), 'legacy')
     assert legacy['checks']['evidence_basis']['passed']
     assert legacy['evidence']['missing_rule_ids'] == ['first']
+
+
+def test_legacy_summary_quotes_are_explicitly_distinguished_from_readable_source_quotes():
+    from tests.test_deduction_validation import make_generated_case
+    case = make_generated_case()
+    case.sites[0].content_blocks[0].raw_content = '这是另一段资料，不含任何被引用的原文。'
+    legacy = evaluate(case.model_dump(), 'legacy')
+    assert legacy['evidence']['source_unverified_rule_ids'] == ['first', 'question']
+    assert any('unverified_evidence_source' in note for note in legacy['review_notes'])
+    strict = evaluate(case.model_dump(), 'generated')
+    assert not strict['checks']['evidence_basis']['passed']
