@@ -11,7 +11,9 @@ import uuid
 
 
 class ArchiveBusy(RuntimeError):
-    pass
+    def __init__(self, kind: str = 'archive'):
+        self.kind = kind
+        super().__init__('Archive operation already active')
 
 
 def atomic_write_bytes(path: Path, payload: bytes):
@@ -75,7 +77,7 @@ class CaseArchive:
         except OSError as error:
             handle.close()
             if error.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
-                raise ArchiveBusy('Archive operation already active') from error
+                raise ArchiveBusy(kind) from error
             raise
         return handle
 

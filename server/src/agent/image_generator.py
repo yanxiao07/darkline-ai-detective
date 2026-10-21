@@ -10,13 +10,17 @@ import json
 import logging
 import math
 import time
-from dataclasses import dataclass
+import uuid
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 
 from src.agent.llm_client import normalize_base_url
+from src.services.case_archive import CaseArchive, ArchiveBusy, atomic_write_bytes
+from src.services.image_progress import ImageArchiveChanged, merge_image_fields
 
 logger = logging.getLogger(__name__)
 
@@ -87,12 +91,13 @@ def summarize_image_usage(tasks: list[dict], model: str) -> dict:
     """Return one persisted usage record for actual image-model calls only."""
     image_tasks = [
         task for task in tasks
-        if (task.get("source") or {}).get("provider") == "image_llm"
+        if (task.get("source") or {}).get("provider") == "image_llm" or task.get('has_model_usage') or task.get('unknown_attempts')
     ]
     return {
         "model": model,
         "requests": sum(int((task.get("usage") or {}).get("requests") or 0) for task in image_tasks),
-        "successful_requests": sum(task.get("status") == "completed" for task in image_tasks),
+        "successful_requests": sum(task.get("status") == "completed" and
+            (task.get('source') or {}).get('provider') == 'image_llm' for task in image_tasks),
         "failed_requests": sum(task.get("status") == "failed" for task in image_tasks),
         "input_tokens": sum(int((task.get("usage") or {}).get("input_tokens") or 0) for task in image_tasks),
         "output_tokens": sum(int((task.get("usage") or {}).get("output_tokens") or 0) for task in image_tasks),
@@ -102,6 +107,8 @@ def summarize_image_usage(tasks: list[dict], model: str) -> dict:
             (task.get("usage") or {}).get("usage_source") == "provider"
             for task in image_tasks
         ) else "estimated",
+        **({'unknown_attempts': sum(int(task.get('unknown_attempts') or 0) for task in image_tasks)}
+           if any(task.get('unknown_attempts') for task in image_tasks) else {}),
     }
 
 
@@ -282,7 +289,7 @@ async def _download_pexels_photo(photo: dict, save_path: Path) -> ImageResult | 
 
     actual_path = save_path.with_suffix(IMAGE_SUFFIXES[content_type])
     actual_path.parent.mkdir(parents=True, exist_ok=True)
-    actual_path.write_bytes(content)
+    atomic_write_bytes(actual_path, content)
     source = {"provider": "pexels"}
     if isinstance(photo.get("url"), str):
         source["page_url"] = photo["url"]
@@ -328,7 +335,7 @@ async def generate_image(image_cfg: dict, prompt: str, save_path: Path, size: st
                 logger.warning("image generation returned no b64 data")
                 return None
             save_path.parent.mkdir(parents=True, exist_ok=True)
-            save_path.write_bytes(base64.b64decode(items[0]["b64_json"]))
+            atomic_write_bytes(save_path, base64.b64decode(items[0]["b64_json"]))
             return ImageResult(
                 url=_media_url(save_path),
                 source={"provider": "image_llm", "model": str(image_cfg.get("model") or "")},
@@ -361,6 +368,44 @@ async def generate_case_images(
     stock_cfg: dict | None = None,
     judge_cfg: dict | None = None,
     force_generate: bool = False,
+    require_archive: bool = False,
+) -> int:
+    """Coalesce same-case image jobs and reload current assets before provider I/O."""
+    if not (is_pexels_enabled(stock_cfg or {}) or is_image_llm_enabled(image_cfg)):
+        return 0
+    case_id = case.get('id') or 'unknown'
+    archive = CaseArchive(images_dir.parent / 'cases')
+    try:
+        with archive.try_lease(case_id, kind='images'):
+            async with archive.lease(case_id):
+                current = archive.read(case_id)
+            if current is None and require_archive:
+                return 0
+            if current is not None:
+                case.clear()
+                case.update(current)
+            baseline = deepcopy(case)
+            try:
+                return await _generate_case_images(case, image_cfg, images_dir, max_images,
+                    stock_cfg, judge_cfg, force_generate, archive if current is not None else None, baseline)
+            finally:
+                if current is not None and (latest := archive.read(case_id)) is not None:
+                    case.clear()
+                    case.update(latest)
+    except ArchiveBusy as error:
+        if error.kind != 'images':
+            raise
+        logger.info('image job already active: %s', case_id)
+        return 0
+    except ImageArchiveChanged:
+        logger.info('image job stopped after archive changed: %s', case_id)
+        return 0
+
+
+async def _generate_case_images(
+    case: dict, image_cfg: dict, images_dir: Path, max_images: int | None,
+    stock_cfg: dict | None, judge_cfg: dict | None, force_generate: bool,
+    archive: CaseArchive | None, baseline: dict,
 ) -> int:
     """
     为已发布的案件后台生成插图（渐进增强，发布后不阻塞游玩）：
@@ -373,7 +418,7 @@ async def generate_case_images(
     交给生图模型兜底，避免把不相关的素材图写入案件。force_generate 用于固定案件
     重建：忽略已有图片地址和 Pexels 配置，全部覆盖为生图模型输出。
 
-    3 张并发一批，直接更新传入的 case dict 并重写案件 JSON。返回成功数量。
+    3 张并发一批，每张完成即合并图片字段。返回成功数量。
     """
     stock_cfg = stock_cfg or {}
     if not (is_pexels_enabled(stock_cfg) or is_image_llm_enabled(image_cfg)):
@@ -480,7 +525,6 @@ async def generate_case_images(
         allowed_ids = {path.stem for path, _, _, _, _ in target_specs}
         tasks = [task for task in tasks if task[0].stem in allowed_ids]
     done = 0
-    changed = False
 
     previous_tasks = {
         str(task.get("id")): task
@@ -499,8 +543,19 @@ async def generate_case_images(
             "source": previous.get("source"),
             "usage": previous.get("usage"),
             "duration_ms": int(previous.get("duration_ms") or 0),
+            "unknown_attempts": int(previous.get("unknown_attempts") or 0),
+            "has_model_usage": bool(previous.get('has_model_usage') or
+                (previous.get('source') or {}).get('provider') == 'image_llm'),
         })
+    selected = {task['id'] for task in job_tasks}
+    for task_id, previous in previous_tasks.items():
+        if task_id not in selected:
+            retained = deepcopy(previous)
+            if retained.get('status') in {'pending', 'running'}:
+                retained.update(status='failed', error='image_generation_interrupted')
+            job_tasks.append(retained)
     job = {
+        "job_id": uuid.uuid4().hex,
         "status": "running" if tasks else "completed",
         "total": len(job_tasks),
         "completed": sum(task["status"] == "completed" for task in job_tasks),
@@ -508,11 +563,25 @@ async def generate_case_images(
         "tasks": job_tasks,
     }
     case["image_generation"] = job
-    out = Path(images_dir.parent / "cases" / f"{case_id}.json")
+    started = False
 
-    def persist_progress() -> None:
-        if out.exists():
-            out.write_text(json.dumps(case, ensure_ascii=False, indent=2), encoding="utf-8")
+    async def persist_progress() -> None:
+        nonlocal started
+        if archive is None:
+            return
+        async with archive.lease(case_id):
+            current = archive.read(case_id)
+            expected = job['job_id'] if started else (baseline.get('image_generation') or {}).get('job_id')
+            if current is None or (current.get('image_generation') or {}).get('job_id') != expected:
+                raise ImageArchiveChanged()
+            rejected = merge_image_fields(current, baseline, case)
+            for task in job_tasks:
+                if task['id'] in rejected and task['status'] == 'completed':
+                    task.update(status='failed', error='image_source_changed')
+            refresh_job_status()
+            current['image_generation'] = deepcopy(job)
+            archive.write(case_id, current)
+            started = True
 
     def refresh_job_status() -> None:
         job["completed"] = sum(task["status"] == "completed" for task in job_tasks)
@@ -526,56 +595,76 @@ async def generate_case_images(
         job["usage"] = summarize_image_usage(job_tasks, str(image_cfg.get("model") or ""))
 
     refresh_job_status()
-    persist_progress()
+    await persist_progress()
 
-    # 分批并发（每批 3 张，控制生图服务压力）
-    import asyncio as _asyncio
-
-    valid = tasks
     job_tasks_by_id = {task["id"]: task for task in job_tasks}
-    for batch_start in range(0, len(valid), 3):
-        batch = valid[batch_start:batch_start + 3]
-        async def find_or_generate(prompt: str, path: Path) -> ImageResult | None:
-            stock_image = None
-            if not force_generate and is_pexels_enabled(stock_cfg) and judge_cfg is not None:
-                if all(judge_cfg.get(key) for key in ("api_key", "base_url", "model")):
-                    candidates = await _search_pexels_photos(stock_cfg, prompt, per_page=5)
-                    for candidate in candidates:
-                        src = candidate.get("src") if isinstance(candidate.get("src"), dict) else {}
-                        candidate_url = src.get("large") or src.get("medium") or src.get("original")
-                        if await is_pexels_image_suitable(judge_cfg, candidate_url, prompt):
-                            stock_image = await _download_pexels_photo(candidate, path)
-                            if stock_image:
-                                break
-                else:
-                    logger.warning("Skipping unreviewed Pexels candidates: visual judge is not configured")
-            elif not force_generate and is_pexels_enabled(stock_cfg):
-                stock_image = await download_pexels_image(stock_cfg, prompt, path)
-            if stock_image:
-                return stock_image
-            generated = await generate_image(image_cfg, prompt, path)
-            if isinstance(generated, ImageResult):
-                return generated
-            return ImageResult(
-                url=generated,
-                source={"provider": "image_llm", "model": str(image_cfg.get("model") or "")},
-            ) if generated else None
 
-        results = await _asyncio.gather(*[
-            find_or_generate(prompt, path) for path, prompt, _, _ in batch
-        ])
-        for (path, prompt, target, site_label), result in zip(batch, results):
-            task = job_tasks_by_id[path.stem]
-            task["attempts"] += 1
-            if not result:
-                task["status"] = "failed"
-                task["error"] = "image_provider_returned_no_asset"
-                continue
+    async def find_or_generate(prompt: str, path: Path) -> ImageResult | None:
+        # An obsolete job must never overwrite bytes behind an already-published
+        # URL, even when its later JSON merge is correctly rejected.
+        if archive is not None:
+            path = path.parent / f"image-job-{job['job_id']}" / path.name
+
+        def scoped(result):
+            if result and archive is not None:
+                prefix = f'/media/{path.parent.name}/'
+                if result.url.startswith(prefix):
+                    return replace(result, url=f'/media/{case_id}/{path.parent.name}/' + result.url[len(prefix):])
+            return result
+
+        stock_image = None
+        if not force_generate and is_pexels_enabled(stock_cfg) and judge_cfg is not None:
+            if all(judge_cfg.get(key) for key in ("api_key", "base_url", "model")):
+                candidates = await _search_pexels_photos(stock_cfg, prompt, per_page=5)
+                for candidate in candidates:
+                    src = candidate.get("src") if isinstance(candidate.get("src"), dict) else {}
+                    candidate_url = src.get("large") or src.get("medium") or src.get("original")
+                    if await is_pexels_image_suitable(judge_cfg, candidate_url, prompt):
+                        stock_image = await _download_pexels_photo(candidate, path)
+                        if stock_image:
+                            break
+            else:
+                logger.warning("Skipping unreviewed Pexels candidates: visual judge is not configured")
+        elif not force_generate and is_pexels_enabled(stock_cfg):
+            stock_image = await download_pexels_image(stock_cfg, prompt, path)
+        if stock_image:
+            return scoped(stock_image)
+        generated = await generate_image(image_cfg, prompt, path)
+        if isinstance(generated, ImageResult):
+            return scoped(generated)
+        return scoped(ImageResult(
+            url=generated,
+            source={"provider": "image_llm", "model": str(image_cfg.get("model") or "")},
+        )) if generated else None
+
+    def unknown_attempt(task):
+        if is_image_llm_enabled(image_cfg):
+            task['unknown_attempts'] = int(task.get('unknown_attempts') or 0) + 1
+            task['source'] = {'provider': 'image_llm', 'model': str(image_cfg.get('model') or '')}
+
+    async def generate_one(spec):
+        nonlocal done
+        path, prompt, target, site_label = spec
+        task = job_tasks_by_id[path.stem]
+        task.update(status='running', attempts=task['attempts'] + 1)
+        refresh_job_status()
+        await persist_progress()
+        error_code = 'image_provider_returned_no_asset'
+        try:
+            result = await find_or_generate(prompt, path)
+        except Exception as error:
+            logger.warning('image target failed: %s', type(error).__name__)
+            error_code = 'image_provider_exception'
+            result = None
+        if result is None:
+            task.update(status='failed', error=error_code)
+            unknown_attempt(task)
+        else:
             done += 1
-            changed = True
             task["status"] = "completed"
             task["source"] = result.source
             if result.source and result.source.get("provider") == "image_llm":
+                task['has_model_usage'] = True
                 current_usage = dict(result.usage or {})
                 current_usage["requests"] = result.requests
                 task["usage"] = _merge_image_usage(task.get("usage"), current_usage)
@@ -603,8 +692,25 @@ async def generate_case_images(
                     scene_images.append(scene)
 
         refresh_job_status()
-        persist_progress()
+        await persist_progress()
 
-    if changed:
-        persist_progress()
+    # Await and clean up every child before releasing ownership of the job.
+    for batch_start in range(0, len(tasks), 3):
+        batch = [asyncio.create_task(generate_one(spec)) for spec in tasks[batch_start:batch_start + 3]]
+        try:
+            await asyncio.gather(*batch)
+        except BaseException:
+            for child in batch:
+                child.cancel()
+            await asyncio.gather(*batch, return_exceptions=True)
+            for task in job_tasks:
+                if task['status'] in {'pending', 'running'}:
+                    if task['status'] == 'running': unknown_attempt(task)
+                    task.update(status='failed', error='image_generation_interrupted')
+            refresh_job_status()
+            try:
+                await persist_progress()
+            except Exception as error:
+                logger.warning('image progress unavailable: %s', type(error).__name__)
+            raise
     return done

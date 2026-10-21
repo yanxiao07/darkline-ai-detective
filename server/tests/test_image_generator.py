@@ -237,21 +237,19 @@ def test_generate_case_images_covers_all_declared_targets_and_persists_progress(
 
 def test_generate_case_images_does_not_mark_partial_batches_completed(monkeypatch, tmp_path):
     snapshots = []
-    original_write_text = Path.write_text
+    original_replace = Path.replace
 
     async def fake_generate_image(image_cfg, prompt, save_path, size=None):
         return f"/media/case-1/{save_path.name}"
 
-    def capture_write_text(path, data, *args, **kwargs):
-        if path.name == "case-1.json":
-            snapshots.append(json.loads(data))
-        return original_write_text(path, data, *args, **kwargs)
+    def capture_replace(path, target):
+        if Path(target).name == "case-1.json":
+            snapshots.append(json.loads(path.read_bytes()))
+        return original_replace(path, target)
 
     monkeypatch.setattr(image_generator, "generate_image", fake_generate_image)
     case_path = tmp_path / "cases" / "case-1.json"
     case_path.parent.mkdir(parents=True)
-    original_write_text(case_path, "{}", encoding="utf-8")
-    monkeypatch.setattr(Path, "write_text", capture_write_text)
     case = {
         "id": "case-1",
         "briefing": "A locked cafe was found at dawn.",
@@ -261,6 +259,8 @@ def test_generate_case_images_does_not_mark_partial_batches_completed(monkeypatc
         ],
         "sites": [],
     }
+    case_path.write_text(json.dumps(case), encoding='utf-8')
+    monkeypatch.setattr(Path, 'replace', capture_replace)
 
     asyncio.run(image_generator.generate_case_images(
         case,
