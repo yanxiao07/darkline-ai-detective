@@ -26,6 +26,7 @@ from src.db.models import CaseRecord
 from src.models.case import Case, CaseListItem
 from src.domain.case_validator import validate_case
 from src.services.case_memory_service import CaseMemoryService
+from src.services.case_archive import CaseArchive, atomic_write_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -36,14 +37,22 @@ class CaseService:
     def __init__(self):
         self.cases_dir = settings.cases_dir
         self.memory_service = CaseMemoryService(settings.data_dir)
-        self._cache: dict[str, tuple[Case, int]] = {}
+        self._cache: dict[str, tuple[Case, tuple[int, int, int]]] = {}
+
+    @property
+    def archive(self) -> CaseArchive:
+        return CaseArchive(self.cases_dir)
 
     def _case_path(self, case_id: str) -> Path:
         """获取案件 JSON 文件的路径"""
         self.cases_dir.mkdir(parents=True, exist_ok=True)
-        return self.cases_dir / f"{case_id}.json"
+        return self.archive.path(case_id)
 
     async def save_case(self, db: AsyncSession, case: Case) -> Case:
+        async with self.archive.lease(case.id):
+            return await self._save_case_locked(db, case)
+
+    async def _save_case_locked(self, db: AsyncSession, case: Case) -> Case:
         """Publish once, or reconcile an identical already-published archive.
 
         Files and SQLite cannot share a transaction. Install complete JSON before
@@ -113,7 +122,7 @@ class CaseService:
             # The index is derived from case JSON and can rebuild on the next generation.
             logger.exception("Failed to update case memory index for %s", case.id)
         # 更新缓存
-        self._cache[case.id] = (case, path.stat().st_mtime_ns)
+        self._cache[case.id] = (case, self.archive.revision(case.id))
         return case
 
     @staticmethod
@@ -146,12 +155,18 @@ class CaseService:
             return None
 
         # 检查缓存：文件未修改则命中。图片后台任务会直接更新 JSON。
-        modified_at = path.stat().st_mtime_ns
+        modified_at = self.archive.revision(case_id)
+        if modified_at is None:
+            self._cache.pop(case_id, None)
+            return None
         cached = self._cache.get(case_id)
         if cached and cached[1] == modified_at:
             return cached[0]
 
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = self.archive.read(case_id)
+        if data is None:
+            self._cache.pop(case_id, None)
+            return None
         case = Case(**data)
         # 写入缓存
         self._cache[case_id] = (case, modified_at)
@@ -206,24 +221,42 @@ class CaseService:
 
     async def delete_case(self, db: AsyncSession, case_id: str) -> bool:
         """删除案件：移除 JSON 文件 + 数据库记录"""
-        path = self._case_path(case_id)
-        if path.exists():
-            path.unlink()
+        async with self.archive.lease(case_id):
+            return await self._delete_case_locked(db, case_id)
 
+    async def _delete_case_locked(self, db: AsyncSession, case_id: str) -> bool:
+        path = self._case_path(case_id)
         result = await db.execute(
             select(CaseRecord).where(CaseRecord.id == case_id)
         )
         record = result.scalar_one_or_none()
-        if record:
-            await db.delete(record)
-            await db.commit()
+        backup = path.read_bytes() if path.exists() else None
+        if not record and backup is None:
+            return False
+        try:
+            if backup is not None:
+                path.unlink()
+            if record:
+                await db.delete(record)
+                await db.commit()
+        except BaseException:
             try:
-                self.memory_service.remove_case(case_id)
+                await db.rollback()
             except Exception:
-                logger.exception("Failed to remove %s from case memory index", case_id)
-            self._cache.pop(case_id, None)  # 清除缓存
-            return True
-        return False
+                logger.warning('Case deletion rollback unavailable: %s', case_id)
+            try:
+                if backup is not None and not path.exists():
+                    atomic_write_bytes(path, backup)
+            except Exception:
+                logger.warning('Case deletion requires archive recovery: %s', case_id)
+            self._cache.pop(case_id, None)
+            raise
+        try:
+            self.memory_service.remove_case(case_id)
+        except Exception:
+            logger.exception("Failed to remove %s from case memory index", case_id)
+        self._cache.pop(case_id, None)
+        return True
 
 
 # 全局服务实例
