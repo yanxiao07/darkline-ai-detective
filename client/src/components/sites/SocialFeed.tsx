@@ -17,6 +17,7 @@ import { useInvestigationStore, useUIStore } from '../../stores/investigationSto
 import type { SiteContent, SiteContentBlock } from '../../types'
 import { Icons } from '../ui/icons'
 import SiteImage from './SiteImage'
+import '../../styles/social.css'
 
 const AVATAR_COLORS = ['#ff6b6b','#ffa502','#ff6348','#e84393','#fd79a8','#e17055','#d63031','#fdcb6e','#e74c3c','#c0392b']
 
@@ -51,19 +52,19 @@ export default function SocialFeed({ content }: { content: SiteContent }) {
   }
 
   return (
-    <div className="site-light" style={s.page}>
+    <div className="site-light social-site" style={s.page}>
       {/* Top navigation bar */}
       <div style={s.topNav}>
-        <div style={s.navInner}>
+        <div className="social-nav" style={s.navInner}>
           <div style={s.logoArea}>
             <span style={s.weiboLogo}>微博</span>
             <span style={s.beta}>Beta</span>
           </div>
-          <div style={s.navSearchWrap}>
+          <div className="social-search" style={s.navSearchWrap}>
             <Icons.search size={14} style={s.searchIcon} />
             <input style={s.navSearch} placeholder="大家都在搜：案件最新进展" />
           </div>
-          <div style={s.navIcons}>
+          <div className="social-nav-icons" style={s.navIcons}>
             <button type="button" style={s.navIcon} aria-label="通知"><Icons.bell size={17} /></button>
             <button type="button" style={s.navIcon} aria-label="私信"><Icons.message size={17} /></button>
             <button type="button" style={s.navIcon} aria-label="账号"><Icons.user size={17} /></button>
@@ -74,7 +75,7 @@ export default function SocialFeed({ content }: { content: SiteContent }) {
       {/* Three-column body */}
       <div style={s.body}>
         {/* Left sidebar — user card */}
-        <div style={s.leftSide}>
+        <div className="social-left" style={s.leftSide}>
           <div style={s.userCard}>
             <div style={{ ...s.userAvatar, background: '#ff6348' }}>探</div>
             <div style={s.userName}>
@@ -111,7 +112,7 @@ export default function SocialFeed({ content }: { content: SiteContent }) {
         </div>
 
         {/* Center feed */}
-        <div style={s.center}>
+        <div className="social-feed" style={s.center}>
           <div style={s.feedTabs}>
             <span style={s.feedTabActive}>推荐</span>
             <span style={s.feedTab}>关注</span>
@@ -131,7 +132,7 @@ export default function SocialFeed({ content }: { content: SiteContent }) {
         </div>
 
         {/* Right sidebar — hot search */}
-        <div style={s.rightSide}>
+        <div className="social-right" style={s.rightSide}>
           <div style={s.hotCard}>
             <div style={s.hotHeader}>
               <span style={s.hotTitle}><Icons.flame size={16} />微博热搜</span>

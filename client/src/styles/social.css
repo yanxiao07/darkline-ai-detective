@@ -1,0 +1,14 @@
+.social-site { container: social-site / inline-size; min-width: 0; }
+.social-search, .social-search input, .social-feed { min-width: 0; }
+.social-feed { overflow-wrap: anywhere; }
+
+@container social-site (max-width: 1000px) {
+  .social-right { display: none; }
+}
+
+@container social-site (max-width: 680px) {
+  .social-left { display: none; }
+  .social-nav { padding: 0 8px !important; gap: 8px !important; }
+  .social-nav-icons { gap: 8px !important; }
+  .social-feed { padding: 12px 8px !important; }
+}
