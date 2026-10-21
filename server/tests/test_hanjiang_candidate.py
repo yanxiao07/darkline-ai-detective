@@ -127,4 +127,3 @@ def test_real_sqlite_journey_and_reload_close_without_email_or_full_collection(h
         finally:
             await engine.dispose()
     asyncio.run(play())
-

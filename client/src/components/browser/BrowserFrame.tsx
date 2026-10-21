@@ -268,7 +268,7 @@ export default function BrowserFrame() {
               </section>
             )}
 
-            {imageGeneration && (imageGeneration.status !== 'completed' || imageGeneration.failed > 0) && (
+            {imageGeneration && (['queued', 'running', 'completed_with_failures'].includes(imageGeneration.status) || imageGeneration.failed > 0) && (
               <section className="dt-image-generation-status" aria-live="polite">
                 <div>
                   <span className="dt-image-generation-heading"><Icons.image size={14} />图片资料</span>
