@@ -11,6 +11,22 @@ from src.models.case import Difficulty
 from tests.test_deduction_validation import make_generated_case
 
 
+def with_raw_bases(payload):
+    """Keep non-proof regression fixtures consistent after intentional source edits."""
+    rules = [*payload['deductions'], *payload['questionings']]
+    by_title = {row['title']: row for row in [*payload['clues'],
+                *(rule['result'] for rule in rules if isinstance(rule.get('result'), dict))]}
+    for raw in rules:
+        requires = raw.get('requires')
+        if isinstance(requires, list) and all(title in by_title for title in requires):
+            raw['evidence_basis'] = {
+                'facts': [{'clue_title': title, 'excerpt': by_title[title]['description']} for title in requires],
+                'reasoning': '离线夹具只验证引用与编译；实际语义充分性仍需要独立审核。',
+                'limitations': '这些引用不是模型真实生成的质量验收证据。',
+            }
+    return payload
+
+
 def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
     """Exercise the real generation pipeline; replace only external model/history I/O."""
     case = make_generated_case(difficulty)
@@ -29,13 +45,6 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
     if broken == 'missing':
         recipes = []
         questions[0]['requires'] = [basic[0]['title'], basic[2]['title']]
-    by_title = {clue.title: clue for clue in case.clues}
-    for raw in [*recipes, *questions]:
-        raw['evidence_basis'] = {
-            'facts': [{'clue_title': title, 'excerpt': by_title[title].description} for title in raw['requires']],
-            'reasoning': '离线夹具只验证引用与编译；实际语义充分性仍需要独立审核。',
-            'limitations': '这些引用不是模型真实生成的质量验收证据。',
-        }
     generator = CaseGenerator.__new__(CaseGenerator)
     calls = []
     prompts = {}
@@ -62,7 +71,7 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
                     'source_title': basic[0]['title'], 'source_excerpt': case.timeline[0].source_excerpt}]}
             if broken == 'initial-row' and stage == 'clues' or broken == 'retry-row' and stage == 'clues:retry':
                 payload['deductions'].append({'requires': [basic[0]['title'], basic[1]['title']]})
-            return json.dumps(payload)
+            return json.dumps(with_raw_bases(payload))
         if stage.startswith('site:'):
             return '[{"block_type":"noise","title":"日常记录","raw_content":"无关背景","linked_clue_ids":[]}]'
         if stage == 'validate':

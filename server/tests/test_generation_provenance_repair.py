@@ -5,7 +5,7 @@ import pytest
 
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.models.case import Difficulty
-from tests.test_generation_recipe_gate import offline_generator
+from tests.test_generation_recipe_gate import offline_generator, with_raw_bases
 from tests.test_deduction_validation import make_generated_case
 from src.domain.player_visibility import player_timeline
 
@@ -113,7 +113,7 @@ def test_missing_timestamp_in_source_records_reauthors_clues_before_reference_on
             for clue in data['clues']:
                 clue['description'] = clue['description'].replace('2026-10-19 18:20', '10月19日傍晚')
             data['timeline_sources'][0]['source_excerpt'] = '10月19日傍晚，扫描器记录了一次寄件。'
-            return json.dumps(data)
+            return json.dumps(with_raw_bases(data))
         return raw
     generator._agenerate = generate
     if always_missing:
@@ -146,7 +146,7 @@ def test_time_in_a_deduction_cannot_replace_missing_original_record_time(always_
             result['description'] += '2026-10-19 18:20，推理作者声称发生了寄件。'
             data['timeline_sources'][0]['source_title'] = result['title']
             data['timeline_sources'][0]['source_excerpt'] = result['description']
-            return json.dumps(data)
+            return json.dumps(with_raw_bases(data))
         return raw
 
     generator._agenerate = generate

@@ -9,6 +9,7 @@ from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho
 from tests.test_case_validator import make_case
 from src.domain.case_validator import CaseValidationError
+from tests.test_generation_recipe_gate import with_raw_bases
 
 
 def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
@@ -36,7 +37,7 @@ def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
         if stage == "timeline":
             return json.dumps([{'timestamp': '2026-10-19 18:20', 'description': 'AUTHOR_ONLY_EVENT', 'confirmed': True}])
         if stage.startswith("clues"):
-            return json.dumps({"clues": base, "deductions": [{
+            return json.dumps(with_raw_bases({"clues": base, "deductions": [{
                 "requires": [base[0]["title"], base[1]["title"]],
                 "result": {"title": "隐藏推理结论", "description": "只在联想之后出现", "site_type": "email", "tier": 2},
             }], 'questionings': [{'title': '核对记录', 'speaker': 'Lin Mei', 'site_type': 'email',
@@ -44,7 +45,7 @@ def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
                 'response': '这段补充证词在核对资料之后才取得，原来的收款说法需要修正。',
                 'result': {'title': '隐藏补充证词', 'description': '收款用途需要按记录重新核对。',
                     'site_type': 'email', 'tier': 2, 'supports_truth': ['method']}}],
-                'timeline_sources': [{'event_key': 'event_001', 'source_title': base[0]['title'], 'source_excerpt': source_quote}]})
+                'timeline_sources': [{'event_key': 'event_001', 'source_title': base[0]['title'], 'source_excerpt': source_quote}]}))
         if stage.startswith("site:"):
             site_prompts.append(user)
             return '[{"block_type":"noise","title":"日常记录","raw_content":"背景","linked_clue_ids":[]}]'

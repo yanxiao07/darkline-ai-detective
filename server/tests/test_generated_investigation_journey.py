@@ -12,7 +12,7 @@ from src.routes import investigations
 from src.services.case_memory_service import CaseMemoryService
 from src.services.case_service import CaseService
 from src.services.investigation_service import InvestigationService
-from tests.test_generation_recipe_gate import offline_generator
+from tests.test_generation_recipe_gate import offline_generator, with_raw_bases
 
 
 @pytest.mark.parametrize(('broken', 'message'), [
@@ -39,7 +39,7 @@ def test_new_generated_content_is_rejected_before_website_generation(broken, mes
         elif broken == 'base_only': question['requires'] = [c['title'] for c in data['clues'][:2]]
         elif broken == 'missing_source': data['timeline_sources'] = []
         elif broken == 'early_judgment': data['deductions'][0]['result']['analysis'] = question['response']
-        return json.dumps(data)
+        return json.dumps(with_raw_bases(data))
 
     generator._agenerate = generate
     with pytest.raises(CaseValidationError, match=message):

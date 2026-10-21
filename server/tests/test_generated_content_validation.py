@@ -2,7 +2,7 @@ import pytest
 
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.models.case import Clue, Questioning, SiteType, TimelineEvent
-from tests.test_deduction_validation import make_generated_case
+from tests.test_deduction_validation import make_generated_case, with_fixture_bases
 
 RESPONSE = '我承认这笔转账来自私下交接设备，原先说成材料报销是为了掩盖未经许可的交易。'
 QUOTE = '2026-10-19 18:20，门口扫描器记录了一次寄件。'
@@ -17,7 +17,7 @@ def authored_content():
         statement='这笔款是材料报销。', requires=['judgment', 'clue-3'], result_clue_id='testimony', response=RESPONSE)]
     case.timeline = [TimelineEvent(timestamp='2026-10-19 18:20', description='AUTHOR_ONLY_TRUTH', confirmed=True,
                                   source_clue_id='clue-1', source_excerpt=QUOTE)]
-    return case
+    return with_fixture_bases(case)
 
 
 def test_valid_generated_questioning_is_reachable_and_its_own_result_can_contain_the_response():
@@ -69,7 +69,7 @@ def test_testimony_in_a_result_downstream_of_the_question_is_not_a_premature_lea
     case = authored_content()
     case.clues.append(Clue(id='later', title='后续判断', description=RESPONSE, site_type=SiteType.EMAIL, tier=3))
     case.deductions.append(Deduction(id='later-rule', requires=['testimony', 'clue-4'], result_clue_id='later'))
-    assert validate_case(case, generated=True) == []
+    assert validate_case(with_fixture_bases(case), generated=True) == []
 
 
 def test_an_alternate_unlock_of_the_question_result_cannot_reveal_its_response():
