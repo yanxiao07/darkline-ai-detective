@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from src.models.case import (
     Case,
@@ -79,6 +80,19 @@ def test_rejects_case_without_key_clues():
 
     with pytest.raises(CaseValidationError, match="key_clue_ids"):
         validate_case(case)
+
+
+def test_valid_case_can_serialize_without_defaults_and_roundtrip():
+    case = make_case()
+    compact = case.model_dump(mode='json', exclude_defaults=True)
+    assert Case.model_validate(compact) == case
+
+
+def test_missing_solution_is_reported_at_the_case_field_boundary():
+    data = make_case().model_dump(exclude={'solution'})
+    with pytest.raises(ValidationError) as error:
+        Case.model_validate(data)
+    assert error.value.errors()[0]['loc'] == ('solution',)
 
 
 def test_rejects_missing_or_red_herring_key_clue():

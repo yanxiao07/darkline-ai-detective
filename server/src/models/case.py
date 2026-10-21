@@ -223,7 +223,7 @@ class Case(BaseModel):
     timeline: list[TimelineEvent] = []
     clues: list[Clue] = []
     sites: list[SimulatedSite] = []
-    solution: CaseSolution = Field(default_factory=CaseSolution)
+    solution: CaseSolution
     generated_at: str = Field(default_factory=now)
     status: str = "generating"  # generating, ready, archived
     is_tutorial: bool = False
