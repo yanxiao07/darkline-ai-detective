@@ -16,7 +16,7 @@ PRIVATE_IMAGE_FIELDS = {'image_description', 'image_descriptions', 'image_prompt
 
 def player_image_generation(job: dict) -> dict:
     public = {key: deepcopy(value) for key, value in job.items()
-              if key in {'status', 'total', 'completed', 'failed', 'usage'}}
+                if key in {'status', 'total', 'completed', 'failed', 'usage', 'revision'}}
     if 'tasks' in job:
         public['tasks'] = [{key: deepcopy(value) for key, value in task.items()
                            if key in {'id', 'kind', 'status', 'attempts', 'error', 'source', 'usage', 'duration_ms'}}

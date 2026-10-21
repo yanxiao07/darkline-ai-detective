@@ -50,6 +50,7 @@ def test_retry_http_response_is_durable_and_duplicates_do_not_request_more_image
                 first = await client.post(f'/api/cases/{case.id}/images/retry')
                 assert first.status_code == 200
                 assert first.json()['image_generation']['status'] == 'running'
+                assert first.json()['image_generation']['revision'] >= 1
                 assert 'job_id' not in first.json()['image_generation']
                 await started.wait()
                 again = await asyncio.gather(*[client.post(f'/api/cases/{case.id}/images/retry') for _ in range(2)])

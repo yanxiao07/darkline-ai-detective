@@ -587,6 +587,7 @@ async def _generate_case_images(
                 if task['id'] in rejected and task['status'] == 'completed':
                     task.update(status='failed', error='image_source_changed')
             refresh_job_status()
+            job['revision'] = int((current.get('image_generation') or {}).get('revision') or 0) + 1
             current['image_generation'] = deepcopy(job)
             archive.write(case_id, current)
             started = True

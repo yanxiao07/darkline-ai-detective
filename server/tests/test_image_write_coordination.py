@@ -177,6 +177,7 @@ def test_retry_only_requests_failed_target_and_preserves_prior_usage(tmp_path, m
         return None if path.stem.endswith('Li Lan') else asset(path)
     monkeypatch.setattr(image_generator, 'generate_image', first)
     assert asyncio.run(image_generator.generate_case_images(case, CONFIG, tmp_path / 'images')) == 1
+    case_before_retry_revision = archive.read(case['id'])['image_generation']['revision']
     async def retry(config, prompt, path, size=None):
         calls.append(path.stem)
         return asset(path)
@@ -188,6 +189,7 @@ def test_retry_only_requests_failed_target_and_preserves_prior_usage(tmp_path, m
     assert job['usage']['total_tokens'] == 20
     assert job['usage']['unknown_attempts'] == 1
     assert [task['attempts'] for task in job['tasks']] == [1, 2]
+    assert job['revision'] > case_before_retry_revision
 
 
 def test_changed_source_record_rejects_late_picture_and_keeps_latest_text(tmp_path, monkeypatch):
