@@ -63,8 +63,38 @@ def test_generate_case_maps_workflow_failure_to_gateway_error(monkeypatch):
     assert exc_info.value.status_code == 502
     assert exc_info.value.detail == {
         "stage": "generating",
-        "message": "model unavailable",
+        "message": "案件生成未完成，请根据运行记录检查失败阶段。",
     }
+
+
+def test_generate_route_does_not_expose_provider_credentials(monkeypatch):
+    workflow = StubWorkflow({'stage': GenerationStage.FAILED, 'error': 'Authorization: SECRET_KEY',
+        'run_id': 'a' * 32, 'failed_step': 'characters'})
+    monkeypatch.setattr(cases_route, 'build_case_generation_workflow', lambda: workflow)
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(cases_route.generate_case(GenerateCaseRequest(difficulty=Difficulty.EASY), object()))
+    assert 'SECRET_KEY' not in json.dumps(caught.value.detail)
+    assert caught.value.detail['run_id'] == 'a' * 32
+
+
+def test_generation_status_http_contract_keeps_author_artifacts_private(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from tests.test_generation_runs import workflow
+    runner, _, _ = workflow(tmp_path, fail_stage='validate')
+    state = asyncio.run(runner.run(difficulty=Difficulty.EASY))
+    monkeypatch.setattr(cases_route, 'build_generation_run_store', lambda: runner.run_store)
+    app = FastAPI()
+    app.include_router(cases_route.router)
+    with TestClient(app) as client:
+        response = client.get(f"/api/cases/generation-runs/{state['run_id']}")
+        assert response.status_code == 200
+        assert response.json()['status'] == 'failed'
+        assert response.json()['resumable']
+        assert 'draft' not in response.json()
+        assert 'Lin Mei' not in response.text
+        assert client.get('/api/cases/generation-runs/not-a-run-id').status_code == 404
+        assert client.get('/api/cases/generation-runs/' + 'f' * 32).status_code == 404
 
 
 def test_retry_case_images_queues_only_an_existing_case(monkeypatch):

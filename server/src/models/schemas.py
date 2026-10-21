@@ -1,5 +1,6 @@
 """API request/response schemas."""
 from pydantic import BaseModel
+from typing import Literal
 from .case import CrimeType, Difficulty, Case, CaseListItem
 from .investigation import InvestigationProgress, InvestigationListItem, InvestigationPhase, PlayerNote, Theory
 
@@ -7,6 +8,31 @@ from .investigation import InvestigationProgress, InvestigationListItem, Investi
 class GenerateCaseRequest(BaseModel):
     difficulty: Difficulty = Difficulty.MEDIUM
     crime_type: CrimeType | None = None
+
+
+class GenerationUsageSummary(BaseModel):
+    known_total_tokens: int
+    unknown_usage_calls: int
+    model_calls: int
+    duration_ms: float
+
+
+class GenerationRunSummary(BaseModel):
+    run_id: str
+    status: Literal['running', 'completed', 'failed', 'cancelled']
+    step: str | None = None
+    completed_stages: list[str]
+    difficulty: Difficulty
+    crime_type: CrimeType | None = None
+    model: str
+    execution: int
+    resumable: bool
+    compatible: bool
+    error_type: str | None = None
+    created_at: str
+    updated_at: str
+    case_id: str | None = None
+    usage: GenerationUsageSummary
 
 
 class CaseListResponse(BaseModel):

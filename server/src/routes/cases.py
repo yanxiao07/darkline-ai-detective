@@ -21,7 +21,8 @@ from src.services.investigation_service import investigation_service
 from src.agent.case_generator import CaseGenerator
 from src.agent.case_generation_workflow import CaseGenerationWorkflow, GenerationStage
 from src.models.case import Case, Difficulty
-from src.models.schemas import GenerateCaseRequest, CaseListResponse
+from src.models.schemas import GenerateCaseRequest, CaseListResponse, GenerationRunSummary
+from src.services.generation_runs import build_generation_run_store, GenerationRunConflict
 
 router = APIRouter(prefix="/api/cases", tags=["cases"])
 
@@ -33,6 +34,7 @@ def build_case_generation_workflow() -> CaseGenerationWorkflow:
         generator=CaseGenerator(),
         publisher=case_service.save_case,
         journal=GenerationJournal(settings.data_dir / 'generation_runs'),
+        run_store=build_generation_run_store(),
     )
 
 
@@ -79,17 +81,18 @@ async def generate_case(req: GenerateCaseRequest, db: AsyncSession = Depends(get
     返回案件 ID 和基本信息，前端重定向到调查页面。
     """
     workflow = build_case_generation_workflow()
-    state = await workflow.run(
-        difficulty=req.difficulty,
-        crime_type=req.crime_type,
-        db=db,
-    )
+    try:
+        state = await workflow.run(difficulty=req.difficulty, crime_type=req.crime_type, db=db)
+    except GenerationRunConflict:
+        raise HTTPException(status_code=409, detail='已有案件正在生成，请等待当前任务结束。') from None
+    except OSError:
+        raise HTTPException(status_code=503, detail='无法保存生成运行记录，请检查本地数据目录。') from None
     if state.get("stage") != GenerationStage.COMPLETED or not state.get("case"):
         raise HTTPException(
             status_code=502,
             detail={
                 "stage": str(state.get("failed_stage", GenerationStage.GENERATING)),
-                "message": state.get("error") or "Case generation failed",
+                "message": "案件生成未完成，请根据运行记录检查失败阶段。",
                 **{key: state[key] for key in ['run_id', 'failed_step', 'usage'] if state.get(key) is not None},
             },
         )
@@ -111,7 +114,19 @@ async def generate_case(req: GenerateCaseRequest, db: AsyncSession = Depends(get
         "character_count": len(case.characters),
         "briefing": case.briefing,
         "usage": case.generation_usage,
+        "run_id": state.get('run_id'),
     }
+
+
+@router.get('/generation-runs/{run_id}', response_model=GenerationRunSummary)
+async def get_generation_run_status(run_id: str):
+    """Read-only progress and cost summary. Author artifacts remain private."""
+    try:
+        return build_generation_run_store().summary(run_id)
+    except (GenerationRunConflict, FileNotFoundError):
+        raise HTTPException(status_code=404, detail='Generation run not found') from None
+    except (OSError, ValueError, KeyError):
+        raise HTTPException(status_code=503, detail='Generation record unavailable') from None
 
 
 @router.post("/{case_id}/images/retry")

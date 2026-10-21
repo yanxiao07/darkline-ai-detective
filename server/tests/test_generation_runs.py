@@ -144,3 +144,27 @@ def test_failed_checkpoint_replace_preserves_the_last_complete_json(tmp_path, mo
     with pytest.raises(OSError): run.enter('characters')
     assert store.path('a' * 32).read_bytes() == before
     assert not list(tmp_path.glob('*.tmp'))
+
+
+def test_run_summary_is_a_spoiler_free_allowlist(tmp_path):
+    runner, _, _ = workflow(tmp_path, fail_stage='validate')
+    result = asyncio.run(runner.run(difficulty=Difficulty.EASY))
+    summary = runner.run_store.summary(result['run_id'])
+    assert summary['run_id'] == result['run_id']
+    assert summary['status'] == 'failed'
+    assert summary['resumable']
+    assert summary['usage']['known_total_tokens'] == 70
+    assert not {'draft', 'sites', 'request', 'provider', 'validation_issues'} & summary.keys()
+    assert 'Lin Mei' not in json.dumps(summary)
+
+
+def test_publication_retry_reuses_complete_case_without_model_calls(tmp_path):
+    async def fail(**kwargs): raise OSError('database unavailable')
+    runner, _, _ = workflow(tmp_path, publisher=fail)
+    first = asyncio.run(runner.run(difficulty=Difficulty.EASY, db=object()))
+    runner2, _, calls = workflow(tmp_path)
+    result = asyncio.run(runner2.run(difficulty=Difficulty.EASY, db=object(), run_id=first['run_id'], resume=True))
+    assert result['stage'] == GenerationStage.COMPLETED
+    assert result['case'].id == first['case'].id
+    assert result['usage']['totals'] == first['usage']['totals']
+    assert calls == []

@@ -14,6 +14,16 @@ class GenerationRunConflict(ValueError):
     """Another execution owns the writer, or a checkpoint cannot safely resume."""
 
 
+def build_generation_run_store() -> 'GenerationRunStore':
+    from src.config import settings, get_llm_config
+    config = get_llm_config()
+    # Freeze behavior, not credentials. Key rotation alone may resume a run.
+    fingerprint = hashlib.sha256(json.dumps({key: value for key, value in config.items()
+        if key != 'api_key'}, sort_keys=True).encode()).hexdigest()
+    return GenerationRunStore(settings.data_dir / 'generation_checkpoints',
+        recipe=generation_recipe_fingerprint(), provider=fingerprint, model=config['model'])
+
+
 def generation_recipe_fingerprint() -> str:
     root = Path(__file__).resolve().parents[1]
     digest = hashlib.sha256()
@@ -67,6 +77,25 @@ class GenerationRunStore:
 
     def read(self, run_id: str) -> dict:
         return json.loads(self.path(run_id).read_text(encoding='utf-8'))
+
+    def summary(self, run_id: str) -> dict:
+        """Explicit public projection; never return source drafts or review text."""
+        from src.models.schemas import GenerationRunSummary
+        record = self.read(run_id)
+        compatible = record['recipe'] == self.recipe and record['provider'] == self.provider
+        rows = record['usage']
+        case = (record.get('draft') or {}).get('case') or {}
+        return GenerationRunSummary(
+            run_id=run_id, status=record['status'], step=record.get('step'),
+            completed_stages=record['completed_stages'], difficulty=record['request']['difficulty'],
+            crime_type=record['request']['crime_type'], model=record['model'], execution=record['execution'],
+            resumable=compatible and record.get('resumable', False), compatible=compatible,
+            error_type=record.get('error_type'), created_at=record['created_at'], updated_at=record['updated_at'],
+            case_id=case.get('id') if record['status'] == 'completed' else None,
+            usage={'known_total_tokens': sum(row.get('total_tokens', 0) for row in rows),
+                'unknown_usage_calls': sum(row.get('usage_source') != 'provider' for row in rows),
+                'model_calls': len(rows), 'duration_ms': sum(row.get('duration_ms', 0) for row in rows)},
+        ).model_dump(mode='json')
 
     def open(self, run_id: str, *, difficulty, crime_type, resume: bool):
         request = {'difficulty': str(difficulty), 'crime_type': str(crime_type) if crime_type else None}
