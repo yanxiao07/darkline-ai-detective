@@ -96,9 +96,13 @@ def test_fixed_authored_positive_cases_do_not_fail_for_summarized_clue_text(path
     assert report['quality_approved'] is False
 
 
-def test_missing_stable_ids_are_not_randomly_created_during_evaluation():
+@pytest.mark.parametrize('invalid_id', [None, '', '  '])
+def test_missing_stable_ids_are_not_randomly_created_during_evaluation(invalid_id):
     data = readable_case()
-    del data['clues'][0]['id']
+    if invalid_id is None:
+        del data['clues'][0]['id']
+    else:
+        data['clues'][0]['id'] = invalid_id
     report = evaluate(data)
     assert report == evaluate(data)
     assert not report['deterministic_passed']

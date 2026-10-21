@@ -18,7 +18,7 @@ def _missing_ids(data) -> list[dict]:
         return []  # Pydantic reports the shape error without echoing the input.
     issues = []
     def check(row, path):
-        if isinstance(row, dict) and not isinstance(row.get('id'), str):
+        if isinstance(row, dict) and (not isinstance(row.get('id'), str) or not row['id'].strip()):
             issues.append({'path': [*path, 'id'], 'type': 'missing_stable_id'})
     check(data, [])
     for field in ('characters', 'clues', 'sites', 'deductions', 'questionings', 'timeline'):
