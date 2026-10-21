@@ -7,6 +7,8 @@ import logging
 import os
 from pathlib import Path
 import re
+import importlib
+import types
 import uuid
 
 
@@ -25,13 +27,40 @@ def build_generation_run_store() -> 'GenerationRunStore':
 
 
 def generation_recipe_fingerprint() -> str:
-    root = Path(__file__).resolve().parents[1]
-    digest = hashlib.sha256()
-    for directory in ('agent', 'domain', 'models'):
-        for path in sorted((root / directory).rglob('*.py')):
-            digest.update(path.relative_to(root).as_posix().encode())
-            digest.update(path.read_bytes())
-    return digest.hexdigest()
+    """Hash executable recipe dependencies, including frozen builds without .py files.
+
+    Exclude filenames, line tables and runtime globals (including credentials).
+    Sort set constants so different interpreter hash seeds produce the same ID.
+    """
+    def signature(value):
+        if isinstance(value, types.CodeType):
+            return [value.co_code.hex(), value.co_exceptiontable.hex(), value.co_names, value.co_varnames,
+                value.co_freevars, value.co_cellvars, value.co_argcount,
+                value.co_posonlyargcount, value.co_kwonlyargcount, value.co_flags,
+                [signature(item) for item in value.co_consts]]
+        if isinstance(value, tuple):
+            return ['tuple', [signature(item) for item in value]]
+        if isinstance(value, frozenset):
+            return ['frozenset', sorted(json.dumps(signature(item), sort_keys=True) for item in value)]
+        return [type(value).__name__, repr(value)]
+
+    pending = ['src.agent.case_generator', 'src.agent.case_generation_workflow']
+    recipes = {}
+    while pending:
+        name = pending.pop()
+        if name in recipes:
+            continue
+        module = importlib.import_module(name)
+        loader = module.__spec__.loader
+        code = loader.get_code(name)
+        if code is None:
+            raise GenerationRunConflict('Generation recipe code is unavailable')
+        recipes[name] = signature(code)
+        for value in vars(module).values():
+            dependency = value.__name__ if isinstance(value, types.ModuleType) else getattr(value, '__module__', '')
+            if dependency.startswith('src.') and dependency not in recipes:
+                pending.append(dependency)
+    return hashlib.sha256(json.dumps(recipes, sort_keys=True).encode()).hexdigest()
 
 
 class GenerationRunStore:
@@ -86,7 +115,7 @@ class GenerationRunStore:
         rows = record['usage']
         case = (record.get('draft') or {}).get('case') or {}
         return GenerationRunSummary(
-            run_id=run_id, status=record['status'], step=record.get('step'),
+            run_id=run_id, status=record['status'], step=record.get('failed_step') or record.get('step'),
             completed_stages=record['completed_stages'], difficulty=record['request']['difficulty'],
             crime_type=record['request']['crime_type'], model=record['model'], execution=record['execution'],
             resumable=compatible and record.get('resumable', False), compatible=compatible,
@@ -115,6 +144,8 @@ class GenerationRunStore:
                 'execution': 1, 'created_at': datetime.now(timezone.utc).isoformat(),
                 'completed_stages': [], 'draft': None, 'sites': {}, 'usage': []}
         record.update(status='running', resumable=True, error_type=None)
+        for key in ('failed_step', 'failed_stage', 'validation_issues'):
+            record.pop(key, None)
         run = GenerationRun(self, record)
         run.save()
         paths = sorted((p for p in self.directory.glob('*.json')
