@@ -90,6 +90,8 @@ def test_generated_questioning_and_private_time_sources_survive_json_and_sqlite_
             reloaded_store.cases_dir = store.cases_dir
             reloaded = await reloaded_store.get_case(case.id)
             assert reloaded.timeline[0].source_excerpt == case.timeline[0].source_excerpt
+            assert reloaded.deductions[0].evidence_basis == case.deductions[0].evidence_basis
+            assert reloaded.questionings[0].evidence_basis == question.evidence_basis
             async with sessions() as db:
                 restored = await InvestigationService().get(db, inv_id)
                 visible = player_case(reloaded, restored)
@@ -98,6 +100,7 @@ def test_generated_questioning_and_private_time_sources_survive_json_and_sqlite_
             assert question.result_clue_id in restored.discovered_clue_ids
             assert visible['timeline'][0]['description'] == case.timeline[0].source_excerpt
             assert 'source_excerpt' not in json.dumps(visible)
+            assert 'evidence_basis' not in json.dumps(visible)
             assert 'AUTHOR_ONLY_TRUTH' not in json.dumps(visible)
         finally:
             await engine.dispose()

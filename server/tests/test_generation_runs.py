@@ -37,6 +37,8 @@ def test_new_instance_resumes_only_unfinished_stages_and_preserves_ids_and_cost(
     assert result['stage'] == GenerationStage.COMPLETED
     assert calls2 == ['validate', 'title']
     assert [c.id for c in result['case'].clues] == ids
+    assert result['case'].deductions[0].evidence_basis.model_dump() == record['draft']['deductions'][0]['evidence_basis']
+    assert result['case'].questionings[0].evidence_basis.model_dump() == record['draft']['questionings'][0]['evidence_basis']
     assert result['case'].generation_usage['totals']['total_tokens'] == 90
     with pytest.raises(GenerationRunConflict):
         asyncio.run(runner2.run(difficulty=Difficulty.EASY, run_id=first['run_id'], resume=True))
