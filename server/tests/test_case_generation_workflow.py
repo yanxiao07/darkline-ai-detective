@@ -106,7 +106,7 @@ def test_workflow_reports_publication_failure():
     ]
 
 
-def test_workflow_retries_transient_generation_failure_before_failing():
+def test_workflow_never_restarts_the_whole_story_for_an_unexpected_error():
     case = make_generated_case()
     generator = RetryOnceGenerator(case)
     published: list[str] = []
@@ -117,9 +117,9 @@ def test_workflow_retries_transient_generation_failure_before_failing():
 
     state = asyncio.run(workflow.run(difficulty=Difficulty.EASY, db=object()))
 
-    assert state["stage"] == GenerationStage.COMPLETED
-    assert generator.calls == 2
-    assert published == [case.id]
+    assert state["stage"] == GenerationStage.FAILED
+    assert generator.calls == 1
+    assert published == []
 
 
 def test_exhausted_validation_failure_does_not_regenerate_the_entire_story():
@@ -147,9 +147,9 @@ def test_attempt_usage_is_accumulated_instead_of_losing_failed_attempt_cost():
             return self.case
     case = make_generated_case()
     state = asyncio.run(CaseGenerationWorkflow(CostedGenerator(case), recording_publisher([])).run(difficulty=Difficulty.EASY))
-    assert state['stage'] == GenerationStage.COMPLETED
-    assert state['case'].generation_usage['totals']['total_tokens'] == 30
-    assert [row['attempt'] for row in state['case'].generation_usage['stages']] == [1, 2]
+    assert state['stage'] == GenerationStage.FAILED
+    assert state['usage']['totals']['total_tokens'] == 15
+    assert [row['attempt'] for row in state['usage']['stages']] == [1]
 
 
 def test_workflow_refuses_to_publish_an_otherwise_valid_case_without_deductions():

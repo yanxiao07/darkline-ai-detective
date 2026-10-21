@@ -45,7 +45,8 @@ Publisher = Callable[..., Awaitable[Case]]
 class CaseGenerationWorkflow:
     """Run generation, deterministic validation, and publication as explicit stages."""
 
-    MAX_GENERATION_ATTEMPTS = 2
+    # Transport retries belong to the failed call, never to the entire story.
+    MAX_GENERATION_ATTEMPTS = 1
 
     def __init__(self, generator: Any, publisher: Publisher, *, journal: GenerationJournal | None = None):
         self.generator = generator

@@ -28,6 +28,7 @@ import random
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from src.agent.llm_client import build_llm, content_to_text, extract_usage
+from src.agent.generation_policy import is_transient
 from src.config import settings
 from src.agent.prompts.case_generation import (
     SYSTEM_SKELETON, USER_SKELETON,
@@ -155,7 +156,8 @@ class CaseGenerator:
 
     def __init__(self):
         # 单次调用超时：LLM 挂起时快速失败，避免整个生成流程无限等待
-        self.llm = build_llm(streaming=False, timeout=240.0, max_retries=1)
+        # Own retries here so each failed request has visible cost/latency.
+        self.llm = build_llm(streaming=False, timeout=240.0, max_retries=0)
         self.cases_dir = settings.cases_dir
         self.memory_service = CaseMemoryService(settings.data_dir)
         self.world_echo_service = WorldEchoService(settings.data_dir)
@@ -218,12 +220,27 @@ class CaseGenerator:
         return content_to_text(resp.content)
 
     async def _agenerate(
+        self, system: str, user: str, *, max_tokens: int | None = None, stage: str = "",
+    ) -> str:
+        # https://docs.langchain.com/oss/python/langgraph/thinking-in-langgraph#handle-errors-appropriately
+        for model_attempt in range(1, 3):
+            try:
+                return await self._agenerate_once(system, user, max_tokens=max_tokens,
+                                                 stage=stage, model_attempt=model_attempt)
+            except Exception as error:
+                if model_attempt == 2 or not is_transient(error):
+                    raise
+                await asyncio.sleep(random.uniform(0.5, 1.0))
+        raise AssertionError('Unreachable model retry state')
+
+    async def _agenerate_once(
         self,
         system: str,
         user: str,
         *,
         max_tokens: int | None = None,
         stage: str = "",
+        model_attempt: int = 1,
     ) -> str:
         """
         异步调用 LLM 生成内容。
@@ -235,7 +252,7 @@ class CaseGenerator:
         started = time.perf_counter()
         self.current_step = stage
         metadata = {'run_id': getattr(self, 'run_id', None), 'step': stage,
-                    'attempt': getattr(self, 'generation_attempt', 1)}
+                    'attempt': getattr(self, 'generation_attempt', 1), 'model_attempt': model_attempt}
         try:
             resp = await llm.ainvoke([
                 SystemMessage(content=system), HumanMessage(content=user),
@@ -245,7 +262,8 @@ class CaseGenerator:
             duration_ms = round((time.perf_counter() - started) * 1000, 1)
             self.stage_usage.append({'stage': stage, 'input_tokens': 0, 'output_tokens': 0,
                 'total_tokens': 0, 'duration_ms': duration_ms, 'usage_source': 'unavailable',
-                'status': 'cancelled' if isinstance(error, asyncio.CancelledError) else 'failed'})
+                'status': 'cancelled' if isinstance(error, asyncio.CancelledError) else 'failed',
+                'model_attempt': model_attempt})
             logging.getLogger(__name__).warning(json.dumps({'event': 'generation.model_failed', **metadata,
                 'duration_ms': duration_ms, 'error_type': type(error).__name__}))
             raise
@@ -259,6 +277,7 @@ class CaseGenerator:
             "duration_ms": duration_ms,
             "usage_source": "provider" if usage else "unavailable",
             "status": "completed",
+            "model_attempt": model_attempt,
         })
         logging.getLogger(__name__).info(json.dumps({'event': 'generation.model_completed', **metadata,
             'duration_ms': duration_ms, 'total_tokens': usage.get('total_tokens')}))
