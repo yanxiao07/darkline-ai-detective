@@ -264,3 +264,13 @@ def test_stock_success_does_not_erase_known_or_unknown_model_cost_from_an_earlie
     assert usage['total_tokens'] == 10 and usage['requests'] == 1
     assert usage['unknown_attempts'] == 1
     assert usage['successful_requests'] == 0
+
+
+def test_untrusted_target_filename_is_rejected_before_any_image_request(tmp_path, monkeypatch):
+    case = {'id': 'case-1', 'characters': [{'name': '../../../outside'}], 'sites': []}
+    calls = []
+    async def generate(*args): calls.append('called')
+    monkeypatch.setattr(image_generator, 'generate_image', generate)
+    with pytest.raises(ValueError):
+        asyncio.run(image_generator.generate_case_images(case, CONFIG, tmp_path / 'images'))
+    assert calls == []

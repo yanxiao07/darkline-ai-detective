@@ -12,6 +12,7 @@ import math
 import time
 import uuid
 from copy import deepcopy
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlparse
@@ -369,6 +370,7 @@ async def generate_case_images(
     judge_cfg: dict | None = None,
     force_generate: bool = False,
     require_archive: bool = False,
+    on_started: Callable[[], None] | None = None,
 ) -> int:
     """Coalesce same-case image jobs and reload current assets before provider I/O."""
     if not (is_pexels_enabled(stock_cfg or {}) or is_image_llm_enabled(image_cfg)):
@@ -387,7 +389,7 @@ async def generate_case_images(
             baseline = deepcopy(case)
             try:
                 return await _generate_case_images(case, image_cfg, images_dir, max_images,
-                    stock_cfg, judge_cfg, force_generate, archive if current is not None else None, baseline)
+                    stock_cfg, judge_cfg, force_generate, archive if current is not None else None, baseline, on_started)
             finally:
                 if current is not None and (latest := archive.read(case_id)) is not None:
                     case.clear()
@@ -396,6 +398,8 @@ async def generate_case_images(
         if error.kind != 'images':
             raise
         logger.info('image job already active: %s', case_id)
+        if on_started:
+            on_started()
         return 0
     except ImageArchiveChanged:
         logger.info('image job stopped after archive changed: %s', case_id)
@@ -406,6 +410,7 @@ async def _generate_case_images(
     case: dict, image_cfg: dict, images_dir: Path, max_images: int | None,
     stock_cfg: dict | None, judge_cfg: dict | None, force_generate: bool,
     archive: CaseArchive | None, baseline: dict,
+    on_started: Callable[[], None] | None,
 ) -> int:
     """
     为已发布的案件后台生成插图（渐进增强，发布后不阻塞游玩）：
@@ -435,6 +440,9 @@ async def _generate_case_images(
         site_label: str,
         has_asset: bool,
     ) -> None:
+        if path.parent.resolve() != case_dir.resolve() or any(
+                char in '<>:"/\\|?*' or ord(char) < 32 for char in path.name):
+            raise ValueError('Invalid image target filename')
         target_specs.append((path, prompt, target, site_label, has_asset))
         if force_generate or not has_asset:
             tasks.append((path, prompt, target, site_label))
@@ -596,6 +604,8 @@ async def _generate_case_images(
 
     refresh_job_status()
     await persist_progress()
+    if on_started:
+        on_started()
 
     job_tasks_by_id = {task["id"]: task for task in job_tasks}
 

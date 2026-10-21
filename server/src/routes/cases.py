@@ -11,7 +11,8 @@
 
 注意：获取案件时会删除 solution 字段，防止玩家看到答案。
 """
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated
+from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.engine import get_db
@@ -23,8 +24,10 @@ from src.agent.case_generation_workflow import CaseGenerationWorkflow, Generatio
 from src.models.case import Case, Difficulty
 from src.models.schemas import GenerateCaseRequest, CaseListResponse, GenerationRunSummary
 from src.services.generation_runs import build_generation_run_store, GenerationRunConflict
+from src.services.image_jobs import image_jobs
 
 router = APIRouter(prefix="/api/cases", tags=["cases"])
+CaseId = Annotated[str, Path(pattern=r'^[A-Za-z0-9_-]{1,80}$')]
 
 
 def build_case_generation_workflow() -> CaseGenerationWorkflow:
@@ -38,23 +41,27 @@ def build_case_generation_workflow() -> CaseGenerationWorkflow:
     )
 
 
-def queue_case_image_generation(case: Case) -> bool:
+async def queue_case_image_generation(case: Case) -> bool:
     """Queue optional image enrichment after a case has been published."""
     from src.agent.image_generator import generate_case_images, is_image_llm_enabled, is_pexels_enabled
     from src.config import get_image_llm_config, get_llm_config, get_pexels_config, settings as app_settings
-    import asyncio
 
     image_cfg = get_image_llm_config()
     stock_cfg = get_pexels_config()
     if not (is_pexels_enabled(stock_cfg) or is_image_llm_enabled(image_cfg)):
         return False
-    asyncio.create_task(generate_case_images(
-        case.model_dump(),
-        image_cfg,
-        app_settings.data_dir / "images",
-        stock_cfg=stock_cfg,
-        judge_cfg=get_llm_config(),
-    ))
+    key = str(case_service.archive.path(case.id).resolve())
+    try:
+        job = image_jobs.submit(key, lambda started: generate_case_images(
+            case.model_dump(), image_cfg, app_settings.data_dir / 'images',
+            stock_cfg=stock_cfg, judge_cfg=get_llm_config(), require_archive=True, on_started=started))
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail='图片服务正在关闭，请稍后重试。') from None
+    # Respond once progress is durable. The image provider continues in the
+    # background; polling cannot see an old failed state and stop prematurely.
+    await job.started.wait()
+    if not job.ready:
+        raise HTTPException(status_code=503, detail='图片任务未能保存，请检查本地数据目录。')
     return True
 
 
@@ -101,7 +108,7 @@ async def generate_case(req: GenerateCaseRequest, db: AsyncSession = Depends(get
 
     # 图片生成在发布后异步运行，避免阻塞进入调查；进度写回案件 JSON。
     try:
-        queue_case_image_generation(case)
+        await queue_case_image_generation(case)
     except Exception:
         pass
 
@@ -130,18 +137,21 @@ async def get_generation_run_status(run_id: str):
 
 
 @router.post("/{case_id}/images/retry")
-async def retry_case_images(case_id: str):
+async def retry_case_images(case_id: CaseId):
     """Retry only image targets still missing from an existing case archive."""
     case = await case_service.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
-    if not queue_case_image_generation(case):
+    if not await queue_case_image_generation(case):
         raise HTTPException(status_code=409, detail="Image generation is not configured")
-    return {"queued": True, "image_generation": player_image_generation(case.image_generation)}
+    latest = await case_service.get_case(case_id)
+    if latest is None:
+        raise HTTPException(status_code=404, detail='Case not found')
+    return {"queued": True, "image_generation": player_image_generation(latest.image_generation)}
 
 
 @router.get("/{case_id}")
-async def get_case(case_id: str, investigation_id: str | None = None,
+async def get_case(case_id: CaseId, investigation_id: str | None = None,
                    db: AsyncSession = Depends(get_db)):
     """
     获取案件完整数据。
@@ -161,10 +171,11 @@ async def get_case(case_id: str, investigation_id: str | None = None,
 
 
 @router.delete("/{case_id}")
-async def delete_case(case_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_case(case_id: CaseId, db: AsyncSession = Depends(get_db)):
     """删除案件（JSON 文件 + 数据库记录）。教程案件不可删除。"""
     if case_id == "tutorial_001":
         raise HTTPException(status_code=403, detail="教程案件不可删除")
+    await image_jobs.cancel(str(case_service.archive.path(case_id).resolve()))
     success = await case_service.delete_case(db, case_id)
     if not success:
         raise HTTPException(status_code=404, detail="Case not found")
@@ -172,7 +183,7 @@ async def delete_case(case_id: str, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/{case_id}/investigate")
-async def start_investigation(case_id: str, db: AsyncSession = Depends(get_db)):
+async def start_investigation(case_id: CaseId, db: AsyncSession = Depends(get_db)):
     """
     开始调查指定案件。
 

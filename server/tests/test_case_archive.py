@@ -92,3 +92,25 @@ def test_delete_commit_failure_restores_archive_and_preserves_index(tmp_path, mo
         finally:
             await engine.dispose()
     asyncio.run(run())
+
+
+def test_archive_lock_is_shared_with_another_interpreter(tmp_path):
+    import subprocess
+    import sys
+    code = '''
+import sys
+from pathlib import Path
+from src.services.case_archive import CaseArchive, ArchiveBusy
+try:
+    with CaseArchive(Path(sys.argv[1])).try_lease('case-1'):
+        print('acquired')
+except ArchiveBusy:
+    print('busy')
+'''
+    def inspect():
+        return subprocess.run([sys.executable, '-c', code, str(tmp_path)],
+            cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
+            timeout=10, check=True).stdout.strip()
+    with CaseArchive(tmp_path).try_lease('case-1'):
+        assert inspect() == 'busy'
+    assert inspect() == 'acquired'

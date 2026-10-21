@@ -66,5 +66,6 @@ def test_image_retry_response_does_not_reintroduce_author_prompts(monkeypatch):
     case = illustrated_case()
     async def load(_): return case
     monkeypatch.setattr(cases.case_service, 'get_case', load)
-    monkeypatch.setattr(cases, 'queue_case_image_generation', lambda _: True)
+    async def queue(_): return True
+    monkeypatch.setattr(cases, 'queue_case_image_generation', queue)
     assert 'PRIVATE_' not in json.dumps(asyncio.run(cases.retry_case_images(case.id)))

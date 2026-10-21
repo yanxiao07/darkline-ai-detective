@@ -105,7 +105,8 @@ def test_retry_case_images_queues_only_an_existing_case(monkeypatch):
         return case if case_id == case.id else None
 
     monkeypatch.setattr(cases_route.case_service, "get_case", load_case)
-    monkeypatch.setattr(cases_route, "queue_case_image_generation", lambda queued_case: queued_case.id == case.id)
+    async def queue(queued_case): return queued_case.id == case.id
+    monkeypatch.setattr(cases_route, "queue_case_image_generation", queue)
 
     response = asyncio.run(cases_route.retry_case_images(case.id))
 

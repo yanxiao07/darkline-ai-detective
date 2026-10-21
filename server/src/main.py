@@ -115,10 +115,16 @@ async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await register_fixed_cases(conn, seed_dir, app_settings.cases_dir)
 
-    yield  # 应用运行期间
-
-    # 关闭逻辑（如有需要在此添加）
-    await engine.dispose()
+    from src.services.image_jobs import image_jobs
+    image_jobs.start()
+    try:
+        yield
+    finally:
+        # https://fastapi.tiangolo.com/advanced/events/#lifespan
+        try:
+            await image_jobs.shutdown()
+        finally:
+            await engine.dispose()
 
 
 # ═══════════════════════════════════════════
