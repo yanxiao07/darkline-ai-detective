@@ -7,10 +7,11 @@ from pydantic import ValidationError
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.character_availability import contact_unavailable_reason
 from src.domain.player_visibility import player_site
+from src.domain.evidence_basis import evidence_basis_issues
 from src.models.case import Case
 
 
-EVALUATOR_VERSION = '1'
+EVALUATOR_VERSION = '2'
 
 
 def _missing_ids(data) -> list[dict]:
@@ -62,6 +63,17 @@ def evaluate_case_bytes(payload: bytes, *, profile: str) -> dict:
     except CaseValidationError as error:
         issues = sorted(error.issues)
     report['checks']['structure'] = {'passed': not issues, 'issues': issues}
+    rules = [*case.deductions, *case.questionings]
+    basis_issues = evidence_basis_issues(case.clues, rules, required=profile == 'generated')
+    report['checks']['evidence_basis'] = {'passed': not basis_issues, 'issues': basis_issues}
+    report['evidence'] = {
+        'total_rules': len(rules),
+        'covered_rule_ids': sorted(rule.id for rule in rules if rule.evidence_basis is not None and
+                                  not evidence_basis_issues(case.clues, [rule])),
+        'missing_rule_ids': sorted(rule.id for rule in rules if rule.evidence_basis is None),
+        'invalid_rule_ids': sorted(rule.id for rule in rules if rule.evidence_basis is not None and
+                                  evidence_basis_issues(case.clues, [rule])),
+    }
 
     base = {clue.id: clue for clue in case.clues if clue.tier < 2}
     records = {clue_id: [] for clue_id in base}

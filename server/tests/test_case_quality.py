@@ -163,3 +163,23 @@ def test_empty_clue_body_cannot_pass_by_matching_the_empty_substring_in_an_old_b
     report = evaluate(case.model_dump(), 'generated')
     assert not report['deterministic_passed']
     assert not report['checks']['structure']['passed']
+    assert any('nonempty title and description' in issue for issue in report['checks']['structure']['issues'])
+
+
+def test_evaluation_reports_missing_basis_coverage_separately_from_story_approval():
+    from src.domain.source_records import compile_source_blocks
+    from tests.test_deduction_validation import make_generated_case
+    case = make_generated_case()
+    case.sites[0].content_blocks = compile_source_blocks(case.clues)
+    report = evaluate(case.model_dump(), 'generated')
+    assert report['evaluator_version'] == '2'
+    assert report['evidence']['missing_rule_ids'] == []
+    assert report['checks']['evidence_basis']['passed']
+    case.deductions[0].evidence_basis = None
+    strict = evaluate(case.model_dump(), 'generated')
+    assert strict['evidence']['missing_rule_ids'] == ['first']
+    assert not strict['checks']['evidence_basis']['passed']
+    assert not strict['quality_approved']
+    legacy = evaluate(case.model_dump(), 'legacy')
+    assert legacy['checks']['evidence_basis']['passed']
+    assert legacy['evidence']['missing_rule_ids'] == ['first']
