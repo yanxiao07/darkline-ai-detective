@@ -84,6 +84,7 @@ def test_rejects_case_without_key_clues():
 
 def test_valid_case_can_serialize_without_defaults_and_roundtrip():
     case = make_case()
+    case.generated_at = '2024-05-11T10:45:00'
     compact = case.model_dump(mode='json', exclude_defaults=True)
     assert Case.model_validate(compact) == case
 
