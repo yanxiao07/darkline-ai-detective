@@ -1055,12 +1055,17 @@ class CaseGenerator:
                 allow_tag_fallback=not is_red_herring,
             )
 
+            source_metadata = d.get('source_metadata', {})
+            if isinstance(source_metadata, dict):
+                participants = source_metadata.get('participants')
+                if isinstance(participants, list) and all(isinstance(name, str) for name in participants):
+                    source_metadata = {**source_metadata, 'participants': ', '.join(participants)}
             clues.append(Clue(
                 site_type=site_type,
                 content_type=d.get("content_type", ""),
                 title=d.get("title", ""),
                 description=d.get("description", ""),
-                source_metadata=d.get('source_metadata', {}),
+                source_metadata=source_metadata,
                 analysis=d.get("analysis", ""),
                 tags=d.get("tags", []),
                 is_red_herring=is_red_herring,
@@ -1340,7 +1345,13 @@ class CaseGenerator:
                     issues.append(f'{labels[index]}.evidence_basis has invalid fact or text fields')
                 except ValueError as error:
                     issues.append(f'{labels[index]}: {error}')
-        issues.extend(evidence_basis_issues(working, combined, required=require_evidence))
+        # Feedback must refer to the author's field paths and titles. Runtime IDs
+        # are allocated here and were never present in the model's draft.
+        author_labels = {rule.id: labels[index] for index, rule in enumerate(combined)}
+        author_labels.update({clue.id: f'clue[{clue.title}]' for clue in working})
+        import re
+        for issue in evidence_basis_issues(working, combined, required=require_evidence):
+            issues.append(re.sub(r'\b[0-9a-f]{12}\b', lambda match: author_labels.get(match[0], match[0]), issue))
         if issues:
             raise CaseValidationError(issues)
         deductions = combined[:len(deductions_raw)]

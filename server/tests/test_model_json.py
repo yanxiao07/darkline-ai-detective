@@ -80,3 +80,36 @@ def test_redundant_questioning_closer_does_not_require_a_model_rewrite():
     assert case.questionings and case.deductions
     assert calls.count('clues') == 1 and 'clues:retry' not in calls
     assert generator.json_repairs[0]['removed_closers'] == 1
+
+
+def test_participant_arrays_in_source_frames_do_not_force_a_clue_rewrite():
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+    async def array_participants(system, user, **kwargs):
+        response = await original(system, user, **kwargs)
+        if kwargs.get('stage', '').startswith('clues'):
+            payload = json.loads(response)
+            payload['clues'][0]['source_metadata'] = {'participants': ['Lin Mei', 'Pat Chen']}
+            response = json.dumps(payload)
+        return response
+    generator._agenerate = array_participants
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert case.clues[0].source_metadata['participants'] == 'Lin Mei, Pat Chen'
+    assert calls.count('clues') == 1 and 'clues:retry' not in calls
+
+
+def test_invalid_evidence_excerpts_remain_rejected_with_author_field_paths():
+    generator, calls, prompts = offline_generator()
+    original = generator._agenerate
+    async def invalid_excerpt(system, user, **kwargs):
+        response = await original(system, user, **kwargs)
+        if kwargs.get('stage', '').startswith('clues'):
+            payload = json.loads(response)
+            payload['deductions'][0]['evidence_basis']['facts'][0]['excerpt'] = '这个摘录不在输入原文中，不能假装它是证据。'
+            response = json.dumps(payload)
+        return response
+    generator._agenerate = invalid_excerpt
+    with pytest.raises(CaseValidationError, match=r'deductions\[0\]'):
+        asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert 'deductions[0]' in prompts['clues:retry']
+    assert not any(stage.startswith('site:') for stage in calls)

@@ -226,7 +226,7 @@ SYSTEM_CLUES = """你是一位悬疑推理游戏设计师。基于案件信息�
       "site_type": "email/chat/social/news/police_db/bank",
       "content_type": "email_thread/chat_log/social_post/news_article/forensic_report/interview_record/transaction",
       "description": "直接给玩家阅读的原始记录正文，约50-180字；网站将逐字呈现，不能只写作者分析摘要",
-      "source_metadata": {{}},
+      "source_metadata": {{"participants": "聊天参与者姓名，用逗号分隔；其他站点可省略"}},
       "analysis": "AI分析：这个线索说明了什么",
       "tags": ["不在场证明/作案动机/作案手法/身份/时间线/法医证据/财务/目击/嫌疑人/被害人/人际关系/秘密/物证/地点/凶器"],
       "is_red_herring": false,
