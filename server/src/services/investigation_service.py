@@ -220,22 +220,25 @@ class InvestigationService:
                              reasoning_deadline: int | None = None,
                              elapsed_seconds: float | None = None):
         """持久化前端工作区状态和玩家实际调查时长。"""
-        record = await self.get_record(db, inv_id)
-        if not record:
-            return
+        async with _mutation_lock(inv_id):
+            record = await self.get_record(db, inv_id)
+            if not record:
+                raise ValueError('Investigation not found')
+            if record.phase == InvestigationPhase.CASE_CLOSED.value:
+                raise RuntimeError('Investigation already closed')
 
-        if open_site_types is not None:
-            record.open_site_types = self._dump_json(open_site_types)
-        if active_site_type_provided or active_site_type is not None:
-            record.active_site_type = active_site_type or None
-        if board_clues is not None:
-            record.board_clues = self._dump_json(board_clues)
-        if board_connections is not None:
-            record.board_connections = self._dump_json(board_connections)
-        record.reasoning_deadline = reasoning_deadline
-        if elapsed_seconds is not None:
-            record.time_seconds = max(0.0, float(elapsed_seconds))
-        await db.commit()
+            if open_site_types is not None:
+                record.open_site_types = self._dump_json(open_site_types)
+            if active_site_type_provided or active_site_type is not None:
+                record.active_site_type = active_site_type or None
+            if board_clues is not None:
+                record.board_clues = self._dump_json(board_clues)
+            if board_connections is not None:
+                record.board_connections = self._dump_json(board_connections)
+            record.reasoning_deadline = reasoning_deadline
+            if elapsed_seconds is not None:
+                record.time_seconds = max(0.0, float(elapsed_seconds))
+            await db.commit()
 
     # ── 笔记管理 ──
     async def add_note(self, db: AsyncSession, inv_id: str, note: PlayerNote) -> PlayerNote:

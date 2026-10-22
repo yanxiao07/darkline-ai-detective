@@ -110,6 +110,21 @@ def test_admitted_request_cannot_add_evidence_after_concurrent_closure(deduction
     assert db.record.discovered_clue_ids == before
 
 
+def test_late_board_save_returns_conflict_and_preserves_closed_time(monkeypatch):
+    db = make_db('clue-1', 'clue-2')
+    original_save = investigations.investigation_service.save_workspace
+    async def close_before_save(*args, **kwargs):
+        db.record.phase = 'case_closed'
+        db.record.time_seconds = 123
+        return await original_save(*args, **kwargs)
+    monkeypatch.setattr(investigations.investigation_service, 'save_workspace', close_before_save)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(investigations.save_workspace('inv-1',
+            investigations.SaveWorkspaceRequest(elapsed_seconds=999), db))
+    assert error.value.status_code == 409
+    assert db.record.time_seconds == 123
+
+
 def deduce(db, *ids):
     return asyncio.run(investigations.deduce_clues("inv-1", investigations.DeduceRequest(clue_ids=list(ids)), db))
 

@@ -111,7 +111,7 @@ def test_local_verdict_rejects_an_ambiguous_perpetrator_name():
         validate_case(case)
 
 
-@pytest.mark.parametrize("late_operation", ["verdict", "discovery"])
+@pytest.mark.parametrize("late_operation", ["verdict", "discovery", "workspace"])
 def test_a_stale_independent_session_cannot_overwrite_a_completed_verdict(tmp_path, late_operation):
     async def scenario():
         engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'investigation.sqlite').as_posix()}")
@@ -136,11 +136,15 @@ def test_a_stale_independent_session_cannot_overwrite_a_completed_verdict(tmp_pa
                     failed = Theory(content="迟到的失败推理", score=0, case_solved=False, verdict_mode="local")
                     with pytest.raises(RuntimeError):
                         await service.record_verdict(stale, "inv-1", failed, elapsed_seconds=999)
-                else:
+                elif late_operation == 'discovery':
                     try:
                         await service.update_phase(stale, "inv-1", InvestigationPhase.EXPLORATION)
                     except RuntimeError:
                         pass
+                else:
+                    with pytest.raises(RuntimeError):
+                        await service.save_workspace(stale, 'inv-1', elapsed_seconds=999,
+                            board_clues=[{'clueId': 'late', 'x': 0, 'y': 0}])
 
             async with sessions() as verification:
                 current = await service.get_record(verification, "inv-1")

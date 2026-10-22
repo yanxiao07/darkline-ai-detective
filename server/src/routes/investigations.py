@@ -79,17 +79,22 @@ async def list_investigations(db: AsyncSession = Depends(get_db)):
 async def save_workspace(inv_id: str, req: SaveWorkspaceRequest,
                          db: AsyncSession = Depends(get_db)):
     await _get_open_investigation_or_404(db, inv_id)
-    await investigation_service.save_workspace(
-        db,
-        inv_id,
-        open_site_types=req.open_site_types,
-        active_site_type=req.active_site_type,
-        active_site_type_provided="active_site_type" in req.model_fields_set,
-        board_clues=req.board_clues,
-        board_connections=req.board_connections,
-        reasoning_deadline=req.reasoning_deadline,
-        elapsed_seconds=req.elapsed_seconds,
-    )
+    try:
+        await investigation_service.save_workspace(
+            db,
+            inv_id,
+            open_site_types=req.open_site_types,
+            active_site_type=req.active_site_type,
+            active_site_type_provided="active_site_type" in req.model_fields_set,
+            board_clues=req.board_clues,
+            board_connections=req.board_connections,
+            reasoning_deadline=req.reasoning_deadline,
+            elapsed_seconds=req.elapsed_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail='Investigation not found') from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail='Investigation already closed') from exc
     return {"success": True}
 
 
