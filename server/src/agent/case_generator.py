@@ -59,6 +59,7 @@ from src.domain.generated_investigation import questioning_issues
 from src.domain.evidence_basis import bind_evidence_basis, evidence_basis_issues
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho, WorldEchoService
+from src.services.generation_diagnostics import rejected_output, safe_finish_reason
 
 
 # ═══════════════════════════════════════════════
@@ -204,6 +205,7 @@ class CaseGenerator:
             raise
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
         usage = extract_usage(resp) or {}
+        response_text = content_to_text(resp.content)
         self.stage_usage.append({
             "stage": stage,
             "input_tokens": usage.get("input_tokens", 0),
@@ -214,12 +216,15 @@ class CaseGenerator:
             "status": "completed",
             "model_attempt": model_attempt,
             "attempt": metadata['attempt'],
+            'finish_reason': safe_finish_reason((getattr(resp, 'response_metadata', None) or {}).get('finish_reason')),
+            'requested_max_tokens': max_tokens,
+            'response_chars': len(response_text),
         })
         if run:
             run.usage(self.stage_usage)
         logging.getLogger(__name__).info(json.dumps({'event': 'generation.model_completed', **metadata,
             'duration_ms': duration_ms, 'total_tokens': usage.get('total_tokens')}))
-        return content_to_text(resp.content)
+        return response_text
 
     async def _load_previous_cases(self) -> dict:
         """
@@ -321,6 +326,7 @@ class CaseGenerator:
         """Execute typed authoring stages, then the deterministic publish gate."""
         run = getattr(self, 'run_context', None)
         self.stage_usage = list(run.record['usage']) if run else []
+        self.rejected_outputs = list(run.record.get('rejected_outputs', []))[-2:] if run else []
         if run and run.record['draft'] is not None:
             draft = GenerationDraft.model_validate(run.record['draft'])
         else:
@@ -597,6 +603,17 @@ class CaseGenerator:
                         'reference-only repair cannot create missing original records'])
                 break
             except ValueError as error:
+                step = 'clues' if draft_attempt == 0 else 'clues:retry'
+                last_usage = next((row for row in reversed(self.stage_usage) if row.get('stage') == step), {})
+                failure = rejected_output(step, raw_clues, finish_reason=last_usage.get('finish_reason'),
+                    requested_max_tokens=self._stage_budget('clues', difficulty))
+                self.rejected_outputs = [*self.rejected_outputs, failure][-2:]
+                if run := getattr(self, 'run_context', None):
+                    run.record['rejected_outputs'] = self.rejected_outputs
+                    run.save()
+                logger.warning(json.dumps({'event': 'generation.clue_rejected',
+                    'run_id': getattr(self, 'run_id', None),
+                    **{key: failure[key] for key in ('stage', 'sha256', 'response_chars', 'finish_reason')}}))
                 if draft_attempt == 1:
                     raise CaseValidationError(getattr(error, 'issues', [str(error)])) from error
                 self.clue_draft_issues = getattr(error, 'issues', [str(error)])

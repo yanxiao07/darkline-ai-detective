@@ -1,8 +1,21 @@
 """Bounded, private local generation records; never mounted in the player API."""
 import json
+import hashlib
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+
+
+def safe_finish_reason(value) -> str:
+    return value if isinstance(value, str) and value in {'stop', 'length', 'content_filter', 'tool_calls', 'function_call'} else 'unknown'
+
+
+def rejected_output(stage: str, text: str, *, finish_reason='unknown', requested_max_tokens=None) -> dict:
+    """Private generated content, bounded separately from provider truncation."""
+    return {'stage': stage, 'text': text[:64000], 'tail': text[-2048:] if len(text) > 64000 else '',
+            'capture_truncated': len(text) > 64000, 'response_chars': len(text),
+            'sha256': hashlib.sha256(text.encode('utf-8')).hexdigest(),
+            'finish_reason': safe_finish_reason(finish_reason), 'requested_max_tokens': requested_max_tokens}
 
 
 class GenerationJournal:
@@ -25,6 +38,8 @@ class GenerationJournal:
         # Provider exception text may contain URLs or credentials; never persist it.
         if state.get('stage') == 'failed' and source_draft:
             record['source_draft'] = source_draft
+        if state.get('stage') == 'failed' and state.get('rejected_outputs'):
+            record['rejected_outputs'] = state['rejected_outputs'][-2:]
         target = self.directory / f'{run_id}.json'
         temporary = target.with_suffix('.tmp')
         try:
