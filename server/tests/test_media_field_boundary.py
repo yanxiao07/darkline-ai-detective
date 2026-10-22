@@ -168,3 +168,38 @@ def test_every_legacy_read_endpoint_removes_inline_media_controls(monkeypatch):
     ]
     assert all('PRIVATE_ROUTE_PROMPT' not in json.dumps(value) for value in responses)
     assert case.model_dump_json() == original
+
+
+def test_legacy_projection_redacts_invalid_boolean_controls_without_swallowing_following_body():
+    case = make_case()
+    body = '原始正文。\nhas_image=maybe\n甲：has_image=maybe 是什么意思？'
+    case.clues[0].description = body
+    case.sites[0].content_blocks[0].raw_content = body
+    public = player_case(case)
+    expected = '原始正文。\n甲：has_image=maybe 是什么意思？'
+    assert public['clues'][0]['description'] == expected
+    assert public['sites'][0]['content_blocks'][0]['raw_content'] == expected
+
+
+def test_legacy_projection_hides_ambiguous_private_prompt_tail_without_mutating_source():
+    case = make_case()
+    body = '事实正文。\nimage_description=PRIVATE_FIRST_LINE\nPRIVATE_UNMARKED_CONTINUATION\n可能是正文也可能是提示词续行。'
+    case.clues[0].description = body
+    case.sites[0].content_blocks[0].raw_content = body
+    original = case.model_dump_json()
+    public = player_case(case)
+    assert public['clues'][0]['description'].strip() == '事实正文。'
+    assert public['sites'][0]['content_blocks'][0]['raw_content'].strip() == '事实正文。'
+    assert 'PRIVATE_' not in json.dumps(public)
+    assert case.model_dump_json() == original
+
+
+@pytest.mark.parametrize('controls', [
+    'image_description=第一行\n未标记的提示词续行',
+    'has_image=true\n也可能是正文，无法安全区分',
+    'image_description="未闭合提示词\n第二行',
+])
+def test_new_source_rejects_unmarked_content_after_media_controls(controls):
+    clue = Clue(site_type='chat', title='动态', description='事实正文。\n' + controls)
+    with pytest.raises(ValueError, match='media_fields:'):
+        compile_source_blocks([clue])

@@ -14,20 +14,27 @@ _ASSIGNMENT = re.compile(
 def separate_media_fields(text: str, metadata: dict | None = None, *, strict: bool = True) -> tuple[str, dict]:
     """Never interpret inline mentions, quoted dialogue or arbitrary keys as controls.
 
-    New authoring rejects conflicting/incomplete controls. Historical player views
-    redact recognized private lines without changing the stored source document.
+    New authoring accepts controls only as a contiguous trailing segment. Once a
+    historical private prompt starts, its unmarked tail is hidden conservatively:
+    it cannot be distinguished from a multiline prompt without guessing.
     """
     if not isinstance(text, str) or (metadata is not None and not isinstance(metadata, dict)):
         raise ValueError('media_fields: source text and metadata have invalid types')
     result = deepcopy(metadata or {})
     readable = []
     separated = False
+    private_tail = False
     for line in text.splitlines(keepends=True):
         match = _ASSIGNMENT.fullmatch(line.rstrip('\r\n'))
         if not match:
-            readable.append(line)
+            if strict and separated and line.strip():
+                raise ValueError('media_fields: ambiguous unmarked content after controls')
+            if not private_tail:
+                readable.append(line)
             continue
         key, value = match.groups()
+        if not strict and key in _TEXT_FIELDS:
+            private_tail = True
         if value.startswith('"'):
             try:
                 decoded = json.loads(value)
@@ -40,7 +47,6 @@ def separate_media_fields(text: str, metadata: dict | None = None, *, strict: bo
             if value.lower() not in {'true', 'false'}:
                 if strict:
                     raise ValueError(f'media_fields: invalid boolean {key}')
-                readable.append(line)
                 continue
             value = value.lower()
         elif key in _TEXT_FIELDS and not value.strip() and strict:
