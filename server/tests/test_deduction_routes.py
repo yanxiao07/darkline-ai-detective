@@ -87,6 +87,29 @@ def test_corrupt_old_recipe_cannot_unlock_a_base_record(deduction_case):
     assert 'clue-3' not in json.loads(db.record.discovered_clue_ids)
 
 
+@pytest.mark.parametrize('operation', ['discover', 'deduce', 'question'])
+def test_admitted_request_cannot_add_evidence_after_concurrent_closure(deduction_case, monkeypatch, operation):
+    from src.models.case import Questioning
+    db = make_db('clue-1', 'clue-2')
+    before = db.record.discovered_clue_ids
+    deduction_case.questionings = [Questioning(id='q', title='核对', speaker='Lin Mei', site_type='email',
+        statement='尚未核对的说法', requires=['clue-1', 'clue-2'], result_clue_id='core', response='核对后才出现的补充信息。')]
+    async def close_during_case_load(_):
+        db.record.phase = 'case_closed'
+        return deduction_case
+    monkeypatch.setattr(cases.case_service, 'get_case', close_during_case_load)
+    with pytest.raises(HTTPException) as error:
+        if operation == 'discover':
+            asyncio.run(investigations.discover_clue('inv-1', 'clue-3', db, analyze=False))
+        elif operation == 'deduce':
+            deduce(db, 'clue-1', 'clue-2')
+        else:
+            asyncio.run(investigations.question_witness('inv-1', 'q',
+                investigations.QuestioningRequest(clue_ids=['clue-1', 'clue-2']), db))
+    assert error.value.status_code == 409
+    assert db.record.discovered_clue_ids == before
+
+
 def deduce(db, *ids):
     return asyncio.run(investigations.deduce_clues("inv-1", investigations.DeduceRequest(clue_ids=list(ids)), db))
 

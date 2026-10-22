@@ -186,16 +186,19 @@ class InvestigationService:
                 await db.commit()
 
     async def add_clue(self, db: AsyncSession, inv_id: str, clue_id: str) -> list[str]:
-        """添加已发现线索（去重）"""
-        record = await self.get_record(db, inv_id)
-        if not record:
-            return []
-        clues = self._load_json_list(record.discovered_clue_ids)
-        if clue_id not in clues:
-            clues.append(clue_id)
-            record.discovered_clue_ids = self._dump_json(clues)
-            await db.commit()
-        return clues
+        """Merge with fresh evidence under the same lock used by verdicts/chat."""
+        async with _mutation_lock(inv_id):
+            record = await self.get_record(db, inv_id)
+            if not record:
+                raise ValueError('Investigation not found')
+            if record.phase == InvestigationPhase.CASE_CLOSED.value:
+                raise RuntimeError('Investigation already closed')
+            clues = self._load_json_list(record.discovered_clue_ids)
+            if clue_id not in clues:
+                clues.append(clue_id)
+                record.discovered_clue_ids = self._dump_json(clues)
+                await db.commit()
+            return clues
 
     async def add_visited_site(self, db: AsyncSession, inv_id: str, site_id: str):
         """记录已访问的网站类型"""

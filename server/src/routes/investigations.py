@@ -35,6 +35,15 @@ class QuestioningRequest(BaseModel):
 router = APIRouter(prefix="/api/investigations", tags=["investigations"])
 
 
+async def _add_clue_or_conflict(db: AsyncSession, inv_id: str, clue_id: str):
+    try:
+        return await investigation_service.add_clue(db, inv_id, clue_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail='Investigation not found') from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail='Investigation already closed') from exc
+
+
 async def _get_open_investigation_or_404(db: AsyncSession, inv_id: str):
     try:
         return await investigation_service.require_open_investigation(db, inv_id)
@@ -89,7 +98,7 @@ async def discover_clue(inv_id: str, clue_id: str,
     if clue.tier >= 2:
         raise HTTPException(status_code=409, detail="This clue must be unlocked through deduction")
 
-    discovered_ids = await investigation_service.add_clue(db, inv_id, clue_id)
+    discovered_ids = await _add_clue_or_conflict(db, inv_id, clue_id)
     discovered_clues = [
         item for item in case.clues
         if item.id in discovered_ids and item.id != clue_id
@@ -209,7 +218,7 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
         if chain.result_clue_id in discovered:
             known_chain = chain
         else:
-            discovered_now = set(await investigation_service.add_clue(db, inv_id, chain.result_clue_id))
+            discovered_now = set(await _add_clue_or_conflict(db, inv_id, chain.result_clue_id))
             remaining = [
                 other for other in case.deductions
                 if other.result_clue_id not in discovered_now
@@ -260,7 +269,7 @@ async def question_witness(inv_id: str, question_id: str, req: QuestioningReques
     clue = next((c for c in case.clues if c.id == question.result_clue_id and c.tier >= 2), None)
     if not clue:
         raise HTTPException(status_code=409, detail="Questioning evidence is unavailable")
-    discovered_ids = await investigation_service.add_clue(db, inv_id, clue.id)
+    discovered_ids = await _add_clue_or_conflict(db, inv_id, clue.id)
     return {"hit": True, "questioning_id": question.id,
             "response": question.response, "clue": player_clue(clue),
             "timeline": player_timeline(case, set(discovered_ids))}
