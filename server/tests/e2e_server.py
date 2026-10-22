@@ -64,6 +64,21 @@ async def contact_story_lifespan(application):
                     compile_source_blocks([bank_record]))
                 await store.save_case(db, case)
                 case = base.model_copy(deep=True)
+                case.id = 'test_media_text_boundary'
+                case.title = '内嵌图片字段隔离测试'
+                case.is_tutorial = False
+                body = '徐慧玲\n宅家的一天，追剧吃零食。\nhas_image=true\nimage_description=PRIVATE_INLINE_PROMPT：茶几与遥控器。'
+                clue = Clue(id='media-moment-clue', title='宅家动态原文', site_type='chat', description=body)
+                case.clues.append(clue)
+                next(site for site in case.sites if site.site_type == 'chat').content_blocks.append(
+                    SiteContentBlock(id='inline-moment', title='宅家动态', block_type='post', raw_content=body,
+                        metadata={'has_moments': 'true', 'author': '徐慧玲', 'participants': '徐慧玲'}, linked_clue_ids=[clue.id]))
+                next(site for site in case.sites if site.site_type == 'social').content_blocks.append(
+                    SiteContentBlock(id='inline-social', block_type='post', title='咖啡记录',
+                        raw_content='深夜杯测，寻找更纯粹的风味。\nhas_image=true\nimage_description=PRIVATE_INLINE_PROMPT：咖啡杯与笔记本。',
+                        metadata={'author': '钱思源'}))
+                await store.save_case(db, case)
+                case = base.model_copy(deep=True)
                 case.id = 'test_archive_integrity'
                 case.title = '历史消息与图片隐私测试'
                 case.is_tutorial = False

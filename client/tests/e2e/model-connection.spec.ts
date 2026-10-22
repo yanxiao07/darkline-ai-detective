@@ -114,7 +114,7 @@ for (const width of [320, 1440]) test(`styled model list supports long IDs and b
   expect(box!.x).toBeGreaterThanOrEqual(0)
   expect(box!.x + box!.width).toBeLessThanOrEqual(width)
   expect(await list.evaluate(node => node.scrollWidth > node.clientWidth + 1)).toBe(false)
-  await page.screenshot({ path: `test-results/model-picker-open-${width}.png` })
+  await page.locator('.set-section').first().screenshot({ path: `../.local/tmp/ui-persona-media/model-picker-open-${width}.png` })
   await input.fill('model-249')
   await expect(list.getByRole('option')).toHaveCount(1)
   await input.press('ArrowDown')

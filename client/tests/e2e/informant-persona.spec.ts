@@ -36,7 +36,7 @@ for (const width of [390, 1440]) {
     await page.route('**/api/investigations/*/assist?*', route => route.fulfill({ status: 503, json: { detail: 'offline' } }))
     await pane.getByRole('button', { name: '时间对得上吗？', exact: true }).click()
     await expect(pane).toContainText('沈医生暂时未能回复')
-    await page.screenshot({ path: `test-results/informant-persona-${width}.png` })
+    await page.screenshot({ path: `../.local/tmp/ui-persona-media/informant-persona-${width}.png` })
     await page.reload()
     await page.getByRole('tab', { name: '提示', exact: true }).click()
     await expect(pane).toContainText('线人 · 沈医生')
