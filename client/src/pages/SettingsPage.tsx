@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
 import { getBgmPreference, setBgmPreference, fetchCustomTracks, getVolumes, setVolume, getEnvEnabled, setEnvEnabled, type BgmPreference, type CustomTrack } from '../services/audioManager'
 import { Icons } from '../components/ui/icons'
+import ModelPicker from '../components/ui/ModelPicker'
 
 const BGM_OPTIONS: { key: BgmPreference; label: string; desc: string }[] = [
   { key: 'scene', label: '暗线 · 缓慢悬疑', desc: '原创缓慢和弦、柔和音符与空间回响；跨页面连续播放，适合长时间阅读' },
@@ -184,9 +185,7 @@ export default function SettingsPage() {
           <div className="set-row" style={{ alignItems: 'flex-end' }}>
             <div className="set-col">
               <label className="set-label" htmlFor="set-model">模型 ID</label>
-              <input id="set-model" className="set-input" list="connection-models" value={llm.model}
-                onChange={e => editConnection('model', e.target.value)} placeholder="直接填写或获取列表后搜索" />
-              <datalist id="connection-models">{models.map(model => <option key={model} value={model} />)}</datalist>
+              <ModelPicker id="set-model" value={llm.model} models={models} onChange={value => editConnection('model', value)} />
             </div>
             <button className="set-test-btn" type="button" onClick={() => { void handleDiscover() }} disabled={discovering || !llm.base_url.trim()}>
               {discovering ? '获取中...' : '获取模型列表'}
