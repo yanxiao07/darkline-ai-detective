@@ -81,3 +81,22 @@ def test_distinct_results_can_share_an_input_combination():
         recipe('位置判断', ['在场记录', '现场痕迹']), recipe('说法矛盾', ['现场痕迹', '在场记录'])], clues)
     assert len(chains) == 2
     assert len({chain.result_clue_id for chain in chains}) == 2
+
+
+@pytest.mark.parametrize('relation', ['supports', 'contradicts', 'explains'])
+def test_authored_relation_survives_compilation(relation):
+    clues = base_clues()
+    raw = recipe('关系判断', ['在场记录', '现场痕迹'])
+    raw['relation'] = relation
+    assert CaseGenerator._build_deductions([raw], clues)[0].relation == relation
+
+
+@pytest.mark.parametrize('relation', ['invented', {}, False])
+def test_invalid_authored_relation_fails_atomically(relation):
+    clues = base_clues()
+    before = deepcopy(clues)
+    raw = recipe('关系判断', ['在场记录', '现场痕迹'])
+    raw['relation'] = relation
+    with pytest.raises(CaseValidationError, match='relation'):
+        CaseGenerator._build_deductions([raw], clues)
+    assert clues == before

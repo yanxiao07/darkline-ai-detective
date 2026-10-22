@@ -195,18 +195,20 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
         return {"hit": False, "message": "请先记录所选线索，再展开联想。"}
 
     known_chain = None
+    wrong_relation = False
     for chain in case.deductions:
         required = set(chain.requires)
-        if required == submitted and chain.result_clue_id in discovered:
+        if required != submitted or len(required) != len(chain.requires):
+            continue
+        if req.relation is not None and chain.relation is not None and req.relation != chain.relation:
+            wrong_relation = True
+            continue
+        result_clue = next((c for c in case.clues if c.id == chain.result_clue_id and c.tier >= 2), None)
+        if not result_clue:
+            continue
+        if chain.result_clue_id in discovered:
             known_chain = chain
-        if required == submitted and chain.result_clue_id not in discovered:
-            if req.relation is not None and chain.relation is not None and req.relation != chain.relation:
-                return {"hit": False, "message": "这些记录尚不能支持你选择的关系。重新核对它们是在印证、冲突，还是解释原因。"}
-            result_clue = next(
-                (c for c in case.clues if c.id == chain.result_clue_id), None
-            )
-            if not result_clue:
-                continue
+        else:
             discovered_now = set(await investigation_service.add_clue(db, inv_id, chain.result_clue_id))
             remaining = [
                 other for other in case.deductions
@@ -228,6 +230,8 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
     if known_chain:
         return {"hit": False, "already_discovered": True, "deduction_id": known_chain.id,
                 "message": "这个组合已有结论，可以回看已保存的推理链。"}
+    if wrong_relation:
+        return {"hit": False, "message": "这些记录尚不能支持你选择的关系。重新核对它们是在印证、冲突，还是解释原因。"}
     return {
         "hit": False,
         "message": "把这些线索放在一起暂时推不出新的东西，也许还缺少关键一环。",

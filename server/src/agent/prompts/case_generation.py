@@ -239,6 +239,7 @@ SYSTEM_CLUES = """你是一位悬疑推理游戏设计师。基于案件信息�
   "deductions": [
     {{
       "requires": ["基础线索标题A", "基础线索标题B"],
+      "relation": "contradicts",
       "evidence_basis": {{
         "facts": [{{"clue_title": "基础线索标题A", "excerpt": "从A的description逐字复制的8-160字原文"}}, {{"clue_title": "基础线索标题B", "excerpt": "从B的description逐字复制的8-160字原文"}}],
         "reasoning": "简短说明两条实际输入如何支持当前结果，至少16字",
@@ -287,6 +288,7 @@ SYSTEM_CLUES = """你是一位悬疑推理游戏设计师。基于案件信息�
 }}
 
 ## 联想推理链（deductions）设计规范——核心玩法！
+- relation 只可选 supports（相互印证）、contradicts（存在冲突）或 explains（解释原因），须与输入正文及结论一致，不要使用其他关系名称。
 灵感来自《孙美琪疑案》：分散的低级线索串联起来，才能推出接近真相的高级线索。
 - requires：2-3 条不同的线索**标题**，可以引用 clues 中的基础记录，也可以引用任一 deductions.result.title 或 questionings.result.title；必须逐字匹配，不得编造标题
 - 所有基础线索和结果的标题必须非空且互不重复；结果可以在数组任意位置声明，不依赖输出顺序。禁止自引用、循环和重复配方

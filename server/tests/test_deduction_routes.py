@@ -58,6 +58,35 @@ def test_legacy_chain_accepts_player_relation_without_claiming_validation(deduct
     assert result["hit"] and result["relation"] is None
 
 
+@pytest.mark.parametrize('reverse', [False, True])
+def test_relation_selects_the_matching_rule_independently_of_author_order(deduction_case, reverse):
+    first, second = deduction_case.deductions
+    first.relation = 'supports'
+    second.relation = 'explains'
+    second.requires = list(first.requires)
+    if reverse:
+        deduction_case.deductions.reverse()
+    result = asyncio.run(investigations.deduce_clues('inv-1', investigations.DeduceRequest(
+        clue_ids=['clue-1', 'clue-2'], relation='explains'), make_db('clue-1', 'clue-2')))
+    assert result['hit'] and result['clue']['id'] == 'core'
+
+
+def test_wrong_relation_cannot_replay_a_known_but_different_relationship(deduction_case):
+    deduction_case.deductions[0].relation = 'contradicts'
+    result = asyncio.run(investigations.deduce_clues('inv-1', investigations.DeduceRequest(
+        clue_ids=['clue-1', 'clue-2'], relation='supports'), make_db('clue-1', 'clue-2', 'inference')))
+    assert not result.get('already_discovered')
+    assert 'deduction_id' not in result
+
+
+def test_corrupt_old_recipe_cannot_unlock_a_base_record(deduction_case):
+    deduction_case.deductions[0].result_clue_id = 'clue-3'
+    db = make_db('clue-1', 'clue-2')
+    result = deduce(db, 'clue-1', 'clue-2')
+    assert not result['hit']
+    assert 'clue-3' not in json.loads(db.record.discovered_clue_ids)
+
+
 def deduce(db, *ids):
     return asyncio.run(investigations.deduce_clues("inv-1", investigations.DeduceRequest(clue_ids=list(ids)), db))
 

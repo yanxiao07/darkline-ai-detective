@@ -1330,8 +1330,11 @@ class CaseGenerator:
             if unknown:
                 issues.extend(f"{path}: unknown title {title!r}" for title in unknown)
                 continue
-            built.append(Deduction(requires=[title_to_clue[title].id for title in titles],
-                                   result_clue_id=result.id, insight=str(raw.get("insight") or "")))
+            try:
+                built.append(Deduction(requires=[title_to_clue[title].id for title in titles],
+                    result_clue_id=result.id, insight=str(raw.get("insight") or ""), relation=raw.get('relation')))
+            except ValidationError:
+                issues.append(f'{labels[index] if labels else f"deductions[{index}]"}.relation must be supports, contradicts, explains or null')
         blocked = blocked_by_cycles(built)
         if blocked:
             names = sorted(clue.title for clue in title_to_clue.values() if clue.id in blocked)
