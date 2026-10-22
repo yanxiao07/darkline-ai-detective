@@ -423,7 +423,7 @@ async def _generate_case_images(
     交给生图模型兜底，避免把不相关的素材图写入案件。force_generate 用于固定案件
     重建：忽略已有图片地址和 Pexels 配置，全部覆盖为生图模型输出。
 
-    3 张并发一批，每张完成即合并图片字段。返回成功数量。
+    最多 3 张并发，空闲后立即领取下一张，每张完成即合并图片字段。返回成功数量。
     """
     stock_cfg = stock_cfg or {}
     if not (is_pexels_enabled(stock_cfg) or is_image_llm_enabled(image_cfg)):
@@ -705,23 +705,29 @@ async def _generate_case_images(
         refresh_job_status()
         await persist_progress()
 
-    # Await and clean up every child before releasing ownership of the job.
-    for batch_start in range(0, len(tasks), 3):
-        batch = [asyncio.create_task(generate_one(spec)) for spec in tasks[batch_start:batch_start + 3]]
+    pending = iter(tasks)
+
+    async def worker():
+        for spec in pending:
+            await generate_one(spec)
+
+    # Reuse each slot as soon as its image is saved, rather than waiting for a
+    # slow sibling. Await every worker before releasing ownership of the job.
+    workers = [asyncio.create_task(worker()) for _ in range(min(3, len(tasks)))]
+    try:
+        await asyncio.gather(*workers)
+    except BaseException:
+        for child in workers:
+            child.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)
+        for task in job_tasks:
+            if task['status'] in {'pending', 'running'}:
+                if task['status'] == 'running': unknown_attempt(task)
+                task.update(status='failed', error='image_generation_interrupted')
+        refresh_job_status()
         try:
-            await asyncio.gather(*batch)
-        except BaseException:
-            for child in batch:
-                child.cancel()
-            await asyncio.gather(*batch, return_exceptions=True)
-            for task in job_tasks:
-                if task['status'] in {'pending', 'running'}:
-                    if task['status'] == 'running': unknown_attempt(task)
-                    task.update(status='failed', error='image_generation_interrupted')
-            refresh_job_status()
-            try:
-                await persist_progress()
-            except Exception as error:
-                logger.warning('image progress unavailable: %s', type(error).__name__)
-            raise
+            await persist_progress()
+        except Exception as error:
+            logger.warning('image progress unavailable: %s', type(error).__name__)
+        raise
     return done
