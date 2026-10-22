@@ -244,6 +244,11 @@ export const api = {
     method: 'POST', body: JSON.stringify(data),
   }),
 
+  discoverModels: (connection: { base_url: string; api_key: string }) =>
+    request<{ models: string[]; truncated: boolean }>('/settings/models', {
+      method: 'POST', body: JSON.stringify(connection),
+    }),
+
   listCustomTracks: () => request<{ tracks: Array<{ file: string; label: string }> }>('/audio/custom'),
 
   testImageConnection: (data: object) => request<{ ok: boolean; error?: string | null }>('/settings/test-image', {

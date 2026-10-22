@@ -58,7 +58,7 @@ def test_test_connection_preserves_edited_config_when_key_is_masked(monkeypatch)
     request = settings_route.UserSettings(
         llm=settings_route.LLMSettings(
             api_key="__MASKED__:sav...key",
-            base_url="https://new.example.com/v1",
+            base_url="https://old.example.com/v1/",
             model="new-model",
         )
     )
@@ -66,7 +66,7 @@ def test_test_connection_preserves_edited_config_when_key_is_masked(monkeypatch)
     asyncio.run(settings_route.test_connection(request))
 
     assert captured["config"]["api_key"] == "saved-key"
-    assert captured["config"]["base_url"] == "https://new.example.com/v1"
+    assert captured["config"]["base_url"] == "https://old.example.com/v1"
     assert captured["config"]["model"] == "new-model"
 
 

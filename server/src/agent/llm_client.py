@@ -96,7 +96,9 @@ def build_llm_from_config(
 
     kwargs: dict[str, Any] = {
         "model": str(config.get("model", "")).strip(),
-        "api_key": str(config.get("api_key", "")),
+        # The SDK requires a nonempty value even for keyless local servers.
+        # A dummy value also prevents it from consulting unrelated env secrets.
+        "api_key": str(config.get("api_key", "")) or 'not-required',
         "base_url": normalize_base_url(str(config.get("base_url", ""))),
         "temperature": model_temperature,
         "max_tokens": int(config.get("max_tokens", 4096)),

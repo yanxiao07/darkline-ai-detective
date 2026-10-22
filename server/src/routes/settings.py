@@ -5,6 +5,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -89,6 +90,57 @@ def get_settings() -> UserSettings:
         _current = _load()
     return _current
 
+
+def _resolve_llm_key(cfg: LLMSettings) -> LLMSettings:
+    if not cfg.api_key.startswith('__MASKED__:'):
+        return cfg
+    saved = get_settings().llm
+    if normalize_base_url(cfg.base_url) != normalize_base_url(saved.base_url):
+        raise HTTPException(status_code=400, detail='接口地址已改变，请重新填写 API Key。')
+    return cfg.model_copy(update={'api_key': saved.api_key})
+
+
+class ModelListResponse(BaseModel):
+    models: list[str]
+    truncated: bool = False
+
+
+@router.post('/models', response_model=ModelListResponse)
+async def discover_models(req: LLMSettings):
+    """Read IDs from the explicitly requested connection; never persist settings."""
+    base = normalize_base_url(req.base_url)
+    try:
+        parsed = urlsplit(base)
+        _ = parsed.port  # Force validation of malformed or out-of-range ports.
+    except ValueError:
+        raise HTTPException(status_code=400, detail='接口地址格式无效，请检查域名和端口。') from None
+    if (parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username is not None
+            or parsed.password is not None or parsed.query or parsed.fragment):
+        raise HTTPException(status_code=400, detail='请填写不含密钥或查询参数的 HTTP(S) 接口根地址。')
+    cfg = _resolve_llm_key(req)
+    headers = {'Authorization': f'Bearer {cfg.api_key}'} if cfg.api_key else {}
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+            async with client.stream('GET', base + '/models', headers=headers) as response:
+                response.raise_for_status()
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > 1024 * 1024:
+                        raise HTTPException(status_code=502, detail='模型列表过大，请直接填写模型 ID。')
+        payload = json.loads(body)
+        if not isinstance(payload, dict) or not isinstance(payload.get('data'), list):
+            raise ValueError('Invalid model list')
+        ids = sorted({row['id'].strip() for row in payload['data'] if isinstance(row, dict)
+            and isinstance(row.get('id'), str) and 0 < len(row['id'].strip()) <= 200
+            and not any(ord(char) < 32 for char in row['id'])})
+        return {'models': ids[:1000], 'truncated': len(ids) > 1000}
+    except httpx.HTTPStatusError as error:
+        raise HTTPException(status_code=502,
+            detail=f'获取模型列表失败（HTTP {error.response.status_code}），仍可手动填写模型 ID。') from None
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=502, detail='无法读取模型列表，仍可手动填写模型 ID。') from None
+
 # ── API ──
 
 @router.get("")
@@ -111,8 +163,7 @@ async def read_settings():
 async def update_settings(req: UserSettings):
     s = get_settings()
     # API key 是脱敏标记 → 保留原值；否则用新值
-    if req.llm.api_key.startswith("__MASKED__:"):
-        req.llm.api_key = s.llm.api_key
+    req.llm = _resolve_llm_key(req.llm)
     if req.image_llm.api_key.startswith("__MASKED__:"):
         req.image_llm.api_key = s.image_llm.api_key
     elif not req.image_llm.api_key.strip():
@@ -189,10 +240,7 @@ async def test_pexels_connection(req: UserSettings):
 
 @router.post("/test")
 async def test_connection(req: UserSettings):
-    cfg = req.llm
-    # 如果是脱敏标记，用已保存的真实 key
-    if cfg.api_key.startswith("__MASKED__:"):
-        cfg = cfg.model_copy(update={"api_key": get_settings().llm.api_key})
+    cfg = _resolve_llm_key(req.llm)
     try:
         config = cfg.model_dump()
         config["base_url"] = normalize_base_url(config["base_url"])

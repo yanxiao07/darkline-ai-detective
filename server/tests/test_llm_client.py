@@ -8,6 +8,13 @@ class StubChatOpenAI:
         self.kwargs = kwargs
 
 
+def test_keyless_local_connection_builds_without_reusing_environment_secrets(monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY', 'ENV_SECRET')
+    model = llm_client.build_llm_from_config({'base_url': 'http://localhost:11434/v1',
+        'api_key': '', 'model': 'local-model'})
+    assert model.root_client.api_key == 'not-required'
+
+
 def test_build_llm_disables_qwen_thinking_for_dashscope(monkeypatch):
     captured = {}
 

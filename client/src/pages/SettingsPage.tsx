@@ -1,8 +1,8 @@
 /**
  * 设置页 — LLM 配置 + 线人角色自定义
- * 支持下拉选择服务商/模型 + 预设线人角色
+ * 接口连接、动态模型发现与预设线人角色
  */
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
 import { getBgmPreference, setBgmPreference, fetchCustomTracks, getVolumes, setVolume, getEnvEnabled, setEnvEnabled, type BgmPreference, type CustomTrack } from '../services/audioManager'
@@ -31,46 +31,6 @@ type Informant = { name: string; personality: string; reliability: number }
 type ImageLLM = { enabled: boolean; api_key: string; base_url: string; model: string; size: string }
 type Pexels = { enabled: boolean; api_key: string }
 
-const PROVIDERS: Record<string, { base_url: string; models: string[] }> = {
-  deepseek: {
-    base_url: 'https://api.deepseek.com/v1',
-    models: ['deepseek-chat', 'deepseek-reasoner', 'deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-v3-0324'],
-  },
-  openai: {
-    base_url: 'https://api.openai.com/v1',
-    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'o3', 'o4-mini'],
-  },
-  siliconflow: {
-    base_url: 'https://api.siliconflow.cn/v1',
-    models: ['deepseek-ai/DeepSeek-V3', 'deepseek-ai/DeepSeek-R1', 'Qwen/Qwen3-235B-A22B', 'Pro/Zhipu/GLM-4', 'Pro/THUDM/GLM-4-9B'],
-  },
-  moonshot: {
-    base_url: 'https://api.moonshot.cn/v1',
-    models: ['moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k', 'kimi-latest'],
-  },
-  zhipu: {
-    base_url: 'https://open.bigmodel.cn/api/paas/v4',
-    models: ['glm-4-plus', 'glm-4-flash', 'glm-4-air', 'glm-4-long'],
-  },
-  groq: {
-    base_url: 'https://api.groq.com/openai/v1',
-    models: ['llama-4-scout-17b-16e-instruct', 'deepseek-r1-distill-llama-70b', 'qwen-2.5-32b'],
-  },
-  together: {
-    base_url: 'https://api.together.xyz/v1',
-    models: ['meta-llama/Llama-4-Maverick-17B-128E-Instruct', 'deepseek-ai/DeepSeek-V3', 'Qwen/Qwen3-235B-A22B'],
-  },
-  dashscope: {
-    base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    models: ['qwen-plus', 'qwen-turbo', 'qwen-max', 'qwen3.7-flash-2026-07-15'],
-  },
-  openrouter: {
-    base_url: 'https://openrouter.ai/api/v1',
-    models: ['openai/gpt-4o-mini', 'openai/gpt-4.1-mini', 'deepseek/deepseek-chat', 'qwen/qwen3-235b-a22b'],
-  },
-  custom: { base_url: '', models: [] },
-}
-
 const INFO_PRESETS: (Informant & { desc: string })[] = [
   { name: '老鬼', personality: '混迹江湖多年的情报贩子，曾是小偷和骗子，说话痞气带黑话，消息不一定可靠', reliability: 0.7, desc: '情报贩子' },
   { name: '眼镜', personality: '退休法医，严谨较真，说话专业但不卖关子，提供的分析比较靠谱', reliability: 0.9, desc: '退休法医' },
@@ -85,8 +45,11 @@ export default function SettingsPage() {
   const [informant, setInformant] = useState<Informant>({ name: '老鬼', personality: '混迹江湖多年的情报贩子，说话痞气，消息不一定可靠', reliability: 0.7 })
   const [saved, setSaved] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [provider, setProvider] = useState('deepseek')
-  const [customModel, setCustomModel] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [models, setModels] = useState<string[]>([])
+  const [discovering, setDiscovering] = useState(false)
+  const [modelNotice, setModelNotice] = useState<{ ok: boolean; text: string } | null>(null)
+  const connectionRevision = useRef(0)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; reply?: string; error?: string } | null>(null)
   const [extraBodyText, setExtraBodyText] = useState('{}')
@@ -110,18 +73,40 @@ export default function SettingsPage() {
       setInformant(s.informant)
       if (s.image_llm) setImageLlm(s.image_llm)
       if (s.pexels) setPexels(s.pexels)
-      const found = Object.entries(PROVIDERS).find(([, v]) => v.base_url === s.llm.base_url)
-      if (found) { setProvider(found[0]); setCustomModel(!found[1].models.includes(s.llm.model)) }
-      else { setProvider('custom'); setCustomModel(true) }
       setLoading(false)
-    }).catch(() => setLoading(false))
+    }).catch(error => {
+      setLoadError(error instanceof Error ? error.message : '配置读取失败，请重试。')
+      setLoading(false)
+    })
   }, [])
 
-  const handleProvider = (key: string) => {
-    setProvider(key)
-    const p = PROVIDERS[key]
-    if (key !== 'custom') { setLlm({ ...llm, base_url: p.base_url, model: p.models[0] }); setCustomModel(false) }
-    else setCustomModel(true)
+  const editConnection = (field: 'base_url' | 'api_key' | 'model', value: string) => {
+    connectionRevision.current++
+    setSaved(false)
+    setTestResult(null)
+    if (field !== 'model') { setModels([]); setModelNotice(null) }
+    setLlm(previous => ({ ...previous, [field]: value,
+      ...(field === 'base_url' && value !== previous.base_url && previous.api_key.startsWith('__MASKED__:')
+        ? { api_key: '' } : {}),
+    }))
+  }
+
+  const handleDiscover = async () => {
+    const revision = connectionRevision.current
+    setDiscovering(true); setModelNotice(null)
+    try {
+      const result = await api.discoverModels(llm)
+      if (revision !== connectionRevision.current) return
+      setModels(result.models)
+      setModelNotice({ ok: true, text: result.models.length
+        ? `已获取 ${result.models.length} 个模型，可在模型 ID 中输入搜索。${result.truncated ? '列表只展示前 1000 项，也可直接填写其他 ID。' : ''}`
+        : '接口未返回模型，仍可手动填写模型 ID。' })
+    } catch (error) {
+      if (revision === connectionRevision.current) {
+        setModels([])
+        setModelNotice({ ok: false, text: error instanceof Error ? error.message : '获取失败，仍可手动填写模型 ID。' })
+      }
+    } finally { setDiscovering(false) }
   }
 
   const handlePreset = (p: typeof INFO_PRESETS[number]) => {
@@ -130,6 +115,7 @@ export default function SettingsPage() {
 
   const handleSave = async () => {
     try {
+      if (!llm.base_url.trim() || !llm.model.trim()) throw new Error('请填写 Base URL 和模型 ID。')
       const extra_body = JSON.parse(extraBodyText || '{}')
       if (!extra_body || Array.isArray(extra_body) || typeof extra_body !== 'object') throw new Error('extra_body 必须是 JSON 对象')
       await api.updateSettings({ llm: { ...llm, extra_body }, informant, image_llm: imageLlm, pexels })
@@ -141,21 +127,25 @@ export default function SettingsPage() {
   }
 
   const handleTest = async () => {
+    const revision = connectionRevision.current
     setTesting(true); setTestResult(null)
     try {
       const extra_body = JSON.parse(extraBodyText || '{}')
       if (!extra_body || Array.isArray(extra_body) || typeof extra_body !== 'object') throw new Error('extra_body 必须是 JSON 对象')
       const res = await api.testConnection({ llm: { ...llm, extra_body }, informant })
-      setTestResult(res)
+      if (revision === connectionRevision.current) setTestResult(res)
     } catch (e: unknown) {
-      setTestResult({ ok: false, error: (e as Error).message })
+      if (revision === connectionRevision.current) setTestResult({ ok: false, error: (e as Error).message })
     }
     setTesting(false)
   }
 
   if (loading) return <div className="set-page"><div className="set-inner"><div className="set-loading">正在调取配置档案...</div></div></div>
-
-  const curModels = PROVIDERS[provider]?.models || []
+  if (loadError) return <div className="set-page"><div className="set-inner">
+    <div className="set-status is-error" role="alert">{loadError}</div>
+    <button className="set-test-btn" type="button" onClick={() => window.location.reload()}>重新读取配置</button>
+    <button className="wb-button" type="button" onClick={() => nav('/')}>返回大厅</button>
+  </div></div>
 
   return (
     <div className="set-page">
@@ -174,62 +164,37 @@ export default function SettingsPage() {
         {/* LLM 设置 */}
         <section className="set-section" aria-labelledby="set-llm-title">
           <h2 className="set-section-title" id="set-llm-title"><Icons.brain size={16} />大模型配置</h2>
-          <p className="set-section-desc">选择 API 服务商和模型，或自定义接入</p>
+          <p className="set-section-desc">接入兼容 Chat Completions 的服务。填写接口地址和模型 ID，保存后用于案件生成与人物对话。</p>
 
-          <div className="set-row">
-            <div className="set-col">
-              <label className="set-label" htmlFor="set-provider">服务商</label>
-              <select id="set-provider" className="set-select" value={provider} onChange={e => handleProvider(e.target.value)}>
-                <option value="deepseek">DeepSeek (深度求索)</option>
-                <option value="openai">OpenAI</option>
-                <option value="siliconflow">硅基流动</option>
-                <option value="moonshot">Moonshot</option>
-                <option value="zhipu">智谱 AI</option>
-                <option value="groq">Groq</option>
-                <option value="together">Together AI</option>
-                <option value="dashscope">阿里云百炼 / DashScope</option>
-                <option value="openrouter">OpenRouter</option>
-                <option value="custom">自定义...</option>
-              </select>
-            </div>
-            <div className="set-col">
-              {!customModel && curModels.length > 0 ? (
-                <>
-                  <label className="set-label" htmlFor="set-model">模型</label>
-                  <select id="set-model" className="set-select" value={llm.model} onChange={e => setLlm({ ...llm, model: e.target.value })}>
-                    {curModels.map(m => <option key={m} value={m}>{m}</option>)}
-                  </select>
-                </>
-              ) : (
-                <>
-                  <label className="set-label" htmlFor="set-model">模型名称</label>
-                  <input id="set-model" className="set-input" value={llm.model} onChange={e => setLlm({ ...llm, model: e.target.value })} placeholder="输入模型名称..." />
-                </>
-              )}
-            </div>
-          </div>
-
-          <label className="set-check">
-            <input type="checkbox" checked={customModel} onChange={e => setCustomModel(e.target.checked)} />
-            使用自定义模型 ID
-          </label>
+          <label className="set-label" htmlFor="set-baseurl">Base URL</label>
+          <input id="set-baseurl" className="set-input" type="url" value={llm.base_url}
+            onChange={e => editConnection('base_url', e.target.value)} placeholder="https://api.example.com/v1" />
+          <p className="set-helper">使用服务商提供的接口根地址。更换地址后，请重新填写 API Key。</p>
 
           <div className="set-row" style={{ alignItems: 'flex-end' }}>
             <div className="set-col" style={{ flex: 1 }}>
               <label className="set-label" htmlFor="set-apikey">API Key</label>
-              <input id="set-apikey" className="set-input" type="password" value={llm.api_key} onChange={e => setLlm({ ...llm, api_key: e.target.value })} placeholder="sk-xxxxxxxx" />
+              <input id="set-apikey" className="set-input" type="password" autoComplete="off" value={llm.api_key} onChange={e => editConnection('api_key', e.target.value)} placeholder="填写 API Key；本地无鉴权服务可留空" />
             </div>
             <button className="set-test-btn" type="button" onClick={handleTest} disabled={testing}>
-              {testing ? '测试中...' : <span className="dt-icon-label"><Icons.link size={13} />测试</span>}
+              {testing ? '测试中...' : <span className="dt-icon-label"><Icons.link size={13} />测试连接</span>}
             </button>
           </div>
 
-          {provider === 'custom' && (
-            <>
-              <label className="set-label" htmlFor="set-baseurl">Base URL</label>
-              <input id="set-baseurl" className="set-input" value={llm.base_url} onChange={e => setLlm({ ...llm, base_url: e.target.value })} placeholder="https://api.example.com/v1" />
-            </>
-          )}
+          <div className="set-row" style={{ alignItems: 'flex-end' }}>
+            <div className="set-col">
+              <label className="set-label" htmlFor="set-model">模型 ID</label>
+              <input id="set-model" className="set-input" list="connection-models" value={llm.model}
+                onChange={e => editConnection('model', e.target.value)} placeholder="直接填写或获取列表后搜索" />
+              <datalist id="connection-models">{models.map(model => <option key={model} value={model} />)}</datalist>
+            </div>
+            <button className="set-test-btn" type="button" onClick={() => { void handleDiscover() }} disabled={discovering || !llm.base_url.trim()}>
+              {discovering ? '获取中...' : '获取模型列表'}
+            </button>
+          </div>
+          <p className="set-helper">列表来自当前接口，不限制手动填写。获取列表不会生成内容；测试连接会发送一条简短请求。</p>
+          {modelNotice && <div className={`set-status ${modelNotice.ok ? 'is-ok' : 'is-error'}`}
+            role={modelNotice.ok ? 'status' : 'alert'}>{modelNotice.text}</div>}
 
           <div className="set-row">
             <div className="set-col">

@@ -99,10 +99,11 @@ def get_llm_config() -> dict:
         if sf.exists():
             data = json.loads(sf.read_text(encoding="utf-8"))
             llm = data.get("llm", {})
-            if llm.get("api_key"): config["api_key"] = llm["api_key"]
+            if "api_key" in llm: config["api_key"] = llm["api_key"]
             if llm.get("base_url"): config["base_url"] = llm["base_url"]
             if llm.get("model"): config["model"] = llm["model"]
-            if "temperature" in llm: config["temperature"] = float(llm["temperature"])
+            if "temperature" in llm:
+                config["temperature"] = None if llm["temperature"] is None else float(llm["temperature"])
             if "max_tokens" in llm: config["max_tokens"] = int(llm["max_tokens"])
             if llm.get("compatibility_mode") in {"auto", "modern", "legacy"}:
                 config["compatibility_mode"] = llm["compatibility_mode"]
