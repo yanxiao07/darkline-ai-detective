@@ -178,7 +178,7 @@ def test_case_visibility_follows_the_current_investigation(monkeypatch, state):
     case.clues[0].prerequisite_clue_ids = ["hidden-inference"]
     case.clues.append(Clue(id="hidden-inference", title="INFERENCE_TITLE", description="INFERENCE_TEXT",
                            site_type=SiteType.EMAIL, tier=2, analysis="INFERENCE_ANALYSIS"))
-    case.deductions = [Deduction(id="private-recipe", requires=["clue-1", "clue-2"],
+    case.deductions = [Deduction(id="private-recipe", requires=["clue-1", "clue-3"],
                                 result_clue_id="hidden-inference", insight="INFERENCE_EXPLANATION")]
     case.timeline = [TimelineEvent(timestamp="12:00", description="AUTHOR_TIMELINE_SECRET")]
     case.visual_bible = {"private": "HIDDEN_VISUAL_NOTES"}
@@ -191,7 +191,7 @@ def test_case_visibility_follows_the_current_investigation(monkeypatch, state):
     record = make_record()
     ids = [] if state == "preview" else ["clue-1"]
     if state == "unlocked":
-        ids.append("hidden-inference")
+        ids.extend(["clue-3", "hidden-inference"])
     record.discovered_clue_ids = json.dumps(ids)
     if state == "archived":
         record.phase = "case_closed"
