@@ -100,7 +100,8 @@ def player_case(case: Case, progress: InvestigationProgress | None = None) -> di
         "clues": [player_clue(clue, discovered=clue.id in discovered)
                   for clue in case.clues if clue.tier < 2 or clue.id in discovered],
         "deductions": [player_deduction(chain)
-                       for chain in case.deductions if chain.result_clue_id in discovered],
+                       for chain in case.deductions if chain.result_clue_id in discovered
+                       and set(chain.requires) <= discovered],
         "questionings": [{
             "id": item.id, "title": item.title, "speaker": item.speaker,
             "site_type": item.site_type, "statement": item.statement,

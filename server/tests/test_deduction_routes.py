@@ -187,6 +187,13 @@ def test_investigation_reveals_only_unlocked_chain(deduction_case):
     assert [d["id"] for d in visible["deductions"]] == ["chain-1"]
 
 
+def test_alternative_recipe_does_not_expose_unrecorded_inputs_or_a_partial_replay(deduction_case):
+    deduction_case.deductions.append(Deduction(id='alternative', requires=['clue-4', 'clue-5'],
+        result_clue_id='inference', insight='尚未发现的替代来源推理'))
+    visible = asyncio.run(cases.get_case(deduction_case.id, 'inv-1', make_db('clue-1', 'clue-2', 'inference')))
+    assert [chain['id'] for chain in visible['deductions']] == ['chain-1']
+
+
 def test_investigation_from_another_case_cannot_reveal_chain(deduction_case):
     db = make_db("inference")
     db.record.case_id = "other-case"
