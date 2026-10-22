@@ -103,8 +103,7 @@ export interface Deduction {
   relation?: DeductionRelation | null;
 }
 
-export type DeductionResult = {
-  hit: true;
+export interface DeductionEvidence {
   timeline?: TimelineEvent[];
   clue: Clue;
   insight: string;
@@ -113,11 +112,14 @@ export type DeductionResult = {
   remaining: number;
   total_chains: number;
   relation?: DeductionRelation | null;
-} | {
+}
+
+export type DeductionResult = ({ hit: true } & DeductionEvidence) | {
   hit: false;
   message: string;
   already_discovered?: boolean;
   deduction_id?: string;
+  deduction?: DeductionEvidence;
 };
 
 /** 单个文本生成阶段的服务商 token 统计。 */

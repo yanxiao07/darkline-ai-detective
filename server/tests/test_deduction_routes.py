@@ -128,6 +128,19 @@ def test_two_levels_unlock_once_and_survive_reload(deduction_case):
     assert visible["deductions"][1]["insight"] == "第二层判断"
 
 
+def test_retry_after_committed_but_lost_response_returns_only_the_known_public_deduction(deduction_case):
+    db = make_db('clue-1', 'clue-2')
+    first = deduce(db, 'clue-1', 'clue-2')
+    saved = db.record.discovered_clue_ids
+    repeated = deduce(db, 'clue-1', 'clue-2')
+    assert not repeated['hit'] and repeated['already_discovered']
+    assert repeated['deduction']['clue']['id'] == first['clue']['id']
+    assert repeated['deduction']['requires'] == ['clue-1', 'clue-2']
+    assert 'evidence_basis' not in json.dumps(repeated)
+    assert 'core' not in json.dumps(repeated)
+    assert db.record.discovered_clue_ids == saved
+
+
 @pytest.mark.parametrize("ids", [
     ("clue-1", "clue-2", "clue-3"),
     ("clue-1", "clue-2", "clue-3", "clue-4"),

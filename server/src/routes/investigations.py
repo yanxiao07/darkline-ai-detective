@@ -44,6 +44,15 @@ async def _add_clue_or_conflict(db: AsyncSession, inv_id: str, clue_id: str):
         raise HTTPException(status_code=409, detail='Investigation already closed') from exc
 
 
+def _deduction_evidence(case, chain, clue, discovered: set[str]) -> dict:
+    return {
+        'clue': player_clue(clue), 'insight': chain.insight, 'deduction_id': chain.id,
+        'requires': chain.requires, 'relation': chain.relation,
+        'remaining': sum(other.result_clue_id not in discovered for other in case.deductions),
+        'total_chains': len(case.deductions), 'timeline': player_timeline(case, discovered),
+    }
+
+
 async def _get_open_investigation_or_404(db: AsyncSession, inv_id: str):
     try:
         return await investigation_service.require_open_investigation(db, inv_id)
@@ -216,28 +225,15 @@ async def deduce_clues(inv_id: str, req: DeduceRequest, db: AsyncSession = Depen
         if not result_clue:
             continue
         if chain.result_clue_id in discovered:
-            known_chain = chain
+            known_chain = (chain, result_clue)
         else:
             discovered_now = set(await _add_clue_or_conflict(db, inv_id, chain.result_clue_id))
-            remaining = [
-                other for other in case.deductions
-                if other.result_clue_id not in discovered_now
-                and other.result_clue_id != chain.result_clue_id
-            ]
-            return {
-                "hit": True,
-                "clue": player_clue(result_clue),
-                "insight": chain.insight,
-                "deduction_id": chain.id,
-                "requires": chain.requires,
-                "relation": chain.relation,
-                "remaining": len(remaining),
-                "total_chains": len(case.deductions),
-                "timeline": player_timeline(case, discovered_now),
-            }
+            return {'hit': True, **_deduction_evidence(case, chain, result_clue, discovered_now)}
 
     if known_chain:
-        return {"hit": False, "already_discovered": True, "deduction_id": known_chain.id,
+        chain, clue = known_chain
+        return {"hit": False, "already_discovered": True, "deduction_id": chain.id,
+                'deduction': _deduction_evidence(case, chain, clue, discovered),
                 "message": "这个组合已有结论，可以回看已保存的推理链。"}
     if wrong_relation:
         return {"hit": False, "message": "这些记录尚不能支持你选择的关系。重新核对它们是在印证、冲突，还是解释原因。"}

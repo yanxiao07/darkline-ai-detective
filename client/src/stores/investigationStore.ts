@@ -245,10 +245,11 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
   deduceClues: async (clueIds, relation) => {
     const { investigationId, phase } = get()
     if (!investigationId || phase === 'case_closed') return null
-    const result = await api.deduce(investigationId, clueIds, relation)
+    const response = await api.deduce(investigationId, clueIds, relation)
     // A response from an investigation left by the player cannot update the new one.
     if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
-    if (!result.hit) return result
+    const result = response.hit ? response : response.already_discovered ? response.deduction : undefined
+    if (!result) return response
     set(state => {
       if (!state.caseData) return state
       const clue = result.clue
@@ -280,7 +281,7 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
     })
     await flushWorkspace()
     if (get().investigationId !== investigationId || get().phase === 'case_closed') return null
-    return result
+    return response
   },
 
   sendCharacterMessage: async (characterId, data) => {

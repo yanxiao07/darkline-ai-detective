@@ -69,9 +69,10 @@ export function useDeduction() {
         setFeedback(`已解锁「${result.clue.title}」，可以参与下一层联想。`)
         playDeductionSound('success')
       } else {
+        const latestCase = useInvestigationStore.getState().caseData
         const knownChain = result.already_discovered
-          ? store.caseData?.deductions?.find(chain => chain.id === result.deduction_id) : undefined
-        const knownClue = knownChain && store.caseData?.clues.find(clue => clue.id === knownChain.result_clue_id)
+          ? latestCase?.deductions?.find(chain => chain.id === result.deduction_id) : undefined
+        const knownClue = knownChain && latestCase?.clues.find(clue => clue.id === knownChain.result_clue_id)
         if (sceneVersion.current === version) {
           setScene(knownChain && knownClue
             ? { sources, status: 'success', clue: knownClue, insight: knownChain.insight, replay: true }

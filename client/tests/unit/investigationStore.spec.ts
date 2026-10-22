@@ -206,6 +206,16 @@ test('a late deduction cannot update another investigation', async () => {
   expect(useInvestigationStore.getState().discoveredClueIds).toEqual([])
 })
 
+test('a known deduction response restores evidence and board after an earlier response was lost', async () => {
+  api.deduce = async () => ({ hit: false, already_discovered: true, deduction_id: success.deduction_id,
+    message: '这个组合已有结论', deduction: success })
+  for (let attempt = 0; attempt < 2; attempt++) await useInvestigationStore.getState().deduceClues(success.requires)
+  const state = useInvestigationStore.getState()
+  expect(state.discoveredClueIds.filter(id => id === success.clue.id)).toHaveLength(1)
+  expect(state.boardClues.filter(clue => clue.clueId === success.clue.id)).toHaveLength(1)
+  expect(state.caseData?.deductions?.map(chain => chain.id)).toEqual([success.deduction_id])
+})
+
 const testimony: QuestioningResult = {
   hit: true, questioning_id: 'tut_question_01', response: '补充证词',
   clue: fixture.clues.find(clue => clue.id === 'tut_clue_11')!,

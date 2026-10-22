@@ -182,6 +182,33 @@ test('network failure retains evidence and supports retry', async ({ page, reque
   await expect(stage.getByRole('heading', { name: '十分钟的作案窗口' })).toBeVisible()
 })
 
+test('retry recovers a committed deduction after its original response was lost', async ({ page, request }) => {
+  const id = await openBoard(request, page)
+  await page.route('**/deduce', async route => {
+    const committed = await route.fetch()
+    expect(committed.ok()).toBeTruthy()
+    await route.abort('failed')
+  })
+  await page.getByRole('button', { name: '联想推理', exact: true }).click()
+  for (const title of ['张伟的朋友圈', '现场勘查报告']) {
+    await page.getByRole('button', { name: `选择线索 ${title}`, exact: true }).click()
+  }
+  await page.getByRole('button', { name: '开始联想', exact: true }).click()
+  const stage = page.getByRole('dialog', { name: '联想推理' })
+  await expect(stage.getByRole('heading', { name: '暂未取得结果' })).toBeVisible()
+  const saved = await (await request.get(`/api/investigations/${id}`)).json()
+  expect(saved.discovered_clue_ids).toContain('tut_clue_09')
+  await stage.getByRole('button', { name: '调整组合', exact: true }).click()
+  await page.unroute('**/deduce')
+  await page.getByRole('button', { name: '开始联想', exact: true }).click()
+  await expect(stage.getByRole('heading', { name: '十分钟的作案窗口' })).toBeVisible()
+  await expect(stage.getByText('回看已解锁推理', { exact: true })).toBeVisible()
+  await stage.getByRole('button', { name: '返回推理板', exact: true }).click()
+  await expect(page.getByText('推理链 1/2', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('推理链 1/2', { exact: true })).toBeVisible()
+})
+
 test('a workspace failure preserves the unlocked conclusion and can be retried', async ({ page, request }) => {
   await openBoard(request, page)
   await page.route('**/workspace', route => route.fulfill({ status: 503, body: '{"detail":"offline"}' }))
