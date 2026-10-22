@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 import httpx
 
 from src.agent.llm_client import normalize_base_url
+from src.domain.image_brief import MAX_IMAGE_PROMPT_CHARS, case_image_context, compose_image_prompt
 from src.services.case_archive import CaseArchive, ArchiveBusy, atomic_write_bytes
 from src.services.image_progress import ImageArchiveChanged, merge_image_fields
 
@@ -196,8 +197,8 @@ async def is_pexels_image_suitable(
                         "type": "text",
                         "text": (
                             "案件视觉要求（仅作比对标准）：\n"
-                            f"{visual_brief[:1200]}\n\n"
-                            "判断画面主体、地点、关键物件和氛围是否满足要求。"
+                            f"{visual_brief[:MAX_IMAGE_PROMPT_CHARS]}\n\n"
+                            "判断画面主体、地点、关键物件、时代背景及摄影风格是否满足要求。"
                             "不满足或无法确认时返回 suitable=false。"
                         ),
                     },
@@ -315,9 +316,10 @@ async def generate_image(image_cfg: dict, prompt: str, save_path: Path, size: st
         return None
     base = str(image_cfg["base_url"]).rstrip("/")
     url = f"{base}/images/generations"
+    submitted_prompt = prompt[:MAX_IMAGE_PROMPT_CHARS]
     payload = {
         "model": image_cfg["model"],
-        "prompt": prompt[:3800],
+        "prompt": submitted_prompt,
         "n": 1,
         "size": size or image_cfg.get("size") or "1024x1024",
         "response_format": "b64_json",
@@ -340,7 +342,7 @@ async def generate_image(image_cfg: dict, prompt: str, save_path: Path, size: st
             return ImageResult(
                 url=_media_url(save_path),
                 source={"provider": "image_llm", "model": str(image_cfg.get("model") or "")},
-                usage=_image_usage(data, prompt),
+                usage=_image_usage(data, submitted_prompt),
                 requests=attempt + 1,
                 duration_ms=round((time.perf_counter() - started_at) * 1000),
             )
@@ -447,29 +449,7 @@ async def _generate_case_images(
         if force_generate or not has_asset:
             tasks.append((path, prompt, target, site_label))
 
-    visual_bible = case.get("visual_bible") or {}
-    if isinstance(visual_bible, dict):
-        visual_context = "；".join(
-            f"{key}: {str(value).strip()}"
-            for key, value in visual_bible.items()
-            if str(value).strip()
-        )
-    else:
-        visual_context = str(visual_bible).strip()
-    visual_prefix = (
-        "案件统一视觉设定（必须遵守，所有本案图片视为同一组资料照片）："
-        f"{visual_context[:700]}。"
-        "保持同一地点的建筑、门头、柜台、灯具、家具和主色，不要重新设计场所；"
-        "保持自然纪实摄影；不同记录的时间、天气与物件状态以各自原文为准。"
-        if visual_context
-        else ""
-    )
-    factual_guard = (
-        "画面必须忠于本条记录：不添加未经确认的人物、动作、物证、血迹、损坏或包内物件；"
-        "不添加结论字幕、嫌疑标签、箭头圈选、水印或拼贴界面。"
-        "普通照片采用真实相机质感、自然曝光与合理透视，不用悬疑海报、戏剧舞台光或统一阴雨滤镜。"
-        "关键编号、金额和精确时间以可读的文字记录为准，不依赖生成图片中的小字证明事实。"
-    )
+    visual_context = case_image_context(case)
 
     # 1) 人物肖像：所有出现在人物档案中的角色都需要可用肖像。
     for character in case.get("characters") or []:
@@ -483,7 +463,8 @@ async def _generate_case_images(
         )
         register_target(
             case_dir / f"character_{name}.png",
-            f"{factual_guard}{visual_prefix}用途：人物档案及微信头像。单人日常半身肖像，脸部清晰、头顶留白，适合正方形裁切。{prompt[:1200]}",
+            compose_image_prompt(prompt, visual_context, purpose='人物档案及微信头像',
+                framing='单人日常半身肖像，脸部清晰、头顶留白，适合正方形裁切。'),
             character,
             "",
             bool(character.get("portrait_url")),
@@ -499,8 +480,8 @@ async def _generate_case_images(
     if briefing:
         register_target(
             case_dir / "scene_main.png",
-            f"{factual_guard}{visual_prefix}用途：案发地点资料照片。地点：{case.get('location', '')}。"
-            f"{(case.get('scene_image_prompt') or briefing)[:1500]}。全景或中景，保留空间布局，不重演作案过程。",
+            compose_image_prompt(case.get('scene_image_prompt') or briefing, visual_context,
+                purpose='案发地点资料照片', framing='全景或中景，保留空间布局，不重演作案过程。'),
             None,
             "",
             has_scene_asset,
@@ -520,8 +501,8 @@ async def _generate_case_images(
                 continue
             register_target(
                 case_dir / f"{site_label}_{block.get('id', idx)}.png",
-                f"{factual_guard}{visual_prefix}用途：{site_label}原始记录配图。{description[:1800]}。"
-                "按本记录的拍摄者视角、景别、光线与时刻构图；证物照保持客观，生活照保持随手拍质感。",
+                compose_image_prompt(description, visual_context, purpose=f'{site_label}原始记录配图',
+                    framing='按本记录的拍摄者视角、景别、光线与时刻构图；证物照保持客观，生活照保持随手拍质感。'),
                 block,
                 site_label,
                 bool(metadata.get("image_url")),

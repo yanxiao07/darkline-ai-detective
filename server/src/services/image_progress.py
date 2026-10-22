@@ -1,6 +1,8 @@
 """Merge only media deltas into a current archive; never replay its source facts."""
 from copy import deepcopy
 
+from src.domain.image_brief import case_image_context
+
 
 class ImageArchiveChanged(RuntimeError):
     """The archive was deleted or a newer image job owns its progress."""
@@ -31,6 +33,7 @@ def _block_frame(block: dict):
 def merge_image_fields(current: dict, before: dict, desired: dict) -> set[str]:
     """Mutate current media fields and report generated targets whose source changed."""
     rejected = set()
+    context_changed = case_image_context(current) != case_image_context(before)
     people = {_key(row): row for row in current.get('characters') or []}
     old_people = {_key(row): row for row in before.get('characters') or []}
     portrait_facts = ('name', 'age', 'occupation', 'personality', 'avatar_prompt')
@@ -38,7 +41,7 @@ def merge_image_fields(current: dict, before: dict, desired: dict) -> set[str]:
         old, target = old_people.get(_key(person)), people.get(_key(person))
         if old is None:
             continue
-        if target is None or any(target.get(key) != old.get(key) for key in portrait_facts):
+        if context_changed or target is None or any(target.get(key) != old.get(key) for key in portrait_facts):
             rejected.add('character_' + str(old.get('name', '')))
         else:
             _set_asset(target, old, person, 'portrait_url')
@@ -52,7 +55,7 @@ def merge_image_fields(current: dict, before: dict, desired: dict) -> set[str]:
             continue
         old = old_blocks[key][1]
         target = targets.get(key)
-        if target is None or _block_frame(target[1]) != _block_frame(old):
+        if context_changed or target is None or _block_frame(target[1]) != _block_frame(old):
             rejected.add(f"{site.get('site_type')}_{key[1]}")
             continue
         meta = target[1].setdefault('metadata', {})
@@ -67,8 +70,8 @@ def merge_image_fields(current: dict, before: dict, desired: dict) -> set[str]:
         old = old_scenes[index] if index < len(old_scenes) else {}
         if not scene.get('url') or scene.get('url') == old.get('url'):
             continue
-        facts = ('briefing', 'location', 'scene_image_prompt', 'visual_bible')
-        if any(current.get(key) != before.get(key) for key in facts):
+        facts = ('briefing', 'scene_image_prompt')
+        if context_changed or any(current.get(key) != before.get(key) for key in facts):
             rejected.add('scene_main')
             continue
         if index < len(scenes):
