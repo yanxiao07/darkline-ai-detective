@@ -39,8 +39,12 @@ export function DeductionStage({ scene, onClose }: { scene: DeductionScene; onCl
             {scene.sources.map(clue => (
               <article key={clue.id} className="deduction-source">
                 <div className="deduction-source-meta"><span><SiteIcon siteType={clue.site_type} size={13} />{SITE_LABELS[clue.site_type]}</span><span>{clueLevel(clue)}</span></div>
-                <h3>{clue.title}</h3>
+                <h3 title={clue.title}>{clue.title}</h3>
                 <p>{clue.description}</p>
+                <details className="deduction-source-details">
+                  <summary>阅读全文</summary>
+                  <p>{clue.description}</p>
+                </details>
               </article>
             ))}
           </div>

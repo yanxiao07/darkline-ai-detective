@@ -9,7 +9,7 @@ from pathlib import Path
 
 from src.db.engine import async_session
 from src.services.world_echo_service import WorldEcho, WorldEchoService
-from src.models.case import Case, Clue, SiteContentBlock
+from src.models.case import Case, Clue, Difficulty, SiteContentBlock
 from src.domain.source_records import compile_source_blocks
 
 original_lifespan = app.router.lifespan_context
@@ -27,6 +27,9 @@ async def contact_story_lifespan(application):
                 # The production lifespan only imports seed/cases, never authoring/.
                 candidate = Path(__file__).parents[1] / 'authoring/candidates/hanjiang-proof-v1.json'
                 await store.save_case(db, Case.model_validate_json(candidate.read_bytes()))
+                from tests.deduction_corpus import deduction_corpus_case
+                for difficulty in Difficulty:
+                    await store.save_case(db, await deduction_corpus_case(difficulty))
                 for case_id, name, crime, briefing in [
                     ('test_conspiracy_contact', '陆文远', 'conspiracy', '陆文远在个人回顾展开幕前夜突发心梗离世。'),
                     ('test_missing_contact', '苏婉清', 'missing_person', '苏婉清在台风过境后的清晨失踪，至今下落不明。'),

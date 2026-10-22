@@ -28,8 +28,12 @@
 .deduction-source { width: 100%; max-width: 252px; justify-self: center; padding: 18px; box-sizing: border-box; background: var(--inference-paper); color: var(--inference-ink); border-top: 2px solid var(--inference-brass); box-shadow: 4px 5px 0 #0005; animation: evidence-settle 180ms ease-out both; }
 .deduction-source-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid #242a2b30; color: #565a55; font: 10px/1.5 var(--wb-serif); }
 .deduction-source-meta span { display: inline-flex; align-items: center; gap: 5px; }
-.deduction-source h3 { margin: 12px 0 8px; font: 500 15px/1.6 var(--wb-serif); }
+.deduction-source h3 { margin: 12px 0 8px; font: 500 15px/1.6 var(--wb-serif); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .deduction-source p { margin: 0; font: 11px/1.8 var(--wb-serif); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.deduction-source-details { margin-top: 10px; font: 11px/1.7 var(--wb-serif); overflow-wrap: anywhere; }
+.deduction-source-details summary { cursor: pointer; }
+.deduction-source-details[open] p { display: block; margin-top: 8px; white-space: pre-wrap; }
+.deduction-source:has(.deduction-source-details[open]) { grid-column: 1 / -1; max-width: none; }
 .deduction-threads { display: block; width: 100%; height: 64px; overflow: visible; }
 .deduction-threads path { fill: none; stroke: var(--inference-line); stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-dasharray: 1; animation: evidence-thread 220ms ease-out both; }
 .deduction-threads circle { fill: var(--inference-brass); }
@@ -40,7 +44,7 @@
 .deduction-outcome-kicker { display: flex; justify-content: center; align-items: center; gap: 8px; margin-bottom: 16px; font: 11px/1.6 var(--wb-serif); letter-spacing: .12em; color: var(--inference-brass); }
 .deduction-result { position: relative; padding: 24px 28px; background: var(--inference-paper); color: var(--inference-ink); border-top: 3px solid #9e6258; box-shadow: 6px 7px 0 #0006; animation: evidence-reveal 220ms ease-out both; }
 .deduction-result-level { font: 10px/1.5 var(--wb-serif); color: #844a42; letter-spacing: .12em; }
-.deduction-result h3 { margin: 10px 60px 12px 0; font: 500 23px/1.5 var(--wb-serif); }
+.deduction-result h3 { margin: 10px 60px 12px 0; font: 500 23px/1.5 var(--wb-serif); overflow-wrap: anywhere; }
 .deduction-result p { margin: 0; font: 12px/1.9 var(--wb-serif); white-space: pre-wrap; overflow-wrap: anywhere; }
 .deduction-insight { margin-top: 20px; padding-top: 14px; border-top: 1px solid #242a2b30; }
 .deduction-insight span { display: block; margin-bottom: 6px; color: #844a42; font: 10px var(--wb-serif); }
@@ -74,6 +78,14 @@
   .deduction-result h3 { font-size: 20px; }
   .deduction-stage-footer { margin-top: 24px; }
   .deduction-continue { width: 100%; }
+}
+@media (max-height: 540px) {
+  .deduction-stage { max-height: calc(100dvh - 12px); }
+  .deduction-stage-inner { max-height: calc(100dvh - 14px); padding: 14px 20px; }
+  .deduction-stage-header h2 { margin-top: 4px; font-size: 20px; line-height: 1.3; }
+  .deduction-close { width: 32px; height: 32px; }
+  .deduction-steps { gap: 16px; margin: 8px 0; padding: 8px 0; }
+  .deduction-stage-footer { gap: 8px; margin-top: 8px; padding-top: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .deduction-stage *, .deduction-threads path { animation: none !important; transition: none !important; }
