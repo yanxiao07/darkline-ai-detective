@@ -31,6 +31,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from src.agent.llm_client import build_llm, content_to_text, extract_usage
 from src.agent.generation_policy import is_transient
 from src.agent.generation_draft import GenerationDraft
+from src.agent.json_response import parse_json_response as _parse_json_response
 from src.config import settings
 from src.agent.prompts.case_generation import (
     SYSTEM_SKELETON, USER_SKELETON,
@@ -63,84 +64,6 @@ from src.services.world_echo_service import WorldEcho, WorldEchoService
 # ═══════════════════════════════════════════════
 # JSON 解析工具
 # ═══════════════════════════════════════════════
-
-def _parse_json_response(text: str) -> dict | list:
-    """
-    从 LLM 响应中提取 JSON 对象或数组。
-
-    LLM 的输出可能包含：
-    1. Markdown 代码块 (```json ... ```)
-    2. 纯 JSON 文本
-    3. 格式错误的 JSON（如尾部逗号、缺失引号等）
-
-    使用多重策略解析，最终验证返回类型必须是 dict 或 list。
-    """
-    import re
-    original = text.strip()
-
-    def _validate(result):
-        """验证解析结果必须是 dict 或 list（拒绝纯字符串/数字等）"""
-        if isinstance(result, (dict, list)):
-            return result
-        raise ValueError(f"Parsed JSON is {type(result).__name__}, expected dict or list")
-
-    # 策略1: 去掉 markdown 代码块围栏
-    if original.startswith("```"):
-        lines = original.split("\n")
-        lines = lines[1:]  # 去掉开头的 ```
-        if lines and lines[-1].strip().startswith("```"):
-            lines = lines[:-1]  # 去掉结尾的 ```
-        text = "\n".join(lines).strip()
-    else:
-        text = original
-
-    # 策略2: 直接解析
-    try:
-        return _validate(json.loads(text))
-    except (json.JSONDecodeError, ValueError):
-        pass
-
-    # 策略3: 括号匹配提取（处理 LLM 在 JSON 前后加了额外文本的情况）
-    for opener, closer in [("[", "]"), ("{", "}")]:
-        start = text.find(opener)
-        if start == -1:
-            continue
-        depth = 0
-        in_string = False
-        escape = False
-        for i in range(start, len(text)):
-            c = text[i]
-            if escape:
-                escape = False
-                continue
-            if c == "\\":
-                escape = True
-                continue
-            if c == '"' and not escape:
-                in_string = not in_string
-                continue
-            if in_string:
-                continue
-            if c == opener:
-                depth += 1
-            elif c == closer:
-                depth -= 1
-                if depth == 0:
-                    try:
-                        return _validate(json.loads(text[start:i+1]))
-                    except (json.JSONDecodeError, ValueError):
-                        break
-
-    # 策略4: 正则表达式兜底
-    m = re.search(r'\{[\s\S]*\}', text) or re.search(r'\[[\s\S]*\]', text)
-    if m:
-        try:
-            return _validate(json.loads(m.group()))
-        except (json.JSONDecodeError, ValueError):
-            pass
-
-    raise ValueError(f"Failed to parse JSON from: {original[:300]}...")
-
 
 # ═══════════════════════════════════════════════
 # CaseGenerator — 案件生成流水线

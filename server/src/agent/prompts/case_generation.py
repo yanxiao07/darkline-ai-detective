@@ -338,6 +338,9 @@ SYSTEM_TIME_SOURCES_REPAIR = """你负责修正侦探案卷的时间来源引用
 
 USER_CLUES = """基于以下完整案件信息，生成线索：
 
+只输出一个完整JSON对象，根对象必须同时包含 clues、deductions、questionings、timeline_sources 四个字段。
+clues只是对象内的一个数组，不要单独返回数组，也不要在JSON前后添加说明或代码围栏。
+
 案件：{case_json}
 
 人物：{characters_json}
