@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useInvestigationStore, useUIStore } from '../../stores/investigationStore'
 import { useTutorialStore } from '../../stores/tutorialStore'
 import { api } from '../../services/api'
@@ -297,6 +297,37 @@ function AIAssist() {
   const [hint, setHint] = useState('')
   const [hintError, setHintError] = useState('')
   const [hintLoading, setHintLoading] = useState(false)
+  const [informant, setInformant] = useState<Awaited<ReturnType<typeof api.getInformant>> | null>(null)
+  const [profileError, setProfileError] = useState('')
+  const [profileReload, setProfileReload] = useState(0)
+  const profileVersion = useRef(0)
+  const currentProfile = useRef('')
+  const name = informant?.name || '线人'
+  const profileReady = !!informant && !profileError
+
+  useEffect(() => {
+    let disposed = false
+    let request = 0
+    const refresh = async () => {
+      const attempt = ++request
+      try {
+        const profile = await api.getInformant()
+        if (disposed || attempt !== request) return
+        const identity = JSON.stringify(profile)
+        if (identity !== currentProfile.current) {
+          profileVersion.current++
+          currentProfile.current = identity
+          setAnswer('')
+        }
+        setInformant(profile); setProfileError('')
+      } catch {
+        if (!disposed && attempt === request) setProfileError('线人配置暂时无法读取，请重试。')
+      }
+    }
+    void refresh()
+    window.addEventListener('focus', refresh)
+    return () => { disposed = true; window.removeEventListener('focus', refresh) }
+  }, [profileReload])
   const isCurrent = () => {
     const current = useInvestigationStore.getState()
     return current.investigationId === investigationId && current.phase !== 'case_closed'
@@ -322,27 +353,28 @@ function AIAssist() {
 
   const handleAsk = async (q?: string) => {
     const qText = q || question
-    if (!qText.trim() || !investigationId) return
+    if (!qText.trim() || !investigationId || !profileReady || loading) return
+    const version = profileVersion.current
     setLoading(true)
     setAnswer('')
     try {
       const res = await api.assistPlayer(investigationId, qText.trim())
-      if (!isCurrent()) return
+      if (!isCurrent() || version !== profileVersion.current) return
       setAnswer(res.answer)
     } catch {
-      setAnswer('老鬼不在，回头再来找。')
-    }
-    setLoading(false)
+      if (isCurrent() && version === profileVersion.current) setAnswer(`${name}暂时未能回复，请稍后重试。`)
+    } finally { setLoading(false) }
   }
 
   const handleAnalyze = async () => {
-    if (!investigationId) return
+    if (!investigationId || !profileReady) return
+    const version = profileVersion.current
     setAnalyzeLoading(true)
     try {
       const result = await api.analyzeConnections(investigationId)
-      if (!isCurrent()) return
+      if (!isCurrent() || version !== profileVersion.current) return
       setAnswer(
-        '老鬼翻了翻他的消息本...\n\n' +
+        `${name}整理了已有线索...\n\n` +
         result.summary +
         '\n\n' +
         result.groups.map((g: { theme: string; explanation: string; clue_ids: string[] }) =>
@@ -366,9 +398,8 @@ function AIAssist() {
         })
       }
     } catch {
-      setAnswer('老鬼说他今天不方便...回头再试。')
-    }
-    setAnalyzeLoading(false)
+      if (isCurrent() && version === profileVersion.current) setAnswer(`${name}暂时未能整理线索，请稍后重试。`)
+    } finally { setAnalyzeLoading(false) }
   }
 
   const handleParallelBriefing = async () => {
@@ -408,19 +439,22 @@ function AIAssist() {
         {hintError && <p role="alert">{hintError}</p>}
       </section>
       <div className="dt-assist-contact">
-        <div className="dt-assist-avatar">OG</div>
+        <div className="dt-assist-avatar" aria-hidden="true">{Array.from(name).slice(0, 2).join('')}</div>
         <div className="dt-person-main">
-          <div className="dt-person-name">线人 · 老鬼</div>
-          <div className="dt-person-sub">情报贩子，消息不一定可靠</div>
+          <div className="dt-person-name">{informant ? `线人 · ${name}` : '正在读取线人配置...'}</div>
+          <div className="dt-person-sub" title={informant?.personality}>{informant?.personality}</div>
         </div>
       </div>
+      {profileError && <div role="alert" className="dt-sidebar-empty">{profileError}
+        <button type="button" className="wb-button" onClick={() => { setProfileError(''); setProfileReload(value => value + 1) }}>重新读取线人配置</button>
+      </div>}
 
       <div className="dt-quick-list">
         <div className="dt-sidebar-section-head">
-          <span>找老鬼打听</span>
+          <span>找{name}打听</span>
         </div>
         {quickQuestions.map((q, i) => (
-          <button key={i} type="button" className="dt-quick-question" onClick={() => handleAsk(q)}>
+          <button key={i} type="button" className="dt-quick-question" disabled={!profileReady || loading} onClick={() => handleAsk(q)}>
             <Icons.message size={13} />
             <span>{q}</span>
           </button>
@@ -430,12 +464,12 @@ function AIAssist() {
       <div className="dt-assist-input-row">
         <input
           className="dt-assist-input"
-          placeholder="想问老鬼什么..."
+          placeholder={`想问${name}什么...`}
           value={question}
           onChange={e => setQuestion(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') handleAsk() }}
         />
-        <button className="dt-assist-send" onClick={() => handleAsk()} disabled={loading}>
+        <button className="dt-assist-send" onClick={() => handleAsk()} disabled={loading || !profileReady}>
           {loading ? '...' : <><Icons.send size={13} />打听</>}
         </button>
       </div>
@@ -445,8 +479,8 @@ function AIAssist() {
       </button>
 
       {discoveredClueIds.length >= 3 && (
-        <button className="dt-assist-analyze" onClick={handleAnalyze} disabled={analyzeLoading}>
-          {analyzeLoading ? '老鬼在查...' : <><Icons.brain size={14} />让老鬼理一理线索</>}
+        <button className="dt-assist-analyze" onClick={handleAnalyze} disabled={analyzeLoading || !profileReady}>
+          {analyzeLoading ? `${name}在查...` : <><Icons.brain size={14} />让{name}理一理线索</>}
         </button>
       )}
 
@@ -456,8 +490,8 @@ function AIAssist() {
       ) : (
         <div className="dt-sidebar-empty dt-assist-empty">
           <Icons.eye size={30} strokeWidth={1.5} />
-          <strong>老鬼的消息铺子</strong>
-          <span>打听情报、理线索、找破绽，但他的话不一定靠谱。</span>
+          <strong>{name}的消息铺子</strong>
+          <span>打听情报、理线索、找破绽。线人意见仍需回到原始记录核对。</span>
         </div>
       )}
     </div>

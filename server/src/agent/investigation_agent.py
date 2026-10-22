@@ -134,7 +134,7 @@ class InvestigationAgent:
             briefing=case.briefing,
             discovered_json=json.dumps([
                 {"id": clue.id, "title": clue.title, "tags": player_clue(clue)["tags"],
-                 "site_type": clue.site_type.value, "description": clue.description[:100]}
+                 "site_type": clue.site_type.value, "description": player_clue(clue)['description'][:100]}
                 for clue in discovered
             ], ensure_ascii=False),
         )

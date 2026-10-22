@@ -19,6 +19,7 @@ def test_player_helpers_send_only_visible_facts_to_the_model(monkeypatch, operat
     case.solution.motive = "PRIVATE_SOLUTION_MOTIVE"
     case.clues[0].tags = ["financial", "red_herring"]
     case.clues[0].connects_to_clue_ids = ["PRIVATE_RECIPE_REFERENCE"]
+    case.clues[0].description += '\nimage_description=PRIVATE_INLINE_PROMPT'
     case.clues[0].prerequisite_clue_ids = ["PRIVATE_PREREQUISITE"]
     case.clues[3].description = "UNDISCOVERED_EVIDENCE"
     requests = []

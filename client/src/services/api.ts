@@ -180,7 +180,7 @@ export const api = {
   // AI 角色对话 & 证据分析
   // ══════════════════════════════
 
-  /** 线人·老鬼 — 回答玩家问题 */
+  /** 当前配置的线人 — 回答玩家问题 */
   assistPlayer: (invId: string, question: string) =>
     request<{ answer: string }>(
       `/investigations/${invId}/assist?question=${encodeURIComponent(question)}`,
@@ -235,6 +235,8 @@ export const api = {
       api_key: string;
     };
   }>('/settings'),
+
+  getInformant: () => request<{ name: string; personality: string; reliability: number }>('/settings/informant'),
 
   updateSettings: (data: object) => request<{ success: boolean }>('/settings', {
     method: 'PUT', body: JSON.stringify(data),
