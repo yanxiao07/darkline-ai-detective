@@ -31,7 +31,8 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from src.agent.llm_client import build_llm, content_to_text, extract_usage
 from src.agent.generation_policy import is_transient
 from src.agent.generation_draft import GenerationDraft
-from src.agent.json_response import parse_json_response as _parse_json_response
+from src.agent.json_response import (parse_json_response as _parse_json_response,
+    ModelJSONError, repair_redundant_closers)
 from src.config import settings
 from src.agent.prompts.case_generation import (
     SYSTEM_SKELETON, USER_SKELETON,
@@ -119,6 +120,23 @@ class CaseGenerator:
         if review['approved'] is not True or review['issues']:
             raise CaseValidationError(['story review rejected the case; see private generation diagnostics'])
         return review
+
+    def _parse_clue_json(self, raw: str, stage: str):
+        try:
+            return _parse_json_response(raw)
+        except ModelJSONError as error:
+            repaired = repair_redundant_closers(raw) if error.reason == 'invalid_json' else None
+            if repaired is None:
+                raise
+        record = {'stage': stage, 'removed_closers': len(raw) - len(repaired),
+                  'sha256': rejected_output(stage, raw)['sha256']}
+        self.json_repairs = [*self.json_repairs, record][-2:]
+        if run := getattr(self, 'run_context', None):
+            run.record['json_repairs'] = self.json_repairs
+            run.save()
+        logging.getLogger(__name__).info(json.dumps({'event': 'generation.json_syntax_repaired',
+            'run_id': getattr(self, 'run_id', None), **record}))
+        return _parse_json_response(repaired)
 
     @staticmethod
     def _stage_budget(stage: str, difficulty: Difficulty) -> int:
@@ -327,6 +345,7 @@ class CaseGenerator:
         run = getattr(self, 'run_context', None)
         self.stage_usage = list(run.record['usage']) if run else []
         self.rejected_outputs = list(run.record.get('rejected_outputs', []))[-2:] if run else []
+        self.json_repairs = list(run.record.get('json_repairs', []))[-2:] if run else []
         if run and run.record['draft'] is not None:
             draft = GenerationDraft.model_validate(run.record['draft'])
         else:
@@ -569,7 +588,7 @@ class CaseGenerator:
                 stage='clues' if draft_attempt == 0 else 'clues:retry',
             )
             try:
-                parsed_clues = _parse_json_response(raw_clues)
+                parsed_clues = self._parse_clue_json(raw_clues, 'clues' if draft_attempt == 0 else 'clues:retry')
                 self._check_identity(parsed_clues)
                 if not isinstance(parsed_clues, dict) or not isinstance(parsed_clues.get('clues'), list):
                     raise CaseValidationError(['clues stage must return a JSON object containing a clues array'])

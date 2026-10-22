@@ -235,7 +235,8 @@ class CaseGenerationWorkflow:
         if self.journal:
             try:
                 self.journal.write(run_id, {**result,
-                    'rejected_outputs': getattr(self.generator, 'rejected_outputs', [])},
+                    'rejected_outputs': getattr(self.generator, 'rejected_outputs', []),
+                    'json_repairs': getattr(self.generator, 'json_repairs', [])},
                     getattr(self.generator, 'provenance_draft', None))
             except Exception:
                 logging.getLogger(__name__).warning(json.dumps({'event': 'generation.journal_unavailable', 'run_id': run_id}))

@@ -63,3 +63,20 @@ def test_truncated_clues_fail_boundedly_before_websites():
         asyncio.run(generator.generate_case(Difficulty.EASY))
     assert calls.count('clues') == calls.count('clues:retry') == 1
     assert not any(stage.startswith('site:') for stage in calls)
+
+
+def test_redundant_questioning_closer_does_not_require_a_model_rewrite():
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+    async def extra_closer(system, user, **kwargs):
+        response = await original(system, user, **kwargs)
+        if kwargs.get('stage', '').startswith('clues'):
+            marker = '"timeline_sources":'
+            start = response.index(marker)
+            response = response[:start].rstrip().removesuffix(',') + '], ' + response[start:]
+        return response
+    generator._agenerate = extra_closer
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert case.questionings and case.deductions
+    assert calls.count('clues') == 1 and 'clues:retry' not in calls
+    assert generator.json_repairs[0]['removed_closers'] == 1

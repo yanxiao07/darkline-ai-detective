@@ -49,6 +49,8 @@ class GenerationJournal:
         ]}
         record.update(run_id=run_id, recorded_at=datetime.now(timezone.utc).isoformat(),
                       case_id=case.id if case else None)
+        if state.get('json_repairs'):
+            record['json_repairs'] = state['json_repairs'][-2:]
         # Only structured validation issues and generated source context are kept.
         # Provider exception text may contain URLs or credentials; never persist it.
         if state.get('stage') == 'failed' and source_draft:

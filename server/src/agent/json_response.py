@@ -9,6 +9,45 @@ class ModelJSONError(ValueError):
         super().__init__('model_output_json:' + reason)
 
 
+def repair_redundant_closers(text: str) -> str | None:
+    """Remove at most two mismatched closers from an otherwise complete root.
+
+    Never insert delimiters, recover truncated content or change string tokens.
+    The caller still must validate the entire repaired object against its domain.
+    """
+    stack = []
+    quoted = escaped = False
+    removed = []
+    for index, char in enumerate(text):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char in '[{':
+            stack.append(']' if char == '[' else '}')
+        elif char in ']}':
+            if stack and stack[-1] == char:
+                stack.pop()
+            else:
+                removed.append(index)
+                if len(removed) > 2:
+                    return None
+    if not removed or stack or quoted:
+        return None
+    positions = set(removed)
+    repaired = ''.join(char for index, char in enumerate(text) if index not in positions)
+    try:
+        value = json.loads(repaired)
+    except json.JSONDecodeError:
+        return None
+    return repaired if isinstance(value, (dict, list)) else None
+
+
 def parse_json_response(text: str) -> dict | list:
     text = text.strip()
     def container(value):
