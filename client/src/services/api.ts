@@ -32,8 +32,11 @@ function apiErrorText(raw: string, status: number): string {
       if ('run_id' in detail && typeof detail.run_id === 'string') {
         const sourceFailure = 'failed_step' in detail && detail.failed_step === 'timeline_sources';
         const validationFailure = 'stage' in detail && detail.stage === 'validating';
+        const code = 'failure_code' in detail ? detail.failure_code : null;
+        const formatReason = code === 'clue_output_incomplete' ? '线索草稿的 JSON 不完整'
+          : code === 'clue_output_format' ? '线索草稿格式不符合约定' : null;
         const reason = validationFailure
-          ? `${sourceFailure ? '时间来源校验未通过' : '案件资料未通过完整性校验'}，本次未发布案件。`
+          ? `${formatReason || (sourceFailure ? '时间来源校验未通过' : '案件资料未通过完整性校验')}，本次未发布案件。`
           : '案件生成暂未完成，请检查服务后重试。';
         return `${reason} 诊断编号：${detail.run_id.slice(0, 64)}`;
       }

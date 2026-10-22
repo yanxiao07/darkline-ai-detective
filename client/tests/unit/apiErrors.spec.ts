@@ -16,6 +16,21 @@ test('existing ordinary API errors retain their human-readable message', async (
   await expect(api.generateCase('easy')).rejects.toThrow('只能附带已记录证据。')
 })
 
+for (const [code, expected] of [
+  ['clue_output_incomplete', '线索草稿的 JSON 不完整'],
+  ['clue_output_format', '线索草稿格式不符合约定'],
+  ['PRIVATE_AUTHOR', '案件资料未通过完整性校验'],
+]) {
+  test(`generation failure code ${code} maps to fixed safe copy`, async () => {
+    globalThis.fetch = async () => new Response(JSON.stringify({ detail: {
+      stage: 'validating', failed_step: 'clues:retry', run_id: 'abc123',
+      failure_code: code, message: 'PRIVATE_AUTHOR', rejected_outputs: ['PRIVATE_AUTHOR'],
+    } }), { status: 502 })
+    await expect(api.generateCase('hard', 'fraud')).rejects.toThrow(expected)
+    await expect(api.generateCase('hard', 'fraud')).rejects.not.toThrow('PRIVATE_AUTHOR')
+  })
+}
+
 test('validation details never print the rejected input value', async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ detail: [
     { msg: '参数不能为空', input: 'PRIVATE_INPUT' },

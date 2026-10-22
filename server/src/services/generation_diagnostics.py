@@ -6,6 +6,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+def public_failure_code(state: dict) -> str | None:
+    """Expose a fixed category, never the generated content in validation issues."""
+    if state.get('failed_step') not in {'clues', 'clues:retry'}:
+        return None
+    issues = state.get('validation_issues') or []
+    if 'model_output_json:incomplete_json' in issues:
+        return 'clue_output_incomplete'
+    if any(issue in issues for issue in (
+        'model_output_json:invalid_json', 'model_output_json:unexpected_scalar',
+        'clues stage must return a JSON object containing a clues array',
+    )):
+        return 'clue_output_format'
+    return None
+
+
 def safe_finish_reason(value) -> str:
     return value if isinstance(value, str) and value in {'stop', 'length', 'content_filter', 'tool_calls', 'function_call'} else 'unknown'
 

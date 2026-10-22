@@ -14,6 +14,7 @@
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.ext.asyncio import AsyncSession
+from src.services.generation_diagnostics import public_failure_code
 
 from src.db.engine import get_db
 from src.domain.player_visibility import player_case, player_character, player_image_generation
@@ -95,11 +96,13 @@ async def generate_case(req: GenerateCaseRequest, db: AsyncSession = Depends(get
     except OSError:
         raise HTTPException(status_code=503, detail='无法保存生成运行记录，请检查本地数据目录。') from None
     if state.get("stage") != GenerationStage.COMPLETED or not state.get("case"):
+        failure_code = public_failure_code(state)
         raise HTTPException(
             status_code=502,
             detail={
                 "stage": str(state.get("failed_stage", GenerationStage.GENERATING)),
                 "message": "案件生成未完成，请根据运行记录检查失败阶段。",
+                **({'failure_code': failure_code} if failure_code else {}),
                 **{key: state[key] for key in ['run_id', 'failed_step', 'usage'] if state.get(key) is not None},
             },
         )

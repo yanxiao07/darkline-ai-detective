@@ -77,6 +77,25 @@ def test_generate_route_does_not_expose_provider_credentials(monkeypatch):
     assert caught.value.detail['run_id'] == 'a' * 32
 
 
+@pytest.mark.parametrize('step, issues, code', [
+    ('clues:retry', ['model_output_json:incomplete_json'], 'clue_output_incomplete'),
+    ('clues:retry', ['model_output_json:invalid_json'], 'clue_output_format'),
+    ('clues', ['clues stage must return a JSON object containing a clues array'], 'clue_output_format'),
+    ('clues:retry', ['clue C1 evidence_basis is missing: PRIVATE_AUTHOR'], None),
+    ('characters', ['model_output_json:incomplete_json'], None),
+])
+def test_generation_failure_exposes_only_allowlisted_format_code(monkeypatch, step, issues, code):
+    workflow = StubWorkflow({'stage': GenerationStage.FAILED, 'failed_stage': GenerationStage.VALIDATING,
+        'run_id': 'a' * 32, 'failed_step': step, 'validation_issues': issues,
+        'rejected_outputs': [{'text': 'PRIVATE_AUTHOR'}]})
+    monkeypatch.setattr(cases_route, 'build_case_generation_workflow', lambda: workflow)
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(cases_route.generate_case(GenerateCaseRequest(difficulty=Difficulty.EASY), object()))
+    assert caught.value.detail.get('failure_code') == code
+    assert 'validation_issues' not in caught.value.detail
+    assert 'PRIVATE_AUTHOR' not in json.dumps(caught.value.detail)
+
+
 def test_generation_status_http_contract_keeps_author_artifacts_private(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
