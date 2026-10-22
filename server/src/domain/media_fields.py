@@ -17,6 +17,8 @@ def separate_media_fields(text: str, metadata: dict | None = None, *, strict: bo
     New authoring rejects conflicting/incomplete controls. Historical player views
     redact recognized private lines without changing the stored source document.
     """
+    if not isinstance(text, str) or (metadata is not None and not isinstance(metadata, dict)):
+        raise ValueError('media_fields: source text and metadata have invalid types')
     result = deepcopy(metadata or {})
     readable = []
     separated = False

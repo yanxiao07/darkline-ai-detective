@@ -318,7 +318,7 @@ SYSTEM_CLUES = """你是一位悬疑推理游戏设计师。基于案件信息�
 - source_metadata 必须是只含字符串/数字/布尔值的对象，存放同一记录的展示信息：email 使用 sender/recipient/timestamp；chat 使用 account_owner/participants/start_date/last_time，朋友圈另加 has_moments=true、sender_0；social 使用 author/timestamp；news 使用 reporter/source/timestamp；police_db 使用 officer/department/timestamp；bank 使用 account_name/account_number。未载明的值省略，不随意补时间、金额或主体。
 - 微信私聊 description 每行写“人物姓名：消息”，群聊同样带真实发言者姓名。朋友圈正文第一行作者姓名，第二行动态，source_metadata 的 participants 和 sender_0 同作者。
 - 银行 description 每行按“日期、交易类型、对方账户、对方户名、金额、余额、摘要”七列写，用制表符分隔。未知值用“-”，不得为填表编造金额、日期或余额。其他记录直接写真实资料正文，保留原始不确定措辞。
-- 可为确实有配图的记录设置 has_image/has_photo=true 和 image_description。摄影提示词只描述本条正文已知的可见事实和拍摄角度、光线、材质，不从隐藏真相补画犯罪过程，精确数字另有正文支撑。
+- 可为确实有配图的记录在 source_metadata 对象内设置 has_image/has_photo=true 和 image_description；这些是独立 JSON 字段，禁止把 has_image=true、image_description=提示词等控制行写进 description。摄影提示词只描述本条正文已知的可见事实和拍摄角度、光线、材质，不从隐藏真相补画犯罪过程，精确数字另有正文支撑。
 - source_metadata 不允许填写 role_in_case、analysis、supports_truth、world_echo、referenced_case_id 或图片URL；事实来源不携带作者答案，历史彩蛋由程序另行编排。
 
 ## supports_truth 字段契约
@@ -372,6 +372,7 @@ SYSTEM_SITE_CONTENT = """你是一位前端内容设计师。基于给定的线�
 - 不用噪音、配图或好友评论补出新的关键证据。人物已故或失联时，只能保留其对应时段的历史记录，不能替其发布调查开始后的新消息。
 
 ## 配图提示词的事实和摄影要求
+- has_image、has_photo、image_description、image_descriptions 必须只放在内容块的 metadata 对象中，禁止混入 raw_content、title 或其他玩家可读文字。raw_content 只写真实站点正文，不附加字段赋值、生图说明或摄影指令。
 - image_description 是实际发送给生图模型的摄影提示词，需100-220字。写清图片用途（生活照/聊天附件/现场资料/证物照）、可见主体数量、位置与外观、拍摄角度和景别、符合记录时刻的自然光、背景布局与材质。
 - 先列记录明确存在的可见事实，再描述摄影，不为了画面精彩补写人物、动作、污迹、损伤、天气或包内物件。闭合容器的内容不可见，监控只呈现其视角能拍到的部分。
 - 同一人物外貌与同一地点的固定陈设应保持一致；跨时刻照片按各自记录改变光线和物件状态，不统一套用悬疑滤镜。头像使用生前日常照片，不用角色身份、秘密或作案工具暗示真凶。

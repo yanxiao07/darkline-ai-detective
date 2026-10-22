@@ -56,6 +56,7 @@ from src.domain.case_identity import historical_name_issues, unused_character_na
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
 from src.domain.timeline_sources import timeline_source_issues
 from src.domain.source_records import compile_source_blocks, is_unrelated_noise
+from src.domain.media_fields import separate_media_fields
 from src.domain.generated_investigation import questioning_issues
 from src.domain.evidence_basis import bind_evidence_basis, evidence_basis_issues
 from src.services.case_memory_service import CaseMemoryService
@@ -1060,11 +1061,12 @@ class CaseGenerator:
                 participants = source_metadata.get('participants')
                 if isinstance(participants, list) and all(isinstance(name, str) for name in participants):
                     source_metadata = {**source_metadata, 'participants': ', '.join(participants)}
+            description, source_metadata = separate_media_fields(d.get('description', ''), source_metadata)
             clues.append(Clue(
                 site_type=site_type,
                 content_type=d.get("content_type", ""),
                 title=d.get("title", ""),
-                description=d.get("description", ""),
+                description=description,
                 source_metadata=source_metadata,
                 analysis=d.get("analysis", ""),
                 tags=d.get("tags", []),
@@ -1260,10 +1262,12 @@ class CaseGenerator:
                 tier = result_raw.get("tier", 2)
                 if isinstance(tier, bool) or tier not in (2, 3, '2', '3'):
                     raise ValueError("tier must be 2 or 3")
+                description, source_metadata = separate_media_fields(
+                    result_raw.get('description', ''), result_raw.get('source_metadata', {}))
                 result = Clue(
                     site_type=SiteType(next((s.value for s in SiteType if s.value == result_raw.get("site_type")), "police_db")),
                     content_type="deduction", title=title,
-                    description=result_raw.get("description", ""), analysis=result_raw.get("analysis", ""),
+                    description=description, source_metadata=source_metadata, analysis=result_raw.get("analysis", ""),
                     tags=result_raw.get("tags", []), is_red_herring=bool(result_raw.get("is_red_herring", False)),
                     difficulty_to_find="hidden", tier=int(tier),
                     supports_truth=CaseGenerator._normalize_truth_targets(result_raw.get("supports_truth"), allow_tag_fallback=False),
@@ -1462,9 +1466,10 @@ class CaseGenerator:
                 metadata = {key: str(value).lower() if isinstance(value, bool) else str(value)
                             for key, value in raw_metadata.items() if isinstance(value, (str, int, float, bool))
                             and key not in {'image_url', 'image_source', 'portrait_url'}}
+                raw_content, metadata = separate_media_fields(block_data.get('raw_content', ''), metadata)
                 blocks.append(SiteContentBlock(
                     block_type=block_data.get('block_type', 'noise'), title=block_data.get('title', ''),
-                    raw_content=block_data.get('raw_content', ''), linked_clue_ids=[], metadata=metadata))
+                    raw_content=raw_content, linked_clue_ids=[], metadata=metadata))
             random.SystemRandom().shuffle(blocks)
             # Historical facts never enter the model's current-story context.
             for echo in (world_echoes or [])[:2]:
