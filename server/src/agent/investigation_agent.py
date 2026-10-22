@@ -96,6 +96,7 @@ class InvestigationAgent:
                             question: str) -> str:
         discovered = [clue for clue in case.clues if clue.id in discovered_clue_ids]
         informant = get_informant_config()
+        informant_name = informant.get("name", "老鬼")
         base_reliability = informant.get("reliability", 0.7)
         if len(discovered) < 5:
             reliability_note = "Information is sparse; phrase guesses as uncertain."
@@ -107,11 +108,12 @@ class InvestigationAgent:
             reliability_note = "Give a partial read and keep uncertainty visible."
             effective = base_reliability
         system = SYSTEM_ASSIST.format(
-            informant_name=informant.get("name", "Old Ghost"),
+            informant_name=informant_name,
             informant_personality=informant.get("personality", "guarded"),
             reliability=f"{effective:.2f}",
         )
         user = USER_ASSIST.format(
+            informant_name=informant_name,
             briefing=case.briefing,
             total_discovered=len(discovered),
             total_clues=len(case.clues),

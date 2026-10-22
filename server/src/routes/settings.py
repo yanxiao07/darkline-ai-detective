@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from langchain_core.messages import HumanMessage
 from src.agent.llm_client import build_llm_from_config, content_to_text, normalize_base_url
-from src.config import settings
+from src.config import get_informant_config, settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -142,6 +142,12 @@ async def discover_models(req: LLMSettings):
         raise HTTPException(status_code=502, detail='无法读取模型列表，仍可手动填写模型 ID。') from None
 
 # ── API ──
+
+@router.get("/informant", response_model=InformantSettings)
+async def read_informant():
+    """Expose the current persona without loading model or image credentials."""
+    return InformantSettings(**get_informant_config())
+
 
 @router.get("")
 async def read_settings():
