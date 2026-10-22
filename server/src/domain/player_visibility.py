@@ -4,6 +4,7 @@ import re
 from src.models.case import Case, Character, CharacterRole, Clue, Deduction, SimulatedSite, SiteContentBlock
 from src.models.investigation import InvestigationPhase, InvestigationProgress
 from src.domain.character_availability import contact_unavailable_reason
+from src.domain.media_fields import readable_media_text, separate_media_fields
 
 
 INTERNAL_CLUE_TAGS = {
@@ -32,6 +33,7 @@ def player_clue(clue: Clue, *, discovered: bool = True) -> dict:
     })
     return {
         **data,
+        "description": readable_media_text(clue.description),
         "analysis": clue.analysis if discovered else "",
         "tags": [tag for tag in clue.tags if tag.strip().lower() not in INTERNAL_CLUE_TAGS],
         "discovered": discovered,
@@ -137,7 +139,7 @@ def player_site(case: Case, site: SimulatedSite) -> SimulatedSite:
             ))
     public_blocks = []
     for block in blocks:
-        metadata = deepcopy(block.metadata)
+        raw_content, metadata = separate_media_fields(block.raw_content, block.metadata, strict=False)
         descriptions = metadata.get('image_descriptions')
         if metadata.get('image_description') or descriptions or metadata.get('image_url'):
             metadata.setdefault('has_image', 'true')
@@ -145,5 +147,5 @@ def player_site(case: Case, site: SimulatedSite) -> SimulatedSite:
             metadata['image_count'] = str(min(9, len([item for item in re.split(r'\|\||\n', descriptions) if item.strip()])))
         for field in PRIVATE_IMAGE_FIELDS:
             metadata.pop(field, None)
-        public_blocks.append(block.model_copy(deep=True, update={'metadata': metadata}))
+        public_blocks.append(block.model_copy(deep=True, update={'metadata': metadata, 'raw_content': raw_content}))
     return site.model_copy(update={"content_blocks": public_blocks})
