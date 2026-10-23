@@ -29,6 +29,8 @@ async def contact_story_lifespan(application):
                 await store.save_case(db, Case.model_validate_json(candidate.read_bytes()))
                 reef = Path(__file__).parents[1] / 'authoring/candidates/reef-proof-v1.json'
                 await store.save_case(db, Case.model_validate_json(reef.read_bytes()))
+                clock = Path(__file__).parents[1] / 'authoring/candidates/clock-proof-v1.json'
+                await store.save_case(db, Case.model_validate_json(clock.read_bytes()))
                 from tests.deduction_corpus import deduction_corpus_case
                 for difficulty in Difficulty:
                     await store.save_case(db, await deduction_corpus_case(difficulty))
