@@ -39,6 +39,7 @@ def test_new_instance_resumes_only_unfinished_stages_and_preserves_ids_and_cost(
     assert [c.id for c in result['case'].clues] == ids
     assert result['case'].deductions[0].evidence_basis.model_dump() == record['draft']['deductions'][0]['evidence_basis']
     assert result['case'].questionings[0].evidence_basis.model_dump() == record['draft']['questionings'][0]['evidence_basis']
+    assert [claim.model_dump() for claim in result['case'].solution.verdict_claims] == record['draft']['verdict_claims']
     assert result['case'].generation_usage['totals']['total_tokens'] == 90
     with pytest.raises(GenerationRunConflict):
         asyncio.run(runner2.run(difficulty=Difficulty.EASY, run_id=first['run_id'], resume=True))
@@ -78,6 +79,26 @@ def test_resume_refuses_incompatible_inputs_before_any_model_call(tmp_path, chan
     if change != 'difficulty': setattr(runner2.run_store, change, 'changed')
     with pytest.raises(GenerationRunConflict):
         asyncio.run(runner2.run(difficulty=difficulty, run_id=first['run_id'], resume=True))
+    assert calls == []
+
+
+@pytest.mark.parametrize('change', ['missing', 'id', 'title', 'category'])
+def test_resume_refuses_uncompiled_verdict_metadata_before_model_calls(tmp_path, change):
+    runner, _, _ = workflow(tmp_path, fail_stage='validate')
+    first = asyncio.run(runner.run(difficulty=Difficulty.EASY))
+    path = tmp_path / f"{first['run_id']}.json"
+    record = json.loads(path.read_text(encoding='utf-8'))
+    if change == 'missing':
+        record['draft']['verdict_claims'] = []
+    elif change == 'category':
+        record['draft']['verdict_claims'][0] = record['draft']['verdict_claims'][1]
+    else:
+        record['draft']['verdict_claims'][0][change] = 'uncompiled metadata'
+    path.write_text(json.dumps(record), encoding='utf-8')
+    runner2, _, calls = workflow(tmp_path)
+    result = asyncio.run(runner2.run(difficulty=Difficulty.EASY, run_id=first['run_id'], resume=True))
+    assert result['stage'] == GenerationStage.FAILED
+    assert 'neutral metadata' in result['error']
     assert calls == []
 
 
