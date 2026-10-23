@@ -4,7 +4,7 @@ import random
 
 from src.models.case import (
     Case, Character, Clue, CrimeType, Deduction, Difficulty, Questioning,
-    SimulatedSite, TimelineEvent,
+    SimulatedSite, TimelineEvent, VerdictClaim,
 )
 from src.services.world_echo_service import WorldEcho
 
@@ -24,6 +24,7 @@ class GenerationDraft(BaseModel):
     clues: list[Clue] = Field(default_factory=list)
     deductions: list[Deduction] = Field(default_factory=list)
     questionings: list[Questioning] = Field(default_factory=list)
+    verdict_claims: list[VerdictClaim] = Field(default_factory=list)
     provenance: dict | None = None
     sites: list[SimulatedSite] = Field(default_factory=list)
     review: dict = Field(default_factory=dict)

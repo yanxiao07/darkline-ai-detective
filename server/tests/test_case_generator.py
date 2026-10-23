@@ -45,7 +45,12 @@ def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
                 'response': '这段补充证词在核对资料之后才取得，原来的收款说法需要修正。',
                 'result': {'title': '隐藏补充证词', 'description': '收款用途需要按记录重新核对。',
                     'site_type': 'email', 'tier': 2, 'supports_truth': ['method']}}],
-                'timeline_sources': [{'event_key': 'event_001', 'source_title': base[0]['title'], 'source_excerpt': source_quote}]}))
+                'timeline_sources': [{'event_key': 'event_001', 'source_title': base[0]['title'], 'source_excerpt': source_quote}],
+                'verdict_claims': [
+                    {'category': 'identity', 'evidence_sets': [[base[0]['title'], base[1]['title']]]},
+                    {'category': 'opportunity', 'evidence_sets': [['隐藏推理结论']]},
+                    {'category': 'result', 'evidence_sets': [['隐藏补充证词']]},
+                ]}))
         if stage.startswith("site:"):
             site_prompts.append(user)
             return '[{"block_type":"noise","title":"日常记录","raw_content":"背景","linked_clue_ids":[]}]'

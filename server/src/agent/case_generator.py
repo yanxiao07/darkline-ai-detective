@@ -59,6 +59,7 @@ from src.domain.source_records import compile_source_blocks, is_unrelated_noise
 from src.domain.media_fields import separate_media_fields
 from src.domain.generated_investigation import questioning_issues
 from src.domain.evidence_basis import bind_evidence_basis, evidence_basis_issues
+from src.domain.verdict_rules import bind_verdict_claims, CLAIM_TITLES
 from src.services.case_memory_service import CaseMemoryService
 from src.services.world_echo_service import WorldEcho, WorldEchoService
 from src.services.generation_diagnostics import rejected_output, safe_finish_reason
@@ -359,6 +360,11 @@ class CaseGenerator:
         self.provenance_draft = draft.provenance
         self._reserved_names = draft.previous.get('forbidden_names', [])
         self._name_pool = draft.previous.get('name_candidates', [])
+        if run and 'clues' in run.record['completed_stages']:
+            if len(draft.verdict_claims) != 3 or any(
+                    claim.id != claim.category or claim.title != CLAIM_TITLES[claim.category]
+                    for claim in draft.verdict_claims):
+                raise CaseValidationError(['checkpoint verdict_claims must retain compiled neutral metadata'])
         if run and run.record['execution'] > 1 and getattr(self, 'memory_service', None):
             current_names = self.memory_service.reserved_character_names(
                 exclude_case_id=draft.case.id if draft.case else None)
@@ -610,6 +616,7 @@ class CaseGenerator:
                 issues.extend(questioning_issues(clues, deductions, questionings))
                 if issues:
                     raise CaseValidationError(issues)
+                verdict_claims = bind_verdict_claims(parsed_clues.get('verdict_claims'), clues, deductions, questionings)
                 timeline_sources_raw = parsed_clues.get('timeline_sources', [])
                 self.provenance_draft = {
                     'timeline': [event.model_dump() for event in timeline],
@@ -640,8 +647,9 @@ class CaseGenerator:
                 feedback = (
                     '\n\n上次线索草稿未通过校验。诊断：'
                     + json.dumps(self.clue_draft_issues, ensure_ascii=False)
-                    + f'\n仅重新生成线索阶段，保持上述骨架、人物、时间线不变。输出完整 JSON 对象，包含至少{clue_count}条基础线索及 deductions、questionings、timeline_sources。'
+                    + f'\n仅重新生成线索阶段，保持上述骨架、人物、时间线不变。输出完整 JSON 对象，包含至少{clue_count}条基础线索及 deductions、questionings、timeline_sources、verdict_claims。'
                     + '只使用列明的已有站点和人物；补全缺失配方字段与引用，不降低难度，不把隐藏结果塞入基础记录。'
+                    + 'verdict_claims必须恰好覆盖identity、opportunity、result三类，证据集合引用准确标题，不能引用红鲱鱼或不存在的记录。'
                     + '每项联想和追问必须有 evidence_basis，逐条摘录其 requires 输入正文，并说明当前结论的依据与局限；不能引用其他来源或作者秘密。'
                     + '\n必须同时保证时间来源：至少一份可读记录正文含对应 confirmed=true 事件的完整时间戳原字串，'
                     + '并写清该记录实际证明的事件；source_excerpt 从正文逐字复制且包含完整时间。'
@@ -705,6 +713,7 @@ class CaseGenerator:
         draft.clues = clues
         draft.deductions = deductions
         draft.questionings = questionings
+        draft.verdict_claims = verdict_claims
         draft.relevant_sites = relevant_sites
         draft.provenance = self.provenance_draft
 
@@ -778,8 +787,9 @@ class CaseGenerator:
             "sites": [s.model_dump() for s in sites],
             "deductions": [chain.model_dump() for chain in deductions],
             "questionings": [question.model_dump() for question in questionings],
+            "verdict_claims": [claim.model_dump() for claim in draft.verdict_claims],
             "gameplay_contract": {
-                "completion": "player submits a theory using collected evidence",
+                "completion": "local verdict from explicit claims and discovered evidence",
                 "terminal_testimony_is_usable_evidence": True,
                 "extra_final_deduction_required": False,
             },
@@ -847,6 +857,7 @@ class CaseGenerator:
                 key_clue_ids=key_clue_ids,
                 full_explanation=f"作案动机：{truth.get('motive', '')}。作案经过：{truth.get('method', '')}",
                 truth_graph=truth_graph,
+                verdict_claims=draft.verdict_claims,
             ),
             status="ready",
             deductions=deductions,

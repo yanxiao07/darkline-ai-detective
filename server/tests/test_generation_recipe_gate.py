@@ -68,7 +68,12 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
         if stage.startswith('clues'):
             payload = {'clues': basic[:3] if retry and stage == 'clues' else basic, 'deductions': deepcopy(recipes),
                 'questionings': deepcopy(questions), 'timeline_sources': [{'event_key': 'event_001',
-                    'source_title': basic[0]['title'], 'source_excerpt': case.timeline[0].source_excerpt}]}
+                    'source_title': basic[0]['title'], 'source_excerpt': case.timeline[0].source_excerpt}],
+                'verdict_claims': [
+                    {'category': 'identity', 'evidence_sets': [[basic[0]['title'], basic[1]['title']], ['机会判断', basic[0]['title']]]},
+                    {'category': 'opportunity', 'evidence_sets': [['机会判断'], [basic[0]['title'], basic[1]['title']]]},
+                    {'category': 'result', 'evidence_sets': [[questions[0]['result']['title']], ['机会判断', basic[2]['title']]]},
+                ]}
             if broken == 'initial-row' and stage == 'clues' or broken == 'retry-row' and stage == 'clues:retry':
                 payload['deductions'].append({'requires': [basic[0]['title'], basic[1]['title']]})
             return json.dumps(with_raw_bases(payload))

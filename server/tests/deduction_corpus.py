@@ -26,6 +26,8 @@ async def deduction_corpus_case(difficulty: Difficulty):
             rule['result']['title'] = rename.get(rule['result']['title'], rule['result']['title'])
         for source in payload['timeline_sources']:
             source['source_title'] = rename.get(source['source_title'], source['source_title'])
+        for claim in payload['verdict_claims']:
+            claim['evidence_sets'] = [[rename.get(title, title) for title in evidence] for evidence in claim['evidence_sets']]
         first = next(rule for rule in payload['deductions'] if rule['result']['title'] == LONG_RESULT_TITLE)
         first['requires'].append(payload['clues'][5]['title'])
         first['relation'] = 'explains'
