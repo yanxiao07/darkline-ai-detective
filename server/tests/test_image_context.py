@@ -158,3 +158,41 @@ def test_context_change_rejects_all_late_image_types(tmp_path, monkeypatch, chan
         assert {task['error'] for task in saved['image_generation']['tasks']} == {'image_source_changed'}
 
     asyncio.run(asyncio.wait_for(run(), timeout=5))
+
+
+def test_context_change_rejects_new_scene_but_preserves_existing_completed_assets(tmp_path, monkeypatch):
+    async def run():
+        archive, case = setup_archive(tmp_path)
+        case.update(time_period='2023年秋季', briefing='公开现场', scene_image_prompt='公开现场')
+        case['characters'][0]['portrait_url'] = '/media/existing-portrait.png'
+        block = case['sites'][0]['content_blocks'][0]
+        block['metadata'] = {'image_description': '公开资料图', 'image_url': '/media/existing-record.png'}
+        archive.write(case['id'], case)
+        started, release = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        async def generate(config, prompt, path, size=None):
+            calls.append(path.stem)
+            started.set()
+            await release.wait()
+            return asset(path)
+
+        monkeypatch.setattr(image_generator, 'generate_image', generate)
+        task = asyncio.create_task(image_generator.generate_case_images(case, CONFIG, tmp_path / 'images'))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=2)
+            current = archive.read(case['id'])
+            current['time_period'] = '1990年冬季'
+            archive.write(case['id'], current)
+        finally:
+            release.set()
+            await task
+        saved = archive.read(case['id'])
+        assert calls == ['scene_main']
+        assert saved['characters'][0]['portrait_url'] == '/media/existing-portrait.png'
+        assert saved['sites'][0]['content_blocks'][0]['metadata']['image_url'] == '/media/existing-record.png'
+        assert saved['scene_images'] == []
+        assert saved['image_generation']['completed'] == 2
+        assert saved['image_generation']['failed'] == 1
+        assert {t['id'] for t in saved['image_generation']['tasks'] if t['error']} == {'scene_main'}
+    asyncio.run(asyncio.wait_for(run(), timeout=5))

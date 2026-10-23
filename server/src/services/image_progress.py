@@ -39,7 +39,7 @@ def merge_image_fields(current: dict, before: dict, desired: dict) -> set[str]:
     portrait_facts = ('name', 'age', 'occupation', 'personality', 'avatar_prompt')
     for person in desired.get('characters') or []:
         old, target = old_people.get(_key(person)), people.get(_key(person))
-        if old is None:
+        if old is None or not person.get('portrait_url') or person['portrait_url'] == old.get('portrait_url'):
             continue
         if context_changed or target is None or any(target.get(key) != old.get(key) for key in portrait_facts):
             rejected.add('character_' + str(old.get('name', '')))
@@ -54,12 +54,14 @@ def merge_image_fields(current: dict, before: dict, desired: dict) -> set[str]:
         if key not in old_blocks:
             continue
         old = old_blocks[key][1]
+        wanted = block.get('metadata') or {}
+        if not wanted.get('image_url') or wanted['image_url'] == (old.get('metadata') or {}).get('image_url'):
+            continue
         target = targets.get(key)
         if context_changed or target is None or _block_frame(target[1]) != _block_frame(old):
             rejected.add(f"{site.get('site_type')}_{key[1]}")
             continue
         meta = target[1].setdefault('metadata', {})
-        wanted = block.get('metadata') or {}
         _set_asset(meta, old.get('metadata') or {}, wanted, 'image_url', source=True)
         if not meta.get('image_description') and wanted.get('image_description'):
             meta['image_description'] = wanted['image_description']
