@@ -9,6 +9,7 @@ from src.domain.generated_investigation import generated_questioning_issues
 from src.domain.timeline_sources import timeline_source_issues
 from src.domain.character_availability import contact_unavailable_reason, character_state_issues
 from src.domain.evidence_basis import evidence_basis_issues, evidence_source_issues
+from src.domain.player_visibility import player_site
 
 
 class CaseValidationError(ValueError):
@@ -179,6 +180,16 @@ def validate_case(case: Case, *, generated: bool = False) -> list[str]:
 
     issues.extend(evidence_basis_issues(case.clues, [*case.deductions, *case.questionings], required=generated))
     if generated:
+        readable_sources: dict[tuple, list[str]] = {}
+        for site in case.sites:
+            for block in player_site(case, site).content_blocks:
+                if block.raw_content.strip():
+                    for clue_id in block.linked_clue_ids:
+                        readable_sources.setdefault((site.site_type, clue_id), []).append(block.raw_content)
+        for clue in case.clues:
+            if clue.tier < 2 and not any(clue.description.strip() in text
+                    for text in readable_sources.get((clue.site_type, clue.id), [])):
+                issues.append(f'clue {clue.id} requires a readable source in matching site')
         issues.extend(evidence_source_issues(case))
         issues.extend(character_state_issues(case.briefing, case.characters))
         issues.extend(deduction_budget_issues(case.clues, case.deductions, case.difficulty, questionings=case.questionings))

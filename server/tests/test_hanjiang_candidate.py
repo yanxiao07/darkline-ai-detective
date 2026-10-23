@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from src.db.models import Base
-from src.domain.case_validator import validate_case
+from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.player_visibility import player_case
 from src.domain.verdict import evaluate_verdict
 from src.models.case import Case
@@ -45,6 +45,28 @@ def test_private_proofs_and_answers_are_not_visible_before_investigation(hanjian
     assert 'evidence_basis' not in visible and 'evidence_sets' not in visible
     assert hanjiang.questionings[0].response not in visible
     assert player_case(hanjiang)['timeline'] == []
+
+
+@pytest.mark.parametrize('defect', ['wrong_site', 'empty_body', 'unrelated_body'])
+def test_strict_publication_requires_readable_sources_even_for_unquoted_base_clues(hanjiang, defect):
+    # This clue is not quoted by a rule, so evidence_basis alone cannot guard it.
+    if defect == 'wrong_site':
+        hanjiang.clues[0].site_type = type(hanjiang.clues[0].site_type)('police_db')
+    elif defect == 'empty_body':
+        hanjiang.sites[0].content_blocks[0].raw_content = '  '
+    else:
+        hanjiang.sites[0].content_blocks[0].raw_content = 'Unrelated background text only.'
+    with pytest.raises(CaseValidationError, match='readable source in matching site'):
+        validate_case(hanjiang, generated=True)
+
+
+def test_second_level_poisoning_proof_preserves_observed_addition_in_its_actual_input(hanjiang):
+    judgment = next(c for c in hanjiang.clues if c.id == 'hj_c13')
+    assert '07:56' in judgment.description and '放入' in judgment.description
+    second = next(d for d in hanjiang.deductions if d.id == 'hj_d3')
+    fact = next(f for f in second.evidence_basis.facts if f.clue_id == judgment.id)
+    assert '07:56' in fact.excerpt and '放入' in fact.excerpt
+    assert fact.excerpt in judgment.description
 
 
 @pytest.mark.parametrize('alternative', [0, 1])
