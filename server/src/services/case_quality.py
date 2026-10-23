@@ -11,7 +11,7 @@ from src.domain.evidence_basis import evidence_basis_issues, evidence_source_iss
 from src.models.case import Case
 
 
-EVALUATOR_VERSION = '3'
+EVALUATOR_VERSION = '4'
 
 
 def _missing_ids(data) -> list[dict]:

@@ -4,7 +4,7 @@ import json
 import pytest
 
 from src.domain.case_validator import CaseValidationError, validate_case
-from src.models.case import Clue, Deduction, Difficulty, Questioning, SiteType, TimelineEvent
+from src.models.case import Clue, Deduction, Difficulty, Questioning, SiteType, TimelineEvent, VerdictClaim
 from src.services.case_service import CaseService
 from src.models.evidence import EvidenceBasis
 from tests.test_case_validator import make_case
@@ -12,6 +12,11 @@ from tests.test_case_validator import make_case
 
 def make_generated_case(difficulty=Difficulty.EASY, *, with_investigation_content=True, **solution_overrides):
     case = make_case(**solution_overrides)
+    if 'verdict_claims' not in solution_overrides:
+        # Structural fixture only: explicit declarations, not semantic approval.
+        case.solution.verdict_claims = [VerdictClaim(id=category, category=category,
+            title=title, evidence_sets=[[clue_id]]) for category, title, clue_id in [
+                ('identity', '人物依据', 'clue-1'), ('opportunity', '行为依据', 'clue-2'), ('result', '结果依据', 'clue-3')]]
     case.difficulty = difficulty
     minimum = {Difficulty.EASY: 6, Difficulty.MEDIUM: 10, Difficulty.HARD: 13}[difficulty]
     case.clues.extend(Clue(id=f'clue-{index}', site_type=SiteType.EMAIL, title=f'记录 {index}', description='原始记录')

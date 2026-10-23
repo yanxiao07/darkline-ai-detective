@@ -219,7 +219,7 @@ def test_evaluation_reports_missing_basis_coverage_separately_from_story_approva
     case = make_generated_case()
     case.sites[0].content_blocks = compile_source_blocks(case.clues)
     report = evaluate(case.model_dump(), 'generated')
-    assert report['evaluator_version'] == '3'
+    assert report['evaluator_version'] == '4'
     assert report['evidence']['missing_rule_ids'] == []
     assert report['checks']['evidence_basis']['passed']
     case.deductions[0].evidence_basis = None

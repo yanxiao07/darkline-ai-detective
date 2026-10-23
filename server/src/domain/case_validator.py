@@ -10,6 +10,7 @@ from src.domain.timeline_sources import timeline_source_issues
 from src.domain.character_availability import contact_unavailable_reason, character_state_issues
 from src.domain.evidence_basis import evidence_basis_issues, evidence_source_issues
 from src.domain.player_visibility import player_site
+from src.domain.verdict_rules import verdict_claim_issues
 
 
 class CaseValidationError(ValueError):
@@ -145,27 +146,7 @@ def validate_case(case: Case, *, generated: bool = False) -> list[str]:
                    if case.solution.perpetrator in {person.id, person.name}]
         if len(matches) != 1:
             issues.append("local verdict perpetrator must reference a unique character")
-        if len({claim.id for claim in claims}) != len(claims) or any(not claim.id.strip() for claim in claims):
-            issues.append("verdict claim ids must be nonempty and unique")
-        if {claim.category for claim in claims} != {"identity", "opportunity", "result"}:
-            issues.append("verdict categories must cover identity, opportunity and result")
-        for claim in claims:
-            if not claim.title.strip():
-                issues.append(f"verdict claim {claim.id} requires a title")
-            if not claim.evidence_sets:
-                issues.append(f"verdict claim {claim.id} requires nonempty evidence sets")
-            for evidence in claim.evidence_sets:
-                if not 1 <= len(evidence) <= 3:
-                    issues.append(f"verdict claim {claim.id} evidence set requires 1-3 clues")
-                if len(set(evidence)) != len(evidence):
-                    issues.append(f"verdict claim {claim.id} requires distinct clues")
-                for clue_id in evidence:
-                    if clue_id not in clue_ids:
-                        issues.append(f"verdict claim {claim.id} references missing clue {clue_id}")
-                    elif clue_id not in reachable:
-                        issues.append(f"verdict claim {claim.id} references unreachable clue {clue_id}")
-                    elif next(clue for clue in case.clues if clue.id == clue_id).is_red_herring:
-                        issues.append(f"verdict claim {claim.id} cannot use a red herring")
+    issues.extend(verdict_claim_issues(claims, case.clues, reachable, required=generated))
 
     for relation in (case.solution.truth_graph.supporting_edges
                      if case.solution.truth_graph else []):

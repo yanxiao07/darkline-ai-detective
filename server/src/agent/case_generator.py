@@ -361,9 +361,9 @@ class CaseGenerator:
         self._reserved_names = draft.previous.get('forbidden_names', [])
         self._name_pool = draft.previous.get('name_candidates', [])
         if run and 'clues' in run.record['completed_stages']:
-            if len(draft.verdict_claims) != 3 or any(
+            if (len(draft.verdict_claims) != 3 or {claim.category for claim in draft.verdict_claims} != set(CLAIM_TITLES) or any(
                     claim.id != claim.category or claim.title != CLAIM_TITLES[claim.category]
-                    for claim in draft.verdict_claims):
+                    for claim in draft.verdict_claims)):
                 raise CaseValidationError(['checkpoint verdict_claims must retain compiled neutral metadata'])
         if run and run.record['execution'] > 1 and getattr(self, 'memory_service', None):
             current_names = self.memory_service.reserved_character_names(

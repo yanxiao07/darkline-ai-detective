@@ -1,5 +1,7 @@
 """Explicit author closure rules must bind exact titles before expensive downstream calls."""
 from copy import deepcopy
+import asyncio
+import json
 
 import pytest
 
@@ -82,3 +84,76 @@ def test_old_model_case_can_have_no_claims_while_generated_contract_cannot():
     clues, _, _ = records()
     assert verdict_claim_issues([], clues, set(), required=False) == []
     assert verdict_claim_issues([], clues, set(), required=True)
+
+
+def test_full_author_pipeline_retains_claims_and_supplies_the_actual_review_contract():
+    from tests.test_generation_recipe_gate import offline_generator
+    from src.domain.player_visibility import player_case
+    from src.models.case import Difficulty
+
+    generator, calls, prompts = offline_generator()
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert {c.id for c in case.solution.verdict_claims} == {'identity', 'opportunity', 'result'}
+    review = json.loads(prompts['validate'].split('\n\n', 1)[1])
+    assert review['verdict_claims'] == [c.model_dump() for c in case.solution.verdict_claims]
+    assert review['gameplay_contract']['completion'] == 'local verdict from explicit claims and discovered evidence'
+    public = player_case(case)
+    assert public['verdict']['mode'] == 'local'
+    assert 'evidence_sets' not in json.dumps(public) and 'evidence_basis' not in json.dumps(public)
+    assert not any('verdict' in call for call in calls)  # No extra model stage.
+
+
+@pytest.mark.parametrize('broken', ['missing', 'unknown', 'red_herring', 'too_many'])
+@pytest.mark.parametrize('always_wrong', [False, True])
+def test_bad_claims_only_retry_the_clue_stage_before_expensive_downstream(broken, always_wrong):
+    from tests.test_generation_recipe_gate import offline_generator
+    from src.models.case import Difficulty
+
+    generator, calls, prompts = offline_generator()
+    original = generator._agenerate
+
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs.get('stage') == 'clues' or always_wrong and kwargs.get('stage') == 'clues:retry':
+            data = json.loads(raw)
+            if broken == 'missing': data.pop('verdict_claims')
+            if broken == 'unknown': data['verdict_claims'][0]['evidence_sets'] = [['未声明的证据']]
+            if broken == 'red_herring': data['clues'][0]['is_red_herring'] = True
+            if broken == 'too_many': data['verdict_claims'][0]['evidence_sets'] = [[c['title'] for c in data['clues'][:4]]]
+            return json.dumps(data)
+        return raw
+
+    generator._agenerate = generate
+    if always_wrong:
+        with pytest.raises(CaseValidationError, match='verdict'):
+            asyncio.run(generator.generate_case(Difficulty.EASY))
+        assert not any(c.startswith('site:') or c in {'validate', 'title'} for c in calls)
+    else:
+        case = asyncio.run(generator.generate_case(Difficulty.EASY))
+        assert len(case.solution.verdict_claims) == 3
+    assert calls.count('clues:retry') == 1
+    assert all(calls.count(c) == 1 for c in ['skeleton', 'characters', 'timeline'])
+    assert 'verdict_claims' in prompts['clues:retry']
+
+
+@pytest.mark.parametrize('defect', ['missing', 'four_claims', 'noncanonical_id', 'duplicate_sets', 'seven_sets'])
+def test_final_publish_gate_independently_requires_the_new_generated_structure(defect):
+    from tests.test_generation_recipe_gate import offline_generator
+    from src.domain.case_validator import validate_case
+    from src.models.case import Difficulty
+
+    generator, _, _ = offline_generator()
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    if defect == 'missing': case.solution.verdict_claims = []
+    if defect == 'four_claims':
+        extra = case.solution.verdict_claims[0].model_copy(deep=True)
+        extra.id = 'another-identity'
+        case.solution.verdict_claims.append(extra)
+    if defect == 'noncanonical_id': case.solution.verdict_claims[0].id = 'answer-in-id'
+    if defect == 'duplicate_sets':
+        claim = case.solution.verdict_claims[0]
+        claim.evidence_sets.append(list(reversed(claim.evidence_sets[0])))
+    if defect == 'seven_sets': case.solution.verdict_claims[0].evidence_sets *= 4
+    assert validate_case(case) == []  # Existing archive compatibility is unchanged.
+    with pytest.raises(CaseValidationError, match='verdict'):
+        validate_case(case, generated=True)
