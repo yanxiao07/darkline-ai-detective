@@ -41,6 +41,8 @@ def merge_image_fields(current: dict, before: dict, desired: dict) -> set[str]:
         old, target = old_people.get(_key(person)), people.get(_key(person))
         if old is None or not person.get('portrait_url') or person['portrait_url'] == old.get('portrait_url'):
             continue
+        if target is not None and target.get('portrait_url') == person['portrait_url']:
+            continue  # Already accepted by an earlier callback in this same job.
         if context_changed or target is None or any(target.get(key) != old.get(key) for key in portrait_facts):
             rejected.add('character_' + str(old.get('name', '')))
         else:
@@ -58,6 +60,8 @@ def merge_image_fields(current: dict, before: dict, desired: dict) -> set[str]:
         if not wanted.get('image_url') or wanted['image_url'] == (old.get('metadata') or {}).get('image_url'):
             continue
         target = targets.get(key)
+        if target is not None and (target[1].get('metadata') or {}).get('image_url') == wanted['image_url']:
+            continue
         if context_changed or target is None or _block_frame(target[1]) != _block_frame(old):
             rejected.add(f"{site.get('site_type')}_{key[1]}")
             continue
@@ -71,6 +75,8 @@ def merge_image_fields(current: dict, before: dict, desired: dict) -> set[str]:
     for index, scene in enumerate(desired.get('scene_images') or []):
         old = old_scenes[index] if index < len(old_scenes) else {}
         if not scene.get('url') or scene.get('url') == old.get('url'):
+            continue
+        if index < len(scenes) and scenes[index].get('url') == scene['url']:
             continue
         facts = ('briefing', 'scene_image_prompt')
         if context_changed or any(current.get(key) != before.get(key) for key in facts):
