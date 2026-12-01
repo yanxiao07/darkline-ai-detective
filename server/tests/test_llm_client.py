@@ -176,6 +176,29 @@ def test_dashscope_kimi_k3_uses_the_provider_sampling_default(model_name, url, e
     assert 'max_completion_tokens' not in payload
 
 
+@pytest.mark.parametrize(('model_name', 'url', 'extra_body', 'thinking'), [
+    ('kimi-k3.1-pro', 'https://dashscope.aliyuncs.com/compatible-mode/v1', {}, False),
+    ('kimi/kimi-k3.1-pro-highspeed', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+     {'reasoning_effort': 'high', 'custom_option': True}, None),
+    ('kimi-k3.1-pro', 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+     {'enable_thinking': False}, False),
+    ('kimi-k3.1-pro', 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+     {'enable_thinking': True}, True),
+    ('kimi-k3', 'https://dashscope.aliyuncs.com/compatible-mode/v1', {}, False),
+    ('kimi-k3.1-pro', 'https://relay.example.com/v1', {}, None),
+])
+def test_dashscope_kimi_k3_reserves_token_budget_for_the_answer(model_name, url, extra_body, thinking):
+    model = llm_client.build_llm_from_config({
+        'model': model_name, 'api_key': 'test-key', 'base_url': url, 'extra_body': extra_body,
+    })
+    payload = model._get_request_payload([HumanMessage(content='ping')], max_tokens=3072)
+
+    assert payload.get('extra_body', {}).get('enable_thinking') is thinking
+    assert payload.get('extra_body', {}).get('reasoning_effort') == extra_body.get('reasoning_effort')
+    assert payload['max_tokens'] == 3072
+    assert all(payload.get('extra_body', {}).get(key) == value for key, value in extra_body.items())
+
+
 def test_custom_extra_body_is_preserved_and_dashscope_default_is_non_thinking():
     model = llm_client.build_llm_from_config({
         "model": "qwen-plus",

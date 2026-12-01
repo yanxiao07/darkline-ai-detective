@@ -76,6 +76,7 @@ SYSTEM_SKELETON = """你是一位悬疑推理小说作家，擅长创作多样�
 - **真凶必须是单一人物**：perpetrator 只能填写一个案件人物的姓名（与后面人物列表中的名字完全一致），禁止共谋、禁止"X与Y"、禁止带括号说明。共谋意图可以写进 motive/method 叙述里
 
 ## 输出格式（严格遵守 JSON）
+只输出一个完整的 JSON 对象，直接从左花括号开始。省略分析、自检、代码围栏和备选方案。骨架只记录后续编写案卷所需的信息。
 {
   "title": "案件标题，要有文学吸引力，避免重复格式",
   "crime_type": "murder/theft/kidnapping/fraud/conspiracy/missing_person",

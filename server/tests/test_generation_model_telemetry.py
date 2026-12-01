@@ -6,6 +6,38 @@ from types import SimpleNamespace
 import pytest
 
 from src.agent.case_generator import CaseGenerator
+from src.models.case import Difficulty
+
+
+def test_hard_skeleton_has_budget_to_finish_a_reply_past_3072_tokens(monkeypatch):
+    timeouts = []
+    request = []
+    timeout = asyncio.timeout
+
+    def record_timeout(seconds):
+        timeouts.append(seconds)
+        return timeout(seconds)
+
+    async def invoke(messages, *, config):
+        return SimpleNamespace(content='{"title":"完整大纲"}',
+            usage_metadata={'input_tokens': 2468, 'output_tokens': 3321, 'total_tokens': 5789,
+                            'output_token_details': {'reasoning': 2450}},
+            response_metadata={'finish_reason': 'stop'})
+
+    def bind(**kwargs):
+        request.append(kwargs['max_tokens'])
+        return SimpleNamespace(ainvoke=invoke)
+
+    monkeypatch.setattr(asyncio, 'timeout', record_timeout)
+    generator = CaseGenerator.__new__(CaseGenerator)
+    generator.llm = SimpleNamespace(bind=bind)
+    generator.stage_usage = []
+    budget = generator._stage_budget('skeleton', Difficulty.HARD)
+
+    assert asyncio.run(generator._agenerate('rules', 'data', stage='skeleton', max_tokens=budget))
+    assert 3321 <= request[0] == 6144
+    assert timeouts == [360]
+    assert generator.stage_usage[0]['reasoning_tokens'] == 2450
 
 
 @pytest.mark.parametrize('fails', [False, True])

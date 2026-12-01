@@ -86,12 +86,14 @@ class CaseGenerator:
     """
 
     MODEL_TIMEOUT_SECONDS = 240.0
+    HARD_SKELETON_TIMEOUT_SECONDS = 360.0
+    HARD_SKELETON_TOKENS = 6144
     SITE_CONCURRENCY = 3
 
     def __init__(self):
         # 单次调用超时：LLM 挂起时快速失败，避免整个生成流程无限等待
         # Own retries here so each failed request has visible cost/latency.
-        self.llm = build_llm(streaming=False, timeout=240.0, max_retries=0)
+        self.llm = build_llm(streaming=False, timeout=self.HARD_SKELETON_TIMEOUT_SECONDS, max_retries=0)
         self.cases_dir = settings.cases_dir
         self.memory_service = CaseMemoryService(settings.data_dir)
         self.world_echo_service = WorldEchoService(settings.data_dir)
@@ -145,7 +147,7 @@ class CaseGenerator:
     def _stage_budget(stage: str, difficulty: Difficulty) -> int:
         """Give structured stages enough room even when chat settings are compact."""
         budgets = {
-            "skeleton": 3072,
+            "skeleton": {Difficulty.EASY: 3072, Difficulty.MEDIUM: 3072, Difficulty.HARD: CaseGenerator.HARD_SKELETON_TOKENS},
             "characters": 6144,
             "timeline": 6144,
             "clues": {Difficulty.EASY: 6144, Difficulty.MEDIUM: 8192, Difficulty.HARD: 10240},
@@ -207,8 +209,11 @@ class CaseGenerator:
         run = getattr(self, 'run_context', None)
         if run:
             run.enter(stage)
+        request_timeout = self.MODEL_TIMEOUT_SECONDS
+        if stage.partition(':')[0] == 'skeleton' and max_tokens == self.HARD_SKELETON_TOKENS:
+            request_timeout = self.HARD_SKELETON_TIMEOUT_SECONDS
         try:
-            async with asyncio.timeout(self.MODEL_TIMEOUT_SECONDS):
+            async with asyncio.timeout(request_timeout):
                 resp = await llm.ainvoke([
                     SystemMessage(content=system), HumanMessage(content=user),
                 ], config={'metadata': metadata})
@@ -227,7 +232,7 @@ class CaseGenerator:
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
         usage = extract_usage(resp) or {}
         response_text = content_to_text(resp.content)
-        self.stage_usage.append({
+        stage_usage = {
             "stage": stage,
             "input_tokens": usage.get("input_tokens", 0),
             "output_tokens": usage.get("output_tokens", 0),
@@ -240,7 +245,12 @@ class CaseGenerator:
             'finish_reason': safe_finish_reason((getattr(resp, 'response_metadata', None) or {}).get('finish_reason')),
             'requested_max_tokens': max_tokens,
             'response_chars': len(response_text),
-        })
+        }
+        usage_metadata = getattr(resp, 'usage_metadata', None) or {}
+        reasoning_tokens = (usage_metadata.get('output_token_details') or {}).get('reasoning')
+        if type(reasoning_tokens) is int and reasoning_tokens >= 0:
+            stage_usage['reasoning_tokens'] = reasoning_tokens
+        self.stage_usage.append(stage_usage)
         if run:
             run.usage(self.stage_usage)
         logging.getLogger(__name__).info(json.dumps({'event': 'generation.model_completed', **metadata,

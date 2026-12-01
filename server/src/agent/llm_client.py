@@ -75,6 +75,9 @@ def _provider_options(config: Mapping[str, Any]) -> dict[str, Any]:
         # before emitting content. Only apply this to the direct endpoint;
         # relays may reject the vendor-specific field.
         options.setdefault("enable_thinking", False)
+    if _uses_fixed_sampling(config) and "reasoning_effort" not in options:
+        # Even low effort can exhaust a Kimi stage's entire output budget.
+        options.setdefault("enable_thinking", False)
     return {"extra_body": options} if options else {}
 
 
