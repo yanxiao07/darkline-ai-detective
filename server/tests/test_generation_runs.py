@@ -9,8 +9,8 @@ from src.services.generation_runs import GenerationRunStore, GenerationRunConfli
 from tests.test_generation_recipe_gate import offline_generator
 
 
-def workflow(directory, *, fail_stage=None, publisher=None):
-    generator, calls, _ = offline_generator()
+def workflow(directory, *, fail_stage=None, publisher=None, difficulty=Difficulty.EASY):
+    generator, calls, _ = offline_generator(difficulty)
     original = generator._agenerate
     async def generate(system, user, **kwargs):
         if kwargs['stage'] == fail_stage:
@@ -43,6 +43,19 @@ def test_new_instance_resumes_only_unfinished_stages_and_preserves_ids_and_cost(
     assert result['case'].generation_usage['totals']['total_tokens'] == 90
     with pytest.raises(GenerationRunConflict):
         asyncio.run(runner2.run(difficulty=Difficulty.EASY, run_id=first['run_id'], resume=True))
+
+
+def test_hard_proof_timeout_resumes_from_saved_readable_records(tmp_path):
+    runner, _, calls = workflow(tmp_path, difficulty=Difficulty.HARD, fail_stage='clues')
+    first = asyncio.run(runner.run(difficulty=Difficulty.HARD))
+    assert first['stage'] == GenerationStage.FAILED and calls.count('clues:sources') == 1
+    record = runner.run_store.read(first['run_id'])
+    runner, _, calls = workflow(tmp_path, difficulty=Difficulty.HARD)
+    result = asyncio.run(runner.run(difficulty=Difficulty.HARD, run_id=first['run_id'], resume=True))
+    assert result['stage'] == GenerationStage.COMPLETED
+    assert calls[0] == 'clues' and 'clues:sources' not in calls
+    assert [c.description for c in result['case'].clues if c.tier < 2] == [
+        row['description'] for row in record['clue_sources']]
 
 
 def test_cancelled_run_is_saved_and_can_resume_without_repeating_skeleton(tmp_path):

@@ -27,7 +27,7 @@ def with_raw_bases(payload):
     return payload
 
 
-def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
+def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False, transform_clues=None):
     """Exercise the real generation pipeline; replace only external model/history I/O."""
     case = make_generated_case(difficulty)
     sites = ['email', 'bank', 'police_db', 'social', 'news'][:{Difficulty.EASY: 3, Difficulty.MEDIUM: 4, Difficulty.HARD: 5}[difficulty]]
@@ -76,7 +76,14 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
                 ]}
             if broken == 'initial-row' and stage == 'clues' or broken == 'retry-row' and stage == 'clues:retry':
                 payload['deductions'].append({'requires': [basic[0]['title'], basic[1]['title']]})
-            return json.dumps(with_raw_bases(payload))
+            payload = with_raw_bases(payload)
+            if transform_clues:
+                payload = transform_clues(deepcopy(payload))
+            if stage.startswith('clues:sources'):
+                payload = {'clues': payload['clues']}
+            elif '固定基础线索' in user and difficulty == Difficulty.HARD:
+                payload.pop('clues')
+            return json.dumps(payload)
         if stage.startswith('site:'):
             return '[{"block_type":"noise","title":"日常记录","raw_content":"无关背景","linked_clue_ids":[]}]'
         if stage == 'validate':
@@ -90,7 +97,7 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
 
 
 def test_truncated_clue_reply_reuses_complete_original_records():
-    generator, calls, prompts = offline_generator(Difficulty.HARD)
+    generator, calls, prompts = offline_generator(Difficulty.MEDIUM)
     original = generator._agenerate
     records = []
 
@@ -111,7 +118,7 @@ def test_truncated_clue_reply_reuses_complete_original_records():
         return response
 
     generator._agenerate = generate
-    case = asyncio.run(generator.generate_case(Difficulty.HARD))
+    case = asyncio.run(generator.generate_case(Difficulty.MEDIUM))
     assert calls.count('clues') == calls.count('clues:retry') == 1
     assert records[0]['description'] in prompts['clues:retry']
     assert [clue.description for clue in case.clues if clue.tier == 1] == [row['description'] for row in records]
@@ -204,3 +211,65 @@ def test_local_clue_repair_preserves_successful_skeleton_people_and_timeline(def
     assert validate_case(case, generated=True) == []
     assert all(calls.count(stage) == 1 for stage in ['skeleton', 'characters', 'timeline', 'clues:retry'])
     assert 'JSON 对象' in prompts['clues:retry'] and '诊断' in prompts['clues:retry']
+
+
+def test_hard_sources_are_authored_once_when_proof_needs_a_retry():
+    generator, calls, prompts = offline_generator(Difficulty.HARD)
+    original = generator._agenerate
+
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs['stage'] == 'clues':
+            return '{}'
+        return raw
+
+    generator._agenerate = generate
+    case = asyncio.run(generator.generate_case(Difficulty.HARD))
+    assert validate_case(case, generated=True) == []
+    assert calls.count('clues:sources') == calls.count('clues') == calls.count('clues:retry') == 1
+    assert calls.index('clues:sources') < calls.index('clues') < calls.index('clues:retry')
+    assert '固定基础线索' in prompts['clues'] and '固定基础线索' in prompts['clues:retry']
+
+@pytest.mark.parametrize('fix_retry', [True, False])
+def test_unanchored_hard_sources_are_rewritten_before_proof(fix_retry):
+    generator, calls, _ = offline_generator(Difficulty.HARD)
+    original = generator._agenerate
+
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs['stage'] == 'clues:sources' or (kwargs['stage'] == 'clues:sources:retry' and not fix_retry):
+            payload = json.loads(raw)
+            for record in payload['clues']:
+                record['description'] = '一段没有已确认时间的记录。'
+            return json.dumps(payload)
+        return raw
+
+    generator._agenerate = generate
+    if fix_retry:
+        case = asyncio.run(generator.generate_case(Difficulty.HARD))
+        assert validate_case(case, generated=True) == []
+        assert calls.index('clues:sources:retry') < calls.index('clues')
+    else:
+        with pytest.raises(CaseValidationError, match='时间'):
+            asyncio.run(generator.generate_case(Difficulty.HARD))
+        assert 'clues' not in calls
+    assert calls.count('clues:sources:retry') == 1
+
+
+def test_hard_proof_only_reads_player_visible_source_text():
+    generator, calls, prompts = offline_generator(Difficulty.HARD)
+    original = generator._agenerate
+
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs['stage'] == 'clues:sources':
+            data = json.loads(raw)
+            data['clues'][0]['description'] += '\nhas_image=true\nimage_description=PRIVATE_PHOTO_DIRECTION'
+            return json.dumps(data)
+        return raw
+
+    generator._agenerate = generate
+    case = asyncio.run(generator.generate_case(Difficulty.HARD))
+    assert 'PRIVATE_PHOTO_DIRECTION' not in prompts['clues']
+    assert case.clues[0].source_metadata['image_description'] == 'PRIVATE_PHOTO_DIRECTION'
+    assert calls.count('clues:sources') == 1

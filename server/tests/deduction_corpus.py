@@ -1,5 +1,4 @@
 """Variable author outputs through the real compiler; all model IO is offline."""
-import json
 
 from src.models.case import Difficulty
 from tests.test_generation_recipe_gate import offline_generator, with_raw_bases
@@ -10,14 +9,7 @@ LONG_RESULT_TITLE = '跨来源判断' + 'ZYXWVUTSRQPONMLKJIHGFEDCBA9876543210' *
 
 
 async def deduction_corpus_case(difficulty: Difficulty):
-    generator, _, _ = offline_generator(difficulty)
-    original = generator._agenerate
-
-    async def varied(system, user, **kwargs):
-        response = await original(system, user, **kwargs)
-        if not kwargs.get('stage', '').startswith('clues'):
-            return response
-        payload = json.loads(response)
+    def varied(payload):
         rename = {payload['clues'][0]['title']: LONG_SOURCE_TITLE, '机会判断': LONG_RESULT_TITLE}
         for clue in payload['clues']:
             clue['title'] = rename.get(clue['title'], clue['title'])
@@ -35,9 +27,9 @@ async def deduction_corpus_case(difficulty: Difficulty):
         # Preserve short authentic excerpts, while testing much longer readable
         # bodies. Quotes must still match these records after site compilation.
         payload['clues'][0]['description'] += '\n' + '长记录正文需要完整可读。' * 240 + '\n长记录末尾核对标记'
-        return json.dumps(payload)
+        return payload
 
-    generator._agenerate = varied
+    generator, _, _ = offline_generator(difficulty, transform_clues=varied)
     case = await generator.generate_case(difficulty)
     case.id = f'test_deduction_{difficulty.value}'
     case.title = f'独立联想边界夹具 {difficulty.value}'

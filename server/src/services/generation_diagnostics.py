@@ -17,7 +17,7 @@ def public_failure_code(state: dict) -> str | None:
         stages = (state.get('usage') or {}).get('stages') or []
         if stages and stages[-1].get('stage') == step and stages[-1].get('finish_reason') == 'length':
             return 'skeleton_output_incomplete'
-    if step not in {'clues', 'clues:retry'}:
+    if step not in {'clues', 'clues:retry', 'clues:sources', 'clues:sources:retry'}:
         return None
     issues = state.get('validation_issues') or []
     if 'model_output_json:incomplete_json' in issues:

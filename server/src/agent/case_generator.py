@@ -40,7 +40,7 @@ from src.agent.prompts.case_generation import (
     SYSTEM_SKELETON, USER_SKELETON,
     SYSTEM_CHARACTERS, USER_CHARACTERS,
     SYSTEM_TIMELINE, USER_TIMELINE,
-    SYSTEM_CLUES, SYSTEM_COMPLETE_CLUES, USER_CLUES,
+    SYSTEM_CLUES, SYSTEM_CLUE_SOURCES, SYSTEM_COMPLETE_CLUES, USER_CLUES,
     SYSTEM_TIME_SOURCES_REPAIR,
     SYSTEM_SITE_CONTENT, USER_SITE_CONTENT,
     SYSTEM_VALIDATE, USER_VALIDATE,
@@ -163,21 +163,57 @@ class CaseGenerator:
             if failure.get('finish_reason') != 'length':
                 continue
             rows = read_completed_clue_array(failure['text'])
-            if rows is None or len(rows) < minimum:
-                continue
             try:
-                self._check_identity(rows)
-                bases = self._build_clues(rows)
+                return self._validated_source_rows(rows, minimum, sites, timeline)
             except (TypeError, ValueError):
                 continue
-            titles = {clue.title.strip() for clue in bases}
-            if (len(titles) == len(bases) and '' not in titles
-                    and all(clue.description.strip() for clue in bases)
-                    and {clue.site_type.value for clue in bases} == set(sites)
-                    and any(event.confirmed and matches_timeline_fact(event, clue.description)
-                            for event in timeline for clue in bases)):
-                return rows
         return None
+
+    def _validated_source_rows(self, rows: object, minimum: int, sites: list[str],
+                               timeline: list[TimelineEvent]) -> list[dict]:
+        if not isinstance(rows, list) or len(rows) < minimum or not all(isinstance(row, dict) for row in rows):
+            raise CaseValidationError(['基础记录数量不足或格式错误'])
+        self._check_identity(rows)
+        if any(not isinstance(row.get('description'), str) for row in rows):
+            raise CaseValidationError(['每条基础记录必须有正文'])
+        bases = self._build_clues(rows)
+        titles = {clue.title.strip() for clue in bases}
+        if len(titles) != len(bases) or '' in titles or any(not clue.description.strip() for clue in bases):
+            raise CaseValidationError(['基础记录需要唯一标题和非空正文'])
+        if {clue.site_type.value for clue in bases} != set(sites):
+            raise CaseValidationError(['基础记录须覆盖全部已选站点，并仅使用这些站点'])
+        if not any(event.confirmed and matches_timeline_fact(event, clue.description)
+                   for event in timeline for clue in bases):
+            raise CaseValidationError(['至少一条正文须逐字包含已确认事件的完整时间和描述'])
+
+        return [{**row, 'description': clue.description, 'source_metadata': clue.source_metadata}
+                for row, clue in zip(rows, bases, strict=True)]
+
+    async def _hard_clue_sources(self, context: str, minimum: int, sites: list[str],
+                                 timeline: list[TimelineEvent]) -> list[dict]:
+        run = getattr(self, 'run_context', None)
+        if run and 'clue_sources' in run.record:
+            return self._validated_source_rows(run.record['clue_sources'], minimum, sites, timeline)
+        feedback = ''
+        for stage in ('clues:sources', 'clues:sources:retry'):
+            raw = await self._agenerate(SYSTEM_CLUE_SOURCES, context + self._identity_instruction() + feedback,
+                max_tokens=self._stage_budget('clues', Difficulty.HARD), stage=stage)
+            try:
+                parsed = self._parse_clue_json(raw, stage)
+                if not isinstance(parsed, dict) or set(parsed) != {'clues'}:
+                    raise CaseValidationError(['基础记录阶段只接受含 clues 数组的对象'])
+                rows = self._validated_source_rows(parsed['clues'], minimum, sites, timeline)
+            except (TypeError, ValueError) as error:
+                if stage.endswith(':retry'):
+                    if isinstance(error, ModelJSONError):
+                        raise CaseValidationError([str(error)]) from error
+                    raise CaseValidationError(getattr(error, 'issues', ['基础记录未通过格式校验'])) from error
+                feedback = '\n上次基础记录未通过校验，请重写基础记录。' + str(getattr(error, 'issues', '请检查字段格式并完整输出 JSON'))
+                continue
+            if run:
+                run.record['clue_sources'] = rows
+                run.save()
+            return rows
 
     def _generate(self, system: str, user: str) -> str:
         """
@@ -234,7 +270,7 @@ class CaseGenerator:
         request_timeout = self.MODEL_TIMEOUT_SECONDS
         if stage.partition(':')[0] == 'skeleton' and max_tokens == self.HARD_SKELETON_TOKENS:
             request_timeout = self.HARD_SKELETON_TIMEOUT_SECONDS
-        elif stage in {'clues', 'clues:retry'} and max_tokens is not None and max_tokens >= 8192:
+        elif stage in {'clues', 'clues:retry', 'clues:sources', 'clues:sources:retry'} and max_tokens is not None and max_tokens >= 8192:
             request_timeout = self.LONG_CLUE_TIMEOUT_SECONDS
         try:
             async with asyncio.timeout(request_timeout):
@@ -623,7 +659,12 @@ class CaseGenerator:
         logger = logging.getLogger('case_generator')
         feedback = ''
         minimum = max(3, int(clue_count * 0.6))
-        fixed_sources = self._recover_clue_sources(minimum=minimum, sites=relevant_sites, timeline=timeline)
+        if difficulty == Difficulty.HARD:
+            source_context = (f'案件：{case_json}\n人物：{chars_json}\n时间线：{json.dumps(timeline_context, ensure_ascii=False)}'
+                              f'\n站点：{relevant_sites_note}\n生成约{clue_count}条基础记录，含{red_herring_count}条误导。')
+            fixed_sources = await self._hard_clue_sources(source_context, minimum, relevant_sites, timeline)
+        else:
+            fixed_sources = self._recover_clue_sources(minimum=minimum, sites=relevant_sites, timeline=timeline)
         self.current_step = 'clues'
         for draft_attempt in range(2):
             step = 'clues' if draft_attempt == 0 else 'clues:retry'

@@ -43,6 +43,8 @@ def test_hard_skeleton_has_budget_to_finish_a_reply_past_3072_tokens(monkeypatch
 @pytest.mark.parametrize(('stage', 'budget', 'expected'), [
     ('clues', 10240, 480),
     ('clues:retry', 8192, 480),
+    ('clues:sources', 10240, 480),
+    ('clues:sources:retry', 10240, 480),
     ('clues', 6144, 240),
     ('clues:provenance-repair', 3072, 240),
 ])

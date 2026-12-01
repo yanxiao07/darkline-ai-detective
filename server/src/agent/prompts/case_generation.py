@@ -199,6 +199,19 @@ USER_TIMELINE = """基于以下案件骨架和人物，生成事件时间线：
 
 人物：{characters_json}"""
 
+SOURCE_RECORD_RULES = """## 原始记录只创作一次
+- 每条基础线索的 description 就是网站可读原文，后续不会再由网站作者改写。标题用记录本身的中性名称，不用“关键证据”“锁定真凶”等分析结论。
+- source_metadata 必须是只含字符串/数字/布尔值的对象，存放同一记录的展示信息：email 使用 sender/recipient/timestamp；chat 使用 account_owner/participants/start_date/last_time，朋友圈另加 has_moments=true、sender_0；social 使用 author/timestamp；news 使用 reporter/source/timestamp；police_db 使用 officer/department/timestamp；bank 使用 account_name/account_number。未载明的值省略，不随意补时间、金额或主体。
+- 微信私聊 description 每行写“人物姓名：消息”，群聊同样带真实发言者姓名。朋友圈正文第一行作者姓名，第二行动态，source_metadata 的 participants 和 sender_0 同作者。
+- 银行 description 每行按“日期、交易类型、对方账户、对方户名、金额、余额、摘要”七列写，用制表符分隔。未知值用“-”，不得为填表编造金额、日期或余额。其他记录直接写真实资料正文，保留原始不确定措辞。
+- 可为确实有配图的记录在 source_metadata 对象内设置 has_image/has_photo=true 和 image_description；这些是独立 JSON 字段，禁止把 has_image=true、image_description=提示词等控制行写进 description。摄影提示词只描述本条正文已知的可见事实和拍摄角度、光线、材质，不从隐藏真相补画犯罪过程，精确数字另有正文支撑。
+- source_metadata 不允许填写 role_in_case、analysis、supports_truth、world_echo、referenced_case_id 或图片URL；事实来源不携带作者答案，历史彩蛋由程序另行编排。"""
+
+SYSTEM_CLUE_SOURCES = """你是侦探游戏的案卷作者。只返回 {"clues":[...]}。本轮只创作玩家在各站点能找到的基础记录，联想和追问另行设计。
+每条记录写 title、site_type、content_type、description、source_metadata、analysis、tags、is_red_herring、difficulty_to_find（easy/medium/hard/hidden）、supports_truth（perpetrator/motive/method/timeline 的数组；误导为空数组）。tags 用字符串数组，is_red_herring 用布尔值。标题唯一；正文约50–180字，写出玩家可以逐字引用的原话或记录。分析只能解释这份原文能说明的事。
+先想清楚玩家如何区分责任人、证明行为和结果，再分配独立记录。账号操作不能单独指认本人；指认需要玩家能获取的独立旁证。误导必须有别的记录可供排除。至少一条原始记录逐字载明一个已确认事件的完整 timestamp 和 description，勿将作者秘密当成站点记录。
+""" + SOURCE_RECORD_RULES
+
 SYSTEM_CLUES = """你是一位悬疑推理游戏设计师。基于案件信息，生成分布在不同虚拟网站上的线索。
 
 ## ⚠️ 线索分布强制规则（违反将导致案件无效！）
@@ -325,13 +338,7 @@ SYSTEM_CLUES = """你是一位悬疑推理游戏设计师。基于案件信息�
 - 若事件是警方发现某封邮件或证物，不能把邮件发送时刻或证物原始时间当作警方发现时刻。无法从记录逐字复制事件完整 timestamp，就不要输出该条映射；优先少量直接有据的事件，不要凑数
 - 未有可读依据的作者事件保持无来源，结案前不展示。不要另输出 source_clue_id，由应用解析标题后分配真实 ID
 
-## 原始记录只创作一次
-- 每条基础线索的 description 就是网站可读原文，后续不会再由网站作者改写。标题用记录本身的中性名称，不用“关键证据”“锁定真凶”等分析结论。
-- source_metadata 必须是只含字符串/数字/布尔值的对象，存放同一记录的展示信息：email 使用 sender/recipient/timestamp；chat 使用 account_owner/participants/start_date/last_time，朋友圈另加 has_moments=true、sender_0；social 使用 author/timestamp；news 使用 reporter/source/timestamp；police_db 使用 officer/department/timestamp；bank 使用 account_name/account_number。未载明的值省略，不随意补时间、金额或主体。
-- 微信私聊 description 每行写“人物姓名：消息”，群聊同样带真实发言者姓名。朋友圈正文第一行作者姓名，第二行动态，source_metadata 的 participants 和 sender_0 同作者。
-- 银行 description 每行按“日期、交易类型、对方账户、对方户名、金额、余额、摘要”七列写，用制表符分隔。未知值用“-”，不得为填表编造金额、日期或余额。其他记录直接写真实资料正文，保留原始不确定措辞。
-- 可为确实有配图的记录在 source_metadata 对象内设置 has_image/has_photo=true 和 image_description；这些是独立 JSON 字段，禁止把 has_image=true、image_description=提示词等控制行写进 description。摄影提示词只描述本条正文已知的可见事实和拍摄角度、光线、材质，不从隐藏真相补画犯罪过程，精确数字另有正文支撑。
-- source_metadata 不允许填写 role_in_case、analysis、supports_truth、world_echo、referenced_case_id 或图片URL；事实来源不携带作者答案，历史彩蛋由程序另行编排。
+""" + SOURCE_RECORD_RULES + """
 
 ## 显式结案主张（verdict_claims）
 - 必须恰好三项，每类一项：identity确认隐藏真相中的实际责任人物，opportunity证明实际行为/接触机会，result证明该行为与本案结果的连接。适用于所有案件类型，不把一般猜测当作实际行为。
@@ -359,6 +366,7 @@ SYSTEM_COMPLETE_CLUES = """用已经写好的固定基础线索完成案件的�
 - 每项 requires 是 2–3 个不同的准确标题，可引用已有原始记录或本轮声明、能按顺序取得的结果。中等和困难须有从原始记录到 tier=2 判断再到 tier=3 核心的两层路径。
 - evidence_basis 含 facts、reasoning、limitations。facts 对应每项 requires，各写 clue_title 与从其 description 逐字复制的 excerpt（8–160字）。reasoning 至少16字，limitations 至少8字。逐条核对原文。账号、地点和同额流水只能证明记录载明的事情，不能单独认定实际操作者、同一交易或最终结果。
 - result 写 title、site_type、description、analysis、tags、is_red_herring=false、difficulty_to_find=hidden、tier、supports_truth。站点沿用已选站点，supports_truth 的可选值为 perpetrator、motive、method、timeline。核心线索关联 perpetrator。
+- insight 只提示可以核对哪两份记录，给玩家留下判断空间。人物在被追问前保留能被原文核实的具体说法；在 response 中用自己的话回应，引述记录中真正受到质疑的细节。
 - questionings 至少一项引用实际联想结果。各项带 title、speaker、site_type、statement、requires、evidence_basis、response、dialogue_trigger_terms、result。只问可联系的人，response 至少16字，dialogue_trigger_terms 必须写成二维字符串数组，例如 [["款项","报销"],["来源","解释"]]。
 - verdict_claims 恰好覆盖 identity、opportunity、result，每项严格使用 {{"category":"identity","evidence_sets":[["准确标题一","准确标题二"]]}} 的字段和数组结构。仅替换类别和值，只选一套独立充分的依据。每套引用 1–3 个可取得的非红鲱鱼标题；不得用私有真相填补缺失的身份、行为或因果证据。
 - timeline_sources 至少一项，写 event_key、source_title、source_excerpt。摘录来自同一条基础记录并逐字包含 confirmed=true 事件的完整时刻和描述。
