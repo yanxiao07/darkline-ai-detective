@@ -7,6 +7,7 @@ of leaking provider conditionals into every agent.
 """
 from collections.abc import Mapping
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from langchain_openai import ChatOpenAI
 
@@ -40,6 +41,15 @@ def _is_reasoning_model(config: Mapping[str, Any]) -> bool:
 
 def _is_openai_endpoint(config: Mapping[str, Any]) -> bool:
     return "api.openai.com" in normalize_base_url(str(config.get("base_url", ""))).lower()
+
+
+def _uses_fixed_sampling(config: Mapping[str, Any]) -> bool:
+    endpoint = normalize_base_url(str(config.get("base_url", "")))
+    host = urlsplit(endpoint).hostname or ""
+    direct_dashscope = host in {"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"}
+    direct_dashscope = direct_dashscope or host.endswith(".maas.aliyuncs.com")
+    model = _model_name(config).rsplit("/", 1)[-1]
+    return direct_dashscope and model in {"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
 
 
 def resolve_compatibility_mode(config: Mapping[str, Any]) -> CompatibilityMode:
@@ -91,7 +101,7 @@ def build_llm_from_config(
     """Build a ChatOpenAI-compatible model from a validated config mapping."""
     mode = resolve_compatibility_mode(config)
     model_temperature = config.get("temperature", 0.85) if temperature is None else temperature
-    if _is_reasoning_model(config):
+    if _is_reasoning_model(config) or _uses_fixed_sampling(config):
         model_temperature = None
 
     kwargs: dict[str, Any] = {

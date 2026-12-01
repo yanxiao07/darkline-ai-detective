@@ -1,4 +1,5 @@
 from langchain_core.messages import HumanMessage
+import pytest
 
 from src.agent import llm_client
 
@@ -152,6 +153,27 @@ def test_explicit_modern_mode_can_be_used_by_a_relay():
 
     assert payload["max_completion_tokens"] == 4096
     assert "max_tokens" not in payload
+
+
+@pytest.mark.parametrize(('model_name', 'url', 'expected_temperature'), [
+    ('kimi-k3.1-pro', 'https://dashscope.aliyuncs.com/compatible-mode/v1', None),
+    ('kimi/kimi-k3', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', None),
+    ('kimi/kimi-k3.1-pro-highspeed', 'https://dashscope.aliyuncs.com/compatible-mode/v1', None),
+    ('kimi-k2.6', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 0.35),
+    ('kimi-k3.1-pro', 'https://relay.example.com/dashscope.aliyuncs.com/v1', 0.35),
+])
+def test_dashscope_kimi_k3_uses_the_provider_sampling_default(model_name, url, expected_temperature):
+    model = llm_client.build_llm_from_config({
+        'model': model_name, 'api_key': 'test-key', 'base_url': url, 'temperature': 0.85,
+    }, temperature=0.35)
+    payload = model._get_request_payload([HumanMessage(content='ping')], max_tokens=3072)
+
+    if expected_temperature is None:
+        assert 'temperature' not in payload
+    else:
+        assert payload['temperature'] == expected_temperature
+    assert payload['max_tokens'] == 3072
+    assert 'max_completion_tokens' not in payload
 
 
 def test_custom_extra_body_is_preserved_and_dashscope_default_is_non_thinking():
