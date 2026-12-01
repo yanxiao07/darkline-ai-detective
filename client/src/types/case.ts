@@ -62,8 +62,9 @@ export interface TimelineEvent {
   id: string;
   timestamp: string;
   description: string;
-  confirmed: boolean;            // true=已确认事实, false=推测/矛盾说法
+  confirmed: boolean;            // 已确认的事件或设备原始读数
   source_clue_id: string | null; // 需要先发现该线索才能看到此事件
+  time_kind?: 'actual' | 'device_display' | 'testimony' | 'hypothesis';
 }
 
 // ── 线索 ──

@@ -777,7 +777,8 @@
 .dt-timeline-dot-locked { border-color: var(--wb-line); background: rgba(233, 225, 207, 0.6); }
 .dt-timeline-line { flex: 1; width: 1px; margin-top: 3px; background: var(--wb-line-strong); }
 .dt-timeline-body { display: grid; gap: 3px; padding-bottom: 14px; min-width: 0; }
-.dt-timeline-time { color: var(--wb-blue); font: 600 11px/1.4 Inter, sans-serif; font-variant-numeric: tabular-nums; }
+.dt-timeline-time { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; color: var(--wb-blue); font: 600 11px/1.4 Inter, sans-serif; font-variant-numeric: tabular-nums; }
+.dt-timeline-kind { color: var(--wb-ink-soft); font-weight: 500; }
 .dt-timeline-text { color: var(--wb-ink-soft); font: 12px/1.7 var(--wb-serif); }
 .dt-timeline-text-confirmed { color: var(--wb-ink); }
 .dt-muted-text { color: var(--wb-muted); }

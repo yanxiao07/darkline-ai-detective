@@ -199,11 +199,20 @@ function CharacterList({ caseData }: { caseData: Case }) {
   )
 }
 
+const timelineKindLabels = {
+  actual: '实际时间',
+  device_display: '设备读数',
+  testimony: '人物说法',
+  hypothesis: '待核实',
+}
+
 function TimelineList({ caseData }: { caseData: Case }) {
   const { discoveredClueIds, timelineUnlocked, phase } = useInvestigationStore()
   const { showClueDiscovery } = useUIStore()
   const discovered = new Set(discoveredClueIds)
   const archived = phase === 'case_closed' && timelineUnlocked
+  const hasDeviceTime = caseData.timeline.some(event => event.time_kind === 'device_display')
+  const heading = hasDeviceTime ? '有来源的时间记录' : '已证实时间'
 
   if (caseData.timeline.length === 0) {
     return (
@@ -218,7 +227,7 @@ function TimelineList({ caseData }: { caseData: Case }) {
   return (
     <div className="dt-sidebar-pane">
       <div className="dt-sidebar-section-head">
-        <span className="dt-icon-label"><Icons.clock size={13} />{archived ? '完整案件时间线' : '已证实时间'}</span>
+        <span className="dt-icon-label"><Icons.clock size={13} />{archived ? '完整案件时间线' : heading}</span>
         <span>{caseData.timeline.length} 条事件</span>
       </div>
       {caseData.timeline.map((event, i) => (
@@ -228,7 +237,10 @@ function TimelineList({ caseData }: { caseData: Case }) {
             {i < caseData.timeline.length - 1 && <div className="dt-timeline-line" />}
           </div>
           <div className="dt-timeline-body">
-            <div className="dt-timeline-time">{event.timestamp}</div>
+            <div className="dt-timeline-time">
+              <span>{event.timestamp}</span>
+              {event.time_kind && <span className="dt-timeline-kind">{timelineKindLabels[event.time_kind]}</span>}
+            </div>
             <div className={`dt-timeline-text${event.confirmed ? ' dt-timeline-text-confirmed' : ''}`}>
               {event.description}
             </div>

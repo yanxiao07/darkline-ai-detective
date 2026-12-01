@@ -35,6 +35,17 @@
   ],
   "timeline": [
     {
+      "id": "short_tl_device",
+      "timestamp": "10月18日 18:10",
+      "description": "出库单记载的交接时间，取自前台终端本地时钟",
+      "confirmed": true,
+      "source_clue_id": "short_clue_03",
+      "fact": {
+        "occurrence": "s17-handoff",
+        "kind": "device_display"
+      }
+    },
+    {
       "id": "short_tl_1",
       "timestamp": "10月18日 18:16",
       "description": "林岚离馆，当晚未再进入",
@@ -53,7 +64,11 @@
       "timestamp": "10月18日 18:20",
       "description": "出库终端所记交接对应的标准时间",
       "confirmed": true,
-      "source_clue_id": "short_clue_09"
+      "source_clue_id": "short_clue_09",
+      "fact": {
+        "occurrence": "s17-handoff",
+        "kind": "actual"
+      }
     },
     {
       "id": "short_tl_4",
