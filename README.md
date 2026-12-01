@@ -10,13 +10,13 @@
   <a href="https://github.com/yanxiao07/darkline-ai-detective/releases"><img src="https://img.shields.io/github/downloads/yanxiao07/darkline-ai-detective/total" alt="Downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/yanxiao07/darkline-ai-detective" alt="License"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB" alt="Python 3.11+"></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-20%2B-339933" alt="Node.js 20+"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22.12%2B-339933" alt="Node.js 22.12+"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/yanxiao07/darkline-ai-detective/releases/latest">下载 Windows 版</a>
+  <a href="#从源码运行">从源码运行</a>
   ·
-  <a href="#快速开始">从源码运行</a>
+  <a href="https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3">下载 v0.2.3</a>
   ·
   <a href="#常见问题">常见问题</a>
   ·
@@ -25,13 +25,11 @@
 
 ![暗线档案大厅](docs/screenshots/01-archive.png)
 
-> 当前版本：`v0.2.3`。项目仍在持续迭代中，欢迎通过 Issue 提交 bug、玩法建议和生成质量反馈。
+> `main` 是暗线的单机开发主线。本轮新增玩法请从源码体验，可下载的 Windows 和 Linux 安装包仍为早期源码快照 `v0.2.3`。见 [v0.2.3 发布页](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3)。
 
-开发入口：[当前不足与开发计划（2026-10-19）](docs/development-plan.md) · [文档索引](docs/README.md)。M0 已完成玩家信息边界、调查恢复与缓存保护，见[实施记录](docs/specs/investigation-integrity.md)；M1 已加入[调查时间、教程离线举证结案与分级提示](docs/specs/evidence-verdict.md)。源码已新增固定短案[《慢了十分钟的出库单》](docs/specs/fixed-short-case.md)，其余 M2/M3 按计划推进；本轮未重新发布安装包。
+教程和固定短案《慢了十分钟的出库单》支持离线调查与举证结案。玩家可以在分层线索目录中查阅原文，跨层选择两至三条证据进行联想，也可以在人物对话中带着已有证据追问。见[固定短案](docs/specs/fixed-short-case.md)与[分层证据玩法](docs/specs/layered-evidence-gameplay.md)。
 
-生成玩法已补充[举证追问与明确时间来源](docs/specs/generated-questioning.md)：至少一项追问使用联想结果，成功后获得补充证词；记录来源后才显示对应时间摘录。代码和离线验收已通过，真实模型质量与人工通关仍待验收；下一代码任务为银行主动筛查。
-
-源码新增迭代（尚未发布）：联想沿用墨色纸卡界面，选择两至三条证据直接验证。线索目录新增分层筛选、阅读全文与跨层组合保留；底部可查看和移除已选证据。教程新增使用推理判断的举证追问，成功后取得补充证词并立即上墙。详见 [当前实现与验收](docs/specs/layered-evidence-gameplay.md)；玩法依据见 [《孙美琪》关联录像的实际查看记录](docs/specs/association-reference-review.md)。
+新案生成需要配置兼容模型。生成流程已接入可核对的时间来源、举证追问和显式结案主张，并保存阶段检查点。离线夹具已通过回归，真实模型的生成质量仍待抽样验收。见[生成流程说明](docs/specs/generated-verdict-contract.md)和[开发计划](docs/development-plan.md)。
 
 ![分层线索目录与跨层联想](docs/screenshots/28-layered-evidence-register.png)
 
@@ -67,7 +65,7 @@
 - **数字痕迹调查**：通过多个仿真网站交叉验证信息，而不是只阅读一段线性剧情。
 - **可控案件生成**：创建案卷时可明确选择盗窃、欺诈、失踪、绑架、勒索、纵火、事故、阴谋或谋杀；选择会作为最终案卷类型的强约束。
 - **持续变化的案件库**：已生成案件会形成轻量记忆，用于减少近期标题、人物、地点和故事模式的重复。
-- **有时间感的世界**：已破解案件和未破解案件都可能以新闻、社交动态或朋友圈讨论的形式出现在后续虚拟时间线中。
+- **有时间感的世界**：早于当前案件且已侦破的旧案，可以在新闻、社交动态或朋友圈中留下回声。
 - **可恢复图片生成**：图片默认优先从 Pexels 检索，找不到合适结果时调用生图模型；所有人物和声明需要配图的内容都会记录生成进度，失败项可在调查页重试。场景、资料图和人物肖像均可在调查窗口内放大、缩放与拖动核验细节。
 - **用量可追溯**：控制台的“用量”页用环形图展示 Token 构成，并按案件列出文本模型各生成阶段的输入/输出 Token、耗时，以及生图模型逐任务的请求与 Token 统计；未返回用量的生图服务会明确标记为提示词估算。
 - **本地优先**：游戏数据和模型配置写入玩家自己的电脑，不依赖账号系统或云端数据库。
@@ -166,10 +164,12 @@
 
 ## 快速开始
 
-### 方式一：下载 Windows 版
+首次体验教程可以使用已有安装包。要体验本轮新增玩法或继续开发，请直接跳到[从源码运行](#从源码运行)。
 
-1. 打开 [Releases](https://github.com/yanxiao07/darkline-ai-detective/releases/latest) 页面。
-2. 下载 `Darkline-Windows-v*.zip`。
+### 下载 Windows 版
+
+1. 打开 [v0.2.3 发布页](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3)。
+2. 下载 `Darkline-Windows-v0.2.3.zip`。
 3. 将 ZIP 解压到一个有写入权限的目录。
 4. 双击解压目录中的 `Darkline.exe`。
 
@@ -177,18 +177,17 @@
 
 > Windows 版目前是目录型发布包，请保持 `Darkline.exe` 和同目录的 `_internal` 文件夹一起存在，不要只复制 EXE 文件。
 
-### 方式二：Linux 云服务器
+### Linux 单机实例
 
-Linux 云服务器也可使用前后端一体的测试版发布包，启动、自启与构建方式见 [Linux 发布说明](docs/linux-release.md)。可从 [统一版本 Releases](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3) 下载；当前服务实例共享数据，多人独立游玩需要分别运行实例。
+Linux 上可使用已有的 `v0.2.3` 前后端一体包运行个人实例。同一个服务实例共享存档和设置，适合通过本机或 SSH 隧道访问。见 [Linux 启动说明](docs/linux-release.md)。
 
-### 方式三：从源码运行
+### 从源码运行
 
 环境要求：
 
 - Windows 10 或更高版本
 - Python `3.11+`
-- Node.js `20+`
-- 可访问模型服务的网络环境（仅运行教程案件时不需要）
+- Node.js `22.12+`（也支持 `20.19+` 的 20.x）
 
 在 PowerShell 中执行：
 
@@ -200,7 +199,7 @@ cd server
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy .env.example .env
+Copy-Item .env.example .env
 cd ..
 
 cd client
@@ -215,6 +214,8 @@ cd ..
 ```
 
 启动后访问 <http://localhost:3000/>。开发模式下，前端运行在 Vite，后端运行在 `http://localhost:8000`。
+
+首次启动会注册教程和固定短案。要生成新案件，在大厅的设置页配置模型，保存后可先测试连接。
 
 也可以手动启动：
 
@@ -396,7 +397,7 @@ cd ..\server
 
 ### 不配置 API Key 能玩吗？
 
-可以。下载版首次启动自带教程案件，浏览、取证、证据墙和调查记录不依赖模型。生成新案件、AI 分析和图片服务需要在设置页配置对应服务。
+可以。已有安装包自带教程案件，从当前源码运行还可游玩固定短案。浏览、取证、证据墙和本地举证结案可以离线完成。生成新案件、AI 分析和图片服务需要在设置页配置对应服务。
 
 ### 为什么推荐先配置 Pexels？
 

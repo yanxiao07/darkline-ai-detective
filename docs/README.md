@@ -1,5 +1,7 @@
 # 暗线开发文档
 
+单机源码的安装与运行见[项目 README](../README.md#从源码运行)，本轮开发重点见[当前开发计划](development-plan.md#当前开发主线)。Windows 和 Linux 安装文档对应已经发布的 `v0.2.3`，新增玩法从源码体验。
+
 继续开发从[当前开发计划](development-plan.md)开始。M0/M1 与 M2 的 T08–T11 已完成代码和离线自动验收；[10-23第三轮复审与生成主张](specs/generated-verdict-contract.md)已将显式结案主张及早期门禁接入正式生成。三份作者候选与新生成的固定离线响应均有本地调查闭环，下一片安排有预算的真实抽样；前端生成恢复独立推进，T12银行筛查顺延。旧案内容缺口、真实模型质量、新玩家试玩、原生包及 M3 继续待验收。
 
 ## 当前实现与规则
@@ -36,7 +38,7 @@
 
 - [Windows 安装与构建](windows-release.md)
 - [Linux 安装与构建](linux-release.md)
-- [本次目录清理](maintenance/workspace-cleanup-2026-10-19.md)
+- [2026-10-19 工作区整理记录](maintenance/workspace-cleanup-2026-10-19.md)
 - 用户安装与完整开发命令见[项目 README](../README.md)。
 
 ## 历史方案和分析
