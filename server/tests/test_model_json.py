@@ -113,3 +113,14 @@ def test_invalid_evidence_excerpts_remain_rejected_with_author_field_paths():
         asyncio.run(generator.generate_case(Difficulty.EASY))
     assert 'deductions[0]' in prompts['clues:retry']
     assert not any(stage.startswith('site:') for stage in calls)
+
+
+@pytest.mark.parametrize('text', [
+    '{"wrapper":{"clues":[{"title":"nested"}],"deductions":[',
+    '{"clues":[{"title":"incomplete"}',
+    '{"clues":[{"title":"valid"}],"unrecognized":[',
+])
+def test_clue_recovery_requires_an_intact_first_root_member(text):
+    from src.agent.json_response import read_completed_clue_array
+
+    assert read_completed_clue_array(text) is None

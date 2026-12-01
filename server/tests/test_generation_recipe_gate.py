@@ -89,6 +89,35 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False):
     return generator, calls, prompts
 
 
+def test_truncated_clue_reply_reuses_complete_original_records():
+    generator, calls, prompts = offline_generator(Difficulty.HARD)
+    original = generator._agenerate
+    records = []
+
+    async def generate(system, user, **kwargs):
+        stage = kwargs['stage']
+        response = await original(system, user, **kwargs)
+        if stage == 'clues':
+            payload = json.loads(response)
+            records.extend(payload['clues'])
+            generator.stage_usage.append({'stage': stage, 'finish_reason': 'length',
+                'input_tokens': 10, 'output_tokens': 10, 'duration_ms': 1.0})
+            return '{"clues":' + json.dumps(records, ensure_ascii=False) + ',"deductions":[{"requires":['
+        if stage == 'clues:retry':
+            assert '固定基础线索' in user and '不返回 clues' in system
+            payload = json.loads(response)
+            payload.pop('clues')
+            return json.dumps(payload)
+        return response
+
+    generator._agenerate = generate
+    case = asyncio.run(generator.generate_case(Difficulty.HARD))
+    assert calls.count('clues') == calls.count('clues:retry') == 1
+    assert records[0]['description'] in prompts['clues:retry']
+    assert [clue.description for clue in case.clues if clue.tier == 1] == [row['description'] for row in records]
+    assert validate_case(case, generated=True) == []
+
+
 @pytest.mark.parametrize('difficulty', list(Difficulty))
 def test_full_offline_generation_keeps_reverse_order_recipes_and_hides_results_from_sources(difficulty):
     generator, calls, _ = offline_generator(difficulty)

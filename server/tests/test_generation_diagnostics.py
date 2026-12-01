@@ -5,7 +5,7 @@ import hashlib
 from src.agent.case_generation_workflow import CaseGenerationWorkflow, GenerationStage
 from src.domain.case_validator import CaseValidationError
 from src.models.case import Difficulty
-from src.services.generation_diagnostics import GenerationJournal
+from src.services.generation_diagnostics import GenerationJournal, public_failure_code
 from src.services.generation_runs import GenerationRunStore
 from tests.test_generation_recipe_gate import offline_generator
 
@@ -96,3 +96,12 @@ def test_model_finish_metadata_records_only_safe_fields():
     assert row['finish_reason'] == 'length'
     assert row['requested_max_tokens'] == 17 and row['response_chars'] == 1
     assert 'PRIVATE_KEY' not in json.dumps(row)
+
+
+def test_public_generation_failure_distinguishes_skeleton_truncation_and_provider_timeout():
+    state = {'failed_step': 'skeleton', 'error_type': 'ModelJSONError', 'error': 'PRIVATE_AUTHOR',
+        'usage': {'stages': [{'stage': 'skeleton', 'finish_reason': 'length'}]}}
+    assert public_failure_code(state) == 'skeleton_output_incomplete'
+    assert public_failure_code({**state, 'failed_step': 'timeline'}) is None
+    assert public_failure_code({'failed_step': 'clues', 'error_type': 'TimeoutError',
+                                'error': 'PRIVATE_PROVIDER'}) == 'model_request_timeout'

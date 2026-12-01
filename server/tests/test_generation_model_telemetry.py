@@ -40,6 +40,32 @@ def test_hard_skeleton_has_budget_to_finish_a_reply_past_3072_tokens(monkeypatch
     assert generator.stage_usage[0]['reasoning_tokens'] == 2450
 
 
+@pytest.mark.parametrize(('stage', 'budget', 'expected'), [
+    ('clues', 10240, 480),
+    ('clues:retry', 8192, 480),
+    ('clues', 6144, 240),
+    ('clues:provenance-repair', 3072, 240),
+])
+def test_clue_request_timeout_accounts_for_large_outputs(monkeypatch, stage, budget, expected):
+    timeouts = []
+    timeout = asyncio.timeout
+
+    def record_timeout(seconds):
+        timeouts.append(seconds)
+        return timeout(seconds)
+
+    async def invoke(*args, **kwargs):
+        return SimpleNamespace(content='{}', usage_metadata={})
+
+    monkeypatch.setattr(asyncio, 'timeout', record_timeout)
+    generator = CaseGenerator.__new__(CaseGenerator)
+    generator.llm = SimpleNamespace(bind=lambda **kwargs: SimpleNamespace(ainvoke=invoke))
+    generator.stage_usage = []
+    asyncio.run(generator._agenerate('rules', 'data', stage=stage, max_tokens=budget))
+
+    assert timeouts == [expected]
+
+
 @pytest.mark.parametrize('fails', [False, True])
 def test_model_call_records_known_or_unknown_usage_without_logging_provider_secrets(caplog, fails):
     run_id = 'f' * 32

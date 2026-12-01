@@ -354,9 +354,19 @@ SYSTEM_TIME_SOURCES_REPAIR = """你负责修正侦探案卷的时间来源引用
 不得为了通过校验添加原记录里没有的发现时间、推断或隐藏真相。保留已有正确映射，至少保留一条有据映射。
 事件键不得重复，标题必须精确匹配，不得用 tags 或相近时间猜引用。"""
 
+SYSTEM_COMPLETE_CLUES = """用已经写好的固定基础线索完成案件的推理。只输出一个完整 JSON 对象，四个字段均为数组：deductions、questionings、timeline_sources、verdict_claims。不返回 clues，不补写或改动任何基础线索。
+- deductions 包含 requires、relation、evidence_basis、result、insight。relation 用 supports、contradicts 或 explains。{deduction_spec}
+- 每项 requires 是 2–3 个不同的准确标题，可引用已有原始记录或本轮声明、能按顺序取得的结果。中等和困难须有从原始记录到 tier=2 判断再到 tier=3 核心的两层路径。
+- evidence_basis 含 facts、reasoning、limitations。facts 对应每项 requires，各写 clue_title 与从其 description 逐字复制的 excerpt（8–160字）。reasoning 至少16字，limitations 至少8字。逐条核对原文。账号、地点和同额流水只能证明记录载明的事情，不能单独认定实际操作者、同一交易或最终结果。
+- result 写 title、site_type、description、analysis、tags、is_red_herring=false、difficulty_to_find=hidden、tier、supports_truth。站点沿用已选站点，supports_truth 的可选值为 perpetrator、motive、method、timeline。核心线索关联 perpetrator。
+- questionings 至少一项引用实际联想结果。各项带 title、speaker、site_type、statement、requires、evidence_basis、response、dialogue_trigger_terms、result。只问可联系的人，response 至少16字，dialogue_trigger_terms 必须写成二维字符串数组，例如 [["款项","报销"],["来源","解释"]]。
+- verdict_claims 恰好覆盖 identity、opportunity、result，每项严格使用 {{"category":"identity","evidence_sets":[["准确标题一","准确标题二"]]}} 的字段和数组结构。仅替换类别和值，只选一套独立充分的依据。每套引用 1–3 个可取得的非红鲱鱼标题；不得用私有真相填补缺失的身份、行为或因果证据。
+- timeline_sources 至少一项，写 event_key、source_title、source_excerpt。摘录来自同一条基础记录并逐字包含 confirmed=true 事件的完整时刻和描述。
+"""
+
 USER_CLUES = """基于以下完整案件信息，生成线索：
 
-只输出一个完整JSON对象，根对象必须同时包含 clues、deductions、questionings、verdict_claims、timeline_sources 五个字段。
+只输出一个完整JSON对象，先完整写出 clues，再写 deductions、questionings、verdict_claims、timeline_sources。
 clues只是对象内的一个数组，不要单独返回数组，也不要在JSON前后添加说明或代码围栏。
 
 案件：{case_json}

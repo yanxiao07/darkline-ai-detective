@@ -284,6 +284,20 @@ def test_build_sites_uses_requested_difficulty_for_stage_budget():
     assert calls == [CaseGenerator._stage_budget("site", Difficulty.EASY)]
 
 
+def test_malformed_site_background_keeps_authored_evidence():
+    generator = CaseGenerator.__new__(CaseGenerator)
+
+    async def incomplete_background(*args, **kwargs):
+        return '[{"block_type":'
+
+    generator._agenerate = incomplete_background
+    clues = build_clues([{'title': '公开通报', 'description': '记者收到了通报原文。', 'site_type': 'news'}])
+    site, = asyncio.run(generator._build_sites_parallel({}, [], clues, relevant_sites=['news']))
+    record, = site.content_blocks
+    assert record.linked_clue_ids == [clues[0].id]
+    assert record.raw_content == clues[0].description
+
+
 def test_solved_echoes_are_compiled_as_public_background_without_entering_model_context():
     generator = CaseGenerator.__new__(CaseGenerator)
     calls = []

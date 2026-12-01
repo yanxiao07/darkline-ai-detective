@@ -33,13 +33,13 @@ from src.agent.llm_client import build_llm, content_to_text, extract_usage
 from src.agent.generation_policy import is_transient
 from src.agent.generation_draft import GenerationDraft
 from src.agent.json_response import (parse_json_response as _parse_json_response,
-    ModelJSONError, repair_redundant_closers)
+    CLUE_REASONING_SECTIONS, ModelJSONError, read_completed_clue_array, repair_redundant_closers)
 from src.config import settings
 from src.agent.prompts.case_generation import (
     SYSTEM_SKELETON, USER_SKELETON,
     SYSTEM_CHARACTERS, USER_CHARACTERS,
     SYSTEM_TIMELINE, USER_TIMELINE,
-    SYSTEM_CLUES, USER_CLUES,
+    SYSTEM_CLUES, SYSTEM_COMPLETE_CLUES, USER_CLUES,
     SYSTEM_TIME_SOURCES_REPAIR,
     SYSTEM_SITE_CONTENT, USER_SITE_CONTENT,
     SYSTEM_VALIDATE, USER_VALIDATE,
@@ -87,13 +87,14 @@ class CaseGenerator:
 
     MODEL_TIMEOUT_SECONDS = 240.0
     HARD_SKELETON_TIMEOUT_SECONDS = 360.0
+    LONG_CLUE_TIMEOUT_SECONDS = 480.0
     HARD_SKELETON_TOKENS = 6144
     SITE_CONCURRENCY = 3
 
     def __init__(self):
         # 单次调用超时：LLM 挂起时快速失败，避免整个生成流程无限等待
         # Own retries here so each failed request has visible cost/latency.
-        self.llm = build_llm(streaming=False, timeout=self.HARD_SKELETON_TIMEOUT_SECONDS, max_retries=0)
+        self.llm = build_llm(streaming=False, timeout=self.LONG_CLUE_TIMEOUT_SECONDS, max_retries=0)
         self.cases_dir = settings.cases_dir
         self.memory_service = CaseMemoryService(settings.data_dir)
         self.world_echo_service = WorldEchoService(settings.data_dir)
@@ -157,6 +158,28 @@ class CaseGenerator:
         budget = budgets[stage]
         return budget if isinstance(budget, int) else budget[difficulty]
 
+    def _recover_clue_sources(self, *, minimum: int, sites: list[str],
+                              timeline: list[TimelineEvent]) -> list[dict] | None:
+        for failure in reversed(getattr(self, 'rejected_outputs', [])):
+            if failure.get('finish_reason') != 'length':
+                continue
+            rows = read_completed_clue_array(failure['text'])
+            if rows is None or len(rows) < minimum:
+                continue
+            try:
+                self._check_identity(rows)
+                bases = self._build_clues(rows)
+            except (TypeError, ValueError):
+                continue
+            titles = {clue.title.strip() for clue in bases}
+            if (len(titles) == len(bases) and '' not in titles
+                    and all(clue.description.strip() for clue in bases)
+                    and {clue.site_type.value for clue in bases} == set(sites)
+                    and any(event.confirmed and matches_timeline_fact(event, clue.description)
+                            for event in timeline for clue in bases)):
+                return rows
+        return None
+
     def _generate(self, system: str, user: str) -> str:
         """
         调用 LLM 生成内容（同步版本，供线程池调用）。
@@ -212,6 +235,8 @@ class CaseGenerator:
         request_timeout = self.MODEL_TIMEOUT_SECONDS
         if stage.partition(':')[0] == 'skeleton' and max_tokens == self.HARD_SKELETON_TOKENS:
             request_timeout = self.HARD_SKELETON_TIMEOUT_SECONDS
+        elif stage in {'clues', 'clues:retry'} and max_tokens is not None and max_tokens >= 8192:
+            request_timeout = self.LONG_CLUE_TIMEOUT_SECONDS
         try:
             async with asyncio.timeout(request_timeout):
                 resp = await llm.ainvoke([
@@ -598,15 +623,33 @@ class CaseGenerator:
         import logging
         logger = logging.getLogger('case_generator')
         feedback = ''
+        minimum = max(3, int(clue_count * 0.6))
+        fixed_sources = self._recover_clue_sources(minimum=minimum, sites=relevant_sites, timeline=timeline)
         self.current_step = 'clues'
         for draft_attempt in range(2):
+            step = 'clues' if draft_attempt == 0 else 'clues:retry'
+            system = system_clue
+            user = user_clue
+            if fixed_sources is not None:
+                system = SYSTEM_COMPLETE_CLUES.format(deduction_spec=cfg.get('deduction_spec', ''))
+                public_sources = [{key: row[key] for key in ('title', 'description', 'site_type', 'is_red_herring')
+                                   if key in row} for row in fixed_sources]
+                contactable = [person.name for person in characters if person.dialogue_status in {None, 'available'}]
+                user = (f'原案：{case_json}\n人物：{chars_json}\n时间线：{json.dumps(timeline_context, ensure_ascii=False)}'
+                        f'\n站点：{relevant_sites_note}\n可追问人物：{json.dumps(contactable, ensure_ascii=False)}'
+                        '\n固定基础线索：' + json.dumps(public_sources, ensure_ascii=False, separators=(',', ':')))
             raw_clues = await self._agenerate(
-                system_clue, user_clue + self._identity_instruction() + feedback,
+                system, user + self._identity_instruction() + feedback,
                 max_tokens=self._stage_budget('clues', difficulty),
-                stage='clues' if draft_attempt == 0 else 'clues:retry',
+                stage=step,
             )
             try:
-                parsed_clues = self._parse_clue_json(raw_clues, 'clues' if draft_attempt == 0 else 'clues:retry')
+                parsed_clues = self._parse_clue_json(raw_clues, step)
+                if fixed_sources is not None:
+                    if (not isinstance(parsed_clues, dict) or set(parsed_clues) != set(CLUE_REASONING_SECTIONS)
+                            or not all(isinstance(value, list) for value in parsed_clues.values())):
+                        raise CaseValidationError(['proof repair requires exactly four reasoning and source arrays'])
+                    parsed_clues['clues'] = fixed_sources
                 self._check_identity(parsed_clues)
                 if not isinstance(parsed_clues, dict) or not isinstance(parsed_clues.get('clues'), list):
                     raise CaseValidationError(['clues stage must return a JSON object containing a clues array'])
@@ -615,7 +658,7 @@ class CaseGenerator:
                     raise CaseValidationError(['every clues row must be an object'])
                 clues = self._build_clues(clues_data)
                 base_clue_count = len(clues)
-                if base_clue_count < max(3, int(clue_count * 0.6)):
+                if base_clue_count < minimum:
                     raise CaseValidationError([f'base clue count {base_clue_count}/{clue_count} is below the required minimum'])
                 deductions, questionings = self._build_investigation_rules(
                     parsed_clues.get('deductions', []), parsed_clues.get('questionings', []),
@@ -641,7 +684,6 @@ class CaseGenerator:
                         'reference-only repair cannot create missing original records'])
                 break
             except ValueError as error:
-                step = 'clues' if draft_attempt == 0 else 'clues:retry'
                 last_usage = next((row for row in reversed(self.stage_usage) if row.get('stage') == step), {})
                 failure = rejected_output(step, raw_clues, finish_reason=last_usage.get('finish_reason'),
                     requested_max_tokens=self._stage_budget('clues', difficulty))
@@ -655,6 +697,14 @@ class CaseGenerator:
                 if draft_attempt == 1:
                     raise CaseValidationError(getattr(error, 'issues', [str(error)])) from error
                 self.clue_draft_issues = getattr(error, 'issues', [str(error)])
+                if fixed_sources is None and isinstance(error, ModelJSONError) and error.reason == 'incomplete_json':
+                    fixed_sources = self._recover_clue_sources(minimum=minimum, sites=relevant_sites, timeline=timeline)
+                    if fixed_sources is not None:
+                        continue
+                if fixed_sources is not None:
+                    feedback = '\n上次补写的校验问题，只修复推理配方和引用：' + json.dumps(
+                        self.clue_draft_issues, ensure_ascii=False)
+                    continue
                 feedback = (
                     '\n\n上次线索草稿未通过校验。诊断：'
                     + json.dumps(self.clue_draft_issues, ensure_ascii=False)
@@ -1451,7 +1501,6 @@ class CaseGenerator:
             site_clues = [c for c in clues if c.site_type == st and c.tier < 2]
             if not site_clues:
                 # 即使没有线索，也生成噪音网站（保持沉浸感，但不误导玩家找线索）
-                import logging
                 logging.getLogger("case_generator").warning(
                     f"Site '{st.value}' has 0 clues — generating noise-only content. "
                     f"Case may be incomplete."
@@ -1487,12 +1536,18 @@ class CaseGenerator:
                 content_quantity_instruction=content_quantity,
                 moments_note=("必须包含至少1条朋友圈内容" if is_chat else ""),
             )
-            content_data = await self._independent_draft(
-                SYSTEM_SITE_CONTENT + "\n当前调用仅生成无关背景，原始证据已定稿；不要生成线索内容或线索引用。",
-                user_site,
-                max_tokens=self._stage_budget("site", difficulty),
-                stage=f"site:{st.value}",
-            )
+            try:
+                content_data = await self._independent_draft(
+                    SYSTEM_SITE_CONTENT + "\n当前调用仅生成无关背景，原始证据已定稿；不要生成线索内容或线索引用。",
+                    user_site,
+                    max_tokens=self._stage_budget("site", difficulty),
+                    stage=f"site:{st.value}",
+                )
+            except ModelJSONError:
+                if not site_clues:
+                    raise
+                logging.getLogger("case_generator").info("Skipping malformed background for %s", st.value)
+                content_data = []
             if isinstance(content_data, dict):
                 content_data = [content_data]
             character_names = [str(person.get('name', '')) for person in chars_data]

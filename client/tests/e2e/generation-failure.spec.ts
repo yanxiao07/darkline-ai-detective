@@ -8,8 +8,9 @@ for (const width of [390, 1440]) {
       if (route.request().method() !== 'POST') return route.continue()
       attempts++
       await route.fulfill({ status: 502, json: { detail: {
-        stage: 'validating', failed_step: 'clues:retry', run_id: '667adfb72bbe4af29142a39d8bc276d7',
-        failure_code: attempts === 1 ? 'clue_output_incomplete' : 'clue_output_format',
+        stage: attempts === 3 ? 'generating' : 'validating',
+        failed_step: 'clues:retry', run_id: '667adfb72bbe4af29142a39d8bc276d7',
+        failure_code: ['clue_output_incomplete', 'clue_output_format', 'model_request_timeout'][attempts - 1],
         message: 'PRIVATE_AUTHOR', rejected_outputs: [{ text: 'PRIVATE_AUTHOR' }],
       } } })
     })
@@ -27,7 +28,11 @@ for (const width of [390, 1440]) {
     await generate.click()
     await expect(alert).toContainText('线索草稿格式不符合约定')
     await expect(generate).toBeEnabled()
-    expect(attempts).toBe(2)
+    await generate.click()
+    await expect(alert).toContainText('等待模型响应超时')
+    await expect(alert).toContainText('667adfb72bbe4af29142a39d8bc276d7')
+    await expect(generate).toBeEnabled()
+    expect(attempts).toBe(3)
     await page.screenshot({ path: `test-results/generation-failure-${width}.png` })
   })
 }

@@ -8,7 +8,16 @@ from pathlib import Path
 
 def public_failure_code(state: dict) -> str | None:
     """Expose a fixed category, never the generated content in validation issues."""
-    if state.get('failed_step') not in {'clues', 'clues:retry'}:
+    step = state.get('failed_step') or ''
+    error_type = state.get('error_type')
+    if (error_type in {'TimeoutError', 'APITimeoutError'}
+            and step.partition(':')[0] in {'skeleton', 'characters', 'timeline', 'clues', 'site', 'validate', 'title', 'model_request'}):
+        return 'model_request_timeout'
+    if step in {'skeleton', 'skeleton:retry'} and error_type == 'ModelJSONError':
+        stages = (state.get('usage') or {}).get('stages') or []
+        if stages and stages[-1].get('stage') == step and stages[-1].get('finish_reason') == 'length':
+            return 'skeleton_output_incomplete'
+    if step not in {'clues', 'clues:retry'}:
         return None
     issues = state.get('validation_issues') or []
     if 'model_output_json:incomplete_json' in issues:

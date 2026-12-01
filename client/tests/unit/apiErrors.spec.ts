@@ -38,3 +38,16 @@ test('validation details never print the rejected input value', async () => {
   await expect(api.generateCase('easy')).rejects.toThrow('参数不能为空')
   await expect(api.generateCase('easy')).rejects.not.toThrow('PRIVATE_INPUT')
 })
+
+for (const [code, expected] of [
+  ['skeleton_output_incomplete', '模型返回的案件骨架被截断'],
+  ['model_request_timeout', '等待模型响应超时'],
+]) {
+  test(`generation transport failure ${code} explains the actual blocker`, async () => {
+    globalThis.fetch = async () => new Response(JSON.stringify({ detail: {
+      stage: 'generating', run_id: 'abc123', failure_code: code, message: 'PRIVATE_PROVIDER',
+    } }), { status: 502 })
+    await expect(api.generateCase('hard', 'conspiracy')).rejects.toThrow(new RegExp(`${expected}.*abc123`))
+    await expect(api.generateCase('hard', 'conspiracy')).rejects.not.toThrow('PRIVATE_PROVIDER')
+  })
+}

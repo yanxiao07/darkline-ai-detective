@@ -3,6 +3,32 @@ import json
 import re
 
 
+CLUE_REASONING_SECTIONS = ('deductions', 'questionings', 'timeline_sources', 'verdict_claims')
+
+
+def read_completed_clue_array(text: str) -> list[dict] | None:
+    """Read the first root field of a truncated response for a separate repair call."""
+    prefix = re.match(r'[^\[\]{}`]{0,1000}?(?:```(?:(?i:json))?\s*)?\{\s*"clues"\s*:\s*', text)
+    if not prefix:
+        return None
+    try:
+        rows, end = json.JSONDecoder().raw_decode(text, prefix.end())
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        return None
+    tail = text[end:].strip()
+    if not tail:
+        return rows
+    if tail.startswith(','):
+        next_member = tail[1:].lstrip()
+        for key in CLUE_REASONING_SECTIONS:
+            field = f'"{key}"'
+            if field.startswith(next_member) or re.match(rf'^{field}\s*:', next_member):
+                return rows
+    return None
+
+
 class ModelJSONError(ValueError):
     def __init__(self, reason: str):
         self.reason = reason
