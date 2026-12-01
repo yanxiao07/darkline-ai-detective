@@ -32,6 +32,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from src.agent.llm_client import build_llm, content_to_text, extract_usage
 from src.agent.generation_policy import is_transient
 from src.agent.generation_draft import GenerationDraft
+from src.agent.review_repairs import repaired_draft
 from src.agent.json_response import (parse_json_response as _parse_json_response,
     CLUE_REASONING_SECTIONS, ModelJSONError, read_completed_clue_array, repair_redundant_closers)
 from src.config import settings
@@ -123,8 +124,6 @@ class CaseGenerator:
         if (not isinstance(review, dict) or type(review.get('approved')) is not bool
                 or not isinstance(review.get('issues'), list)):
             raise CaseValidationError(['story review returned an invalid report'])
-        if review['approved'] is not True or review['issues']:
-            raise CaseValidationError(['story review rejected the case; see private generation diagnostics'])
         return review
 
     def _parse_clue_json(self, raw: str, stage: str):
@@ -821,15 +820,9 @@ class CaseGenerator:
 
         draft.sites = sites
 
-    async def _author_review(self, draft: GenerationDraft, *, db=None):
-        difficulty = draft.difficulty
-        skel = draft.skeleton
-        characters = draft.characters
-        timeline = draft.timeline
-        clues = draft.clues
-        deductions = draft.deductions
-        questionings = draft.questionings
-        sites = draft.sites
+    @staticmethod
+    def _review_payload(draft: GenerationDraft):
+        clues, deductions, questionings = draft.clues, draft.deductions, draft.questionings
         # Every difficulty must pass the same semantic gate before publication.
         reachable = {clue.id for clue in clues if clue.tier < 2}
         while True:
@@ -838,12 +831,20 @@ class CaseGenerator:
             if expanded == reachable:
                 break
             reachable = expanded
-        full_case_for_validation = {
-            "skeleton": skel,
-            "characters": [c.model_dump() for c in characters],
-            "timeline": [t.model_dump() for t in timeline],
+        sources = {clue.id: clue.description for clue in clues if clue.tier < 2}
+        sites = [site.model_dump() for site in draft.sites]
+        for site in sites:
+            for block in site['content_blocks']:
+                ids = block['linked_clue_ids']
+                if len(ids) == 1 and sources.get(ids[0]) == block['raw_content']:
+                    del block['raw_content']
+                    block['raw_content_ref'] = ids[0]
+        return {
+            "skeleton": draft.skeleton,
+            "characters": [c.model_dump() for c in draft.characters],
+            "timeline": [t.model_dump() for t in draft.timeline],
             "clues": [c.model_dump() for c in clues],
-            "sites": [s.model_dump() for s in sites],
+            "sites": sites,
             "deductions": [chain.model_dump() for chain in deductions],
             "questionings": [question.model_dump() for question in questionings],
             "verdict_claims": [claim.model_dump() for claim in draft.verdict_claims],
@@ -858,15 +859,35 @@ class CaseGenerator:
                 "unreachable_ids": sorted({clue.id for clue in clues} - reachable),
             },
         }
-        raw_val = await self._agenerate(
-            SYSTEM_VALIDATE, USER_VALIDATE.format(full_case_json=json.dumps(full_case_for_validation, ensure_ascii=False)),
-            max_tokens=self._stage_budget('validate', difficulty), stage='validate')
-        if isinstance(self.provenance_draft, dict):
-            self.provenance_draft['story_review'] = raw_val
-        review = self._parse_story_review(raw_val)
 
-        draft.review = review
-        draft.provenance = self.provenance_draft
+    async def _author_review(self, draft: GenerationDraft, *, db=None):
+        candidate = draft
+        for step in ('validate', 'validate:recheck'):
+            payload = self._review_payload(candidate)
+            raw = await self._agenerate(
+                SYSTEM_VALIDATE, USER_VALIDATE.format(full_case_json=json.dumps(payload, ensure_ascii=False)),
+                max_tokens=self._stage_budget('validate', draft.difficulty), stage=step)
+            if isinstance(self.provenance_draft, dict):
+                self.provenance_draft['story_review'] = raw
+            review = self._parse_story_review(raw)
+            if not review['approved'] or review['issues']:
+                if (step != 'validate' or review['approved'] or not review['issues'] or not review.get('repairs')):
+                    raise CaseValidationError(['story review rejected the case; see private generation diagnostics'])
+                candidate = repaired_draft(draft, review['repairs'],
+                    set(payload['mechanical_reachability']['eventually_reachable_ids']))
+                self._check_identity(review['repairs'])
+                continue
+            if review.get('repairs'):
+                raise CaseValidationError(['story review approved the draft with unresolved corrections'])
+            if candidate is not draft:
+                for field in ('clues', 'timeline', 'deductions', 'questionings', 'verdict_claims'):
+                    setattr(draft, field, getattr(candidate, field))
+                if isinstance(self.provenance_draft, dict):
+                    self.provenance_draft.update(timeline=[t.model_dump() for t in draft.timeline],
+                        clues=[{'title': c.title, 'description': c.description} for c in draft.clues])
+            draft.review = review
+            draft.provenance = self.provenance_draft
+            return
 
     async def _author_assemble(self, draft: GenerationDraft, *, db=None):
         difficulty = draft.difficulty
