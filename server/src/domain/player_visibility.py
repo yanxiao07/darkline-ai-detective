@@ -61,7 +61,9 @@ def player_timeline(case: Case, discovered_ids: set[str], *, solved: bool = Fals
     for event in case.timeline:
         if not solved and not (event.confirmed and event.source_clue_id in discovered_ids):
             continue
-        data = event.model_dump(exclude={'source_excerpt'})
+        data = event.model_dump(include={'id', 'timestamp', 'description', 'confirmed', 'source_clue_id'})
+        if event.fact:
+            data['time_kind'] = event.fact.kind
         if not solved and event.source_excerpt is not None:
             data['description'] = event.source_excerpt
         visible.append(data)

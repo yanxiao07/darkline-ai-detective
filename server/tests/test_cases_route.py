@@ -274,7 +274,8 @@ def test_successful_theory_returns_the_newly_visible_timeline(monkeypatch):
     monkeypatch.setattr(investigations, "InvestigationAgent", OfflineEvaluator)
     response = asyncio.run(investigations.submit_theory("inv-1", SubmitTheoryRequest(content="举证推理"), FakeDb(make_record())))
     assert response["case_solved"] is True
-    assert response["timeline"] == [event.model_dump(exclude={'source_excerpt'}) for event in case.timeline]
+    public_fields = {'id', 'timestamp', 'description', 'confirmed', 'source_clue_id'}
+    assert response["timeline"] == [event.model_dump(include=public_fields) for event in case.timeline]
 
 
 @pytest.mark.parametrize("ids, expected", [([], []), (["clue-1"], ["known-1"]),

@@ -35,7 +35,8 @@ def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
         if stage == "characters":
             return json.dumps([person.model_dump() for person in fixture.characters])
         if stage == "timeline":
-            return json.dumps([{'timestamp': '2026-10-19 18:20', 'description': 'AUTHOR_ONLY_EVENT', 'confirmed': True}])
+            return json.dumps([{'timestamp': '2026-10-19 18:20', 'description': '扫描器记录了一次寄件',
+                'confirmed': True, 'fact': {'occurrence': 'parcel-handoff', 'kind': 'actual'}}])
         if stage.startswith("clues"):
             return json.dumps(with_raw_bases({"clues": base, "deductions": [{
                 "requires": [base[0]["title"], base[1]["title"]],

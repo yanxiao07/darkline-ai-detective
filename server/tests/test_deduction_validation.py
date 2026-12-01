@@ -34,8 +34,9 @@ def make_generated_case(difficulty=Difficulty.EASY, *, with_investigation_conten
         quote = '2026-10-19 18:20，扫描器记录了一次寄件。'
         response = '我承认款项来自私下交接设备，之前说成材料报销是为了隐瞒这次交易。'
         case.clues[0].description += quote
-        case.timeline = [TimelineEvent(timestamp='2026-10-19 18:20', description='AUTHOR_ONLY_TRUTH',
-            confirmed=True, source_clue_id='clue-1', source_excerpt=quote)]
+        case.timeline = [TimelineEvent(timestamp='2026-10-19 18:20', description='扫描器记录了一次寄件',
+            confirmed=True, source_clue_id='clue-1', source_excerpt=quote,
+            fact={'occurrence': 'parcel-handoff', 'kind': 'actual'})]
         case.clues.append(Clue(id='testimony', title='补充的收款记录', description=response, site_type=SiteType.EMAIL,
             tier=2, supports_truth=['method']))
         case.questionings = [Questioning(id='question', title='核对收款', speaker='Lin Mei', site_type=SiteType.EMAIL,

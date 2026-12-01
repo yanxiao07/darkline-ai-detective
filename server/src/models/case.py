@@ -103,6 +103,16 @@ class Character(BaseModel):
     dialogue_status_source: str = ""  # Author-only literal excerpt from the public briefing.
 
 
+TimelineFactKind = Literal["actual", "device_display", "testimony", "hypothesis"]
+
+
+class TimelineFact(BaseModel, extra="forbid"):
+    """Author-only grouping for different accounts of the same occurrence."""
+
+    occurrence: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,47}$")
+    kind: TimelineFactKind
+
+
 class TimelineEvent(BaseModel):
     id: str = Field(default_factory=new_id)
     timestamp: str
@@ -110,6 +120,7 @@ class TimelineEvent(BaseModel):
     confirmed: bool = False
     source_clue_id: str | None = None
     source_excerpt: str | None = None  # Author archive only; player projection strips this field.
+    fact: TimelineFact | None = None
 
 
 class Clue(BaseModel):

@@ -24,6 +24,7 @@ import asyncio
 import time
 import logging
 import random
+from collections.abc import Callable
 from pydantic import ValidationError
 
 from langchain_core.messages import SystemMessage, HumanMessage
@@ -54,7 +55,7 @@ from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.character_availability import resolve_contact_status, public_contact_fact, character_state_issues
 from src.domain.case_identity import historical_name_issues, unused_character_names
 from src.domain.deduction_graph import blocked_by_cycles, deduction_budget_issues
-from src.domain.timeline_sources import timeline_source_issues
+from src.domain.timeline_sources import matches_timeline_fact, timeline_fact_issues, timeline_source_issues
 from src.domain.source_records import compile_source_blocks, is_unrelated_noise
 from src.domain.media_fields import separate_media_fields
 from src.domain.generated_investigation import questioning_issues
@@ -275,8 +276,9 @@ class CaseGenerator:
                 '历史新闻由程序单独添加，禁止自行生成跨案彩蛋或 referenced_case_id。\n禁用姓名：'
                 + json.dumps(getattr(self, '_reserved_names', []), ensure_ascii=False))
 
-    async def _independent_draft(self, system: str, user: str, *, stage: str, max_tokens: int):
-        """Retry just the authoring stage which introduced an old identity."""
+    async def _independent_draft(self, system: str, user: str, *, stage: str, max_tokens: int,
+                                 compile_payload: Callable | None = None):
+        """Retry just the authoring stage which introduced invalid content."""
         feedback = ''
         for attempt in range(2):
             raw = await self._agenerate(system, user + self._identity_instruction() + feedback,
@@ -284,11 +286,11 @@ class CaseGenerator:
             payload = _parse_json_response(raw)
             try:
                 self._check_identity(payload)
-                return payload
+                return compile_payload(payload) if compile_payload else payload
             except CaseValidationError as error:
                 if attempt:
                     raise
-                feedback = ('\n修复这份尚未发布的草稿，只修复所列身份问题并同步其本阶段的所有指代，其他事实保持一致。'
+                feedback = ('\n修复这份尚未发布的草稿，只修复所列问题并同步其本阶段的所有指代，其他事实保持一致。'
                             '\n不合格草稿：' + json.dumps(payload, ensure_ascii=False)
                             + '\n问题：' + str(error))
 
@@ -504,17 +506,13 @@ class CaseGenerator:
             ensure_ascii=False,
         )
         user_tl = USER_TIMELINE.format(case_json=case_json, characters_json=chars_json)
-        tl_data = await self._independent_draft(
+        draft.timeline = await self._independent_draft(
             SYSTEM_TIMELINE,
             user_tl,
             max_tokens=self._stage_budget("timeline", difficulty),
             stage="timeline",
+            compile_payload=self._compile_timeline_facts,
         )
-        if isinstance(tl_data, dict):
-            tl_data = [tl_data]
-        timeline = self._build_timeline(tl_data)
-
-        draft.timeline = timeline
 
     async def _author_clues(self, draft: GenerationDraft, *, db=None):
         difficulty = draft.difficulty
@@ -572,11 +570,14 @@ class CaseGenerator:
             min_clues_per_site=min_clues_per_site,
             deduction_spec=cfg.get("deduction_spec", "设计 1 条联想链"),
         )
+        timeline_context = [{
+            'event_key': f'event_{index + 1:03d}',
+            **event.model_dump(include={'timestamp', 'description', 'confirmed', 'fact'}),
+        } for index, event in enumerate(timeline)]
         user_clue = USER_CLUES.format(
             case_json=case_json,
             characters_json=chars_json,
-            timeline_json=json.dumps([{'event_key': f'event_{index + 1:03d}', 'timestamp': event.timestamp,
-                'description': event.description, 'confirmed': event.confirmed} for index, event in enumerate(timeline)], ensure_ascii=False),
+            timeline_json=json.dumps(timeline_context, ensure_ascii=False),
             clue_count=clue_count,
             red_herring_count=red_herring_count,
             relevant_sites_note=relevant_sites_note,
@@ -623,10 +624,10 @@ class CaseGenerator:
                     'clues': [{'title': clue.title, 'description': clue.description} for clue in clues],
                     'timeline_sources': timeline_sources_raw,
                 }
-                if not any(clue.tier < 2 and event.confirmed and event.timestamp.strip() and event.timestamp in clue.description
+                if not any(clue.tier < 2 and event.confirmed and matches_timeline_fact(event, clue.description)
                            for event in timeline for clue in clues):
                     raise CaseValidationError([
-                        'clues require a readable source record containing a confirmed event timestamp verbatim; '
+                        'clues require a readable source record containing a confirmed timestamp and event statement verbatim; '
                         'reference-only repair cannot create missing original records'])
                 break
             except ValueError as error:
@@ -651,8 +652,8 @@ class CaseGenerator:
                     + '只使用列明的已有站点和人物；补全缺失配方字段与引用，不降低难度，不把隐藏结果塞入基础记录。'
                     + 'verdict_claims必须恰好覆盖identity、opportunity、result三类，证据集合引用准确标题，不能引用红鲱鱼或不存在的记录。'
                     + '每项联想和追问必须有 evidence_basis，逐条摘录其 requires 输入正文，并说明当前结论的依据与局限；不能引用其他来源或作者秘密。'
-                    + '\n必须同时保证时间来源：至少一份可读记录正文含对应 confirmed=true 事件的完整时间戳原字串，'
-                    + '并写清该记录实际证明的事件；source_excerpt 从正文逐字复制且包含完整时间。'
+                    + '\n至少一份可读记录正文必须含对应 confirmed=true 事件的完整时间戳原字串'
+                    + '和相应的完整事件描述；source_excerpt 从正文逐字复制，必须同时含这两项。'
                     + '优先公开收付款、报案、预约等直接有据的记录，不把隐藏身份或警方发现时间硬加进邮件正文。'
                 )
                 logger.warning(json.dumps({'event': 'generation.clue_retry', 'run_id': getattr(self, 'run_id', None),
@@ -665,9 +666,7 @@ class CaseGenerator:
             # One bounded reference-only repair: never rewrite source facts to fit author events.
             repair_context = {
                 'issues': error.issues,
-                'timeline': [{'event_key': f'event_{index + 1:03d}', 'timestamp': event.timestamp,
-                    'description': event.description, 'confirmed': event.confirmed}
-                    for index, event in enumerate(timeline)],
+                'timeline': timeline_context,
                 'clues': [{'title': clue.title, 'description': clue.description} for clue in clues if clue.tier < 2],
                 'timeline_sources': timeline_sources_raw,
             }
@@ -1032,6 +1031,23 @@ class CaseGenerator:
                     ))
         return result
 
+    def _compile_timeline_facts(self, payload: object) -> list[TimelineEvent]:
+        rows = [payload] if isinstance(payload, dict) else payload
+        if not isinstance(rows, list) or not rows or any(not isinstance(row, dict) for row in rows):
+            raise CaseValidationError(['generated timeline requires a nonempty list of event objects'])
+        if any({'source_clue_id', 'source_excerpt'} & row.keys() for row in rows):
+            raise CaseValidationError(['timeline sources must be bound after authoring the clues'])
+        try:
+            events = self._build_timeline(rows)
+        except ValidationError as error:
+            fields = [f"timeline.{'.'.join(map(str, issue['loc']))}: {issue['msg']}"
+                      for issue in error.errors(include_input=False)]
+            raise CaseValidationError(fields) from error
+        issues = timeline_fact_issues(events, required=True)
+        if issues:
+            raise CaseValidationError(issues)
+        return events
+
     def _build_timeline(self, data: list[dict]) -> list[TimelineEvent]:
         """从 LLM 数据构建 TimelineEvent 列表"""
         return [
@@ -1041,6 +1057,7 @@ class CaseGenerator:
                 confirmed=d.get("confirmed", False),
                 source_clue_id=d.get("source_clue_id"),
                 source_excerpt=d.get("source_excerpt"),
+                fact=d.get("fact"),
             )
             for d in data
         ]

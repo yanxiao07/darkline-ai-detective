@@ -82,7 +82,8 @@ def test_timeline_14_wrong_timestamp_does_not_destroy_other_verified_sources():
         if kwargs.get('stage') == 'timeline':
             events = json.loads(raw)
             events.extend({'timestamp': '2026-10-20 11:00', 'description': 'PRIVATE_DISCOVERY_EVENT',
-                           'confirmed': True} for _ in range(14))
+                           'confirmed': True, 'fact': {'occurrence': f'discovery-{index}', 'kind': 'actual'}}
+                          for index in range(14))
             return json.dumps(events)
         if kwargs.get('stage') == 'clues':
             payload = json.loads(raw)
