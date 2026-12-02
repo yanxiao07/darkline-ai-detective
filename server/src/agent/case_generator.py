@@ -1556,6 +1556,10 @@ class CaseGenerator:
             SiteType.POLICE_DB: "市公安局案件管理系统", SiteType.BANK: "商业银行网上银行",
         }
 
+        backgrounds = WorldEchoService.site_backgrounds(world_echoes or [], site_types,
+            target_time_period=str(skel.get('time_period', '')), target_title=str(skel.get('title', '')),
+            available_authors=[p['name'] for p in chars_data if p.get('dialogue_status') == 'available' and p.get('name')])
+
         async def build_one(st: SiteType) -> SimulatedSite | None:
             run = getattr(self, 'run_context', None)
             if run and st.value in run.record['sites']:
@@ -1627,14 +1631,8 @@ class CaseGenerator:
                     raw_content=raw_content, linked_clue_ids=[], metadata=metadata))
             random.SystemRandom().shuffle(blocks)
             # Historical facts never enter the model's current-story context.
-            for echo in (world_echoes or [])[:2]:
-                background = WorldEchoService.background_block(echo, st,
-                    target_time_period=str(skel.get('time_period', '')),
-                    available_authors=[str(person['name']) for person in chars_data
-                                       if person.get('dialogue_status') == 'available' and person.get('name')])
-                if background is not None:
-                    blocks.insert(min(2, len(blocks)), background)
-                    break
+            if st in backgrounds:
+                blocks.insert(min(2, len(blocks)), backgrounds[st])
             site = SimulatedSite(
                 site_type=st, name=site_names[st],
                 url_base=f"{st.value}.example.com", description=f"模拟{site_names[st]}",

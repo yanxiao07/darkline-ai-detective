@@ -81,7 +81,7 @@ SYSTEM_SKELETON = """你是一位悬疑推理小说作家，擅长创作多样�
   "title": "案件标题，要有文学吸引力，避免重复格式",
   "crime_type": "murder/theft/kidnapping/fraud/conspiracy/missing_person",
   "location": "案发城市和具体地点（变换场景！）",
-  "time_period": "案件发生的时间范围",
+  "time_period": "案件发生的虚拟日期，写出完整年月日；跨日时写全起止两端，可以补充季节或天气",
   "victim": "受害者姓名和简要身份",
   "briefing": "给玩家的案件简报（easy:120-160字, medium:150-200字, hard:180-250字）",
   "visual_bible": {

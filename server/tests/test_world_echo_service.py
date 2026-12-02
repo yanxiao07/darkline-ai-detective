@@ -145,3 +145,41 @@ def test_confirmed_later_investigation_event_also_delays_the_old_case_echo(tmp_p
 def test_database_unavailable_never_assumes_a_case_is_solved(tmp_path):
     write_case(tmp_path, 'unknown-progress', '2026年9月1日')
     assert asyncio.run(WorldEchoService(tmp_path).recent_echoes(None, target_time_period='2026年9月10日')) == []
+
+
+def test_short_chinese_end_date_postpones_publication(tmp_path):
+    write_case(tmp_path, 'followup', '2024年3月12日 14:00–15:00；调查截至3月13日10:00')
+    assert recent_echoes(tmp_path, '2024年3月13日', ['followup']) == []
+    assert len(recent_echoes(tmp_path, '2024-03-14', ['followup'])) == 1
+
+
+def test_short_range_crossing_new_year_and_unknown_dates(tmp_path):
+    write_case(tmp_path, 'new-year', '2025年12月30日至1月2日')
+    assert recent_echoes(tmp_path, '2026年1月2日', ['new-year']) == []
+    assert len(recent_echoes(tmp_path, '2026年1月3日', ['new-year'])) == 1
+    assert recent_echoes(tmp_path, '汛期结束后的第二天', ['new-year']) == []
+
+
+def test_echo_placement_survives_reordering_and_skips_unavailable_channels(tmp_path):
+    from src.models.case import SiteType
+    write_case(tmp_path, 'old', '2025年10月9日')
+    write_case(tmp_path, 'older', '2025年10月8日')
+    newer, older = recent_echoes(tmp_path, '2025年10月10日', ['old', 'older'])
+    echoes = [newer.model_copy(update={'state': 'ongoing'}), newer, newer, older]
+    options = dict(target_time_period='2025年10月10日', target_title='后来的案件', available_authors=[])
+    sites = [SiteType.CHAT, SiteType.NEWS, SiteType.SOCIAL, SiteType.BANK]
+    first = WorldEchoService.site_backgrounds(echoes, sites, **options)
+    second = WorldEchoService.site_backgrounds(echoes, list(reversed(sites)), **options)
+    assert set(first) == {SiteType.NEWS, SiteType.SOCIAL}
+    refs = {st: block.metadata['referenced_case_id'] for st, block in first.items()}
+    assert set(refs.values()) == {'old', 'older'}
+    assert refs == {st: block.metadata['referenced_case_id'] for st, block in second.items()}
+    assert first[SiteType.NEWS].raw_content != first[SiteType.SOCIAL].raw_content
+    assert all(block.linked_clue_ids == [] for block in first.values())
+
+
+def test_confirmed_timestamp_without_day_suffix_counts_for_old_archives():
+    case = make_case()
+    case.time_period = '2024年3月12日'
+    case.timeline = [TimelineEvent(timestamp='2024年3月15 09:00', description='报告出具', confirmed=True)]
+    assert WorldEchoService.latest_case_date(case).isoformat() == '2024-03-15'

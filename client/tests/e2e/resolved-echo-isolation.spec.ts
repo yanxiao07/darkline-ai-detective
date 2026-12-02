@@ -25,7 +25,7 @@ test('solved-case background is readable in moments without becoming a contact o
   await expect(page.getByRole('complementary', { name: '微信通讯录', exact: true }).locator('.wc-contact')).toHaveCount(3)
   await page.getByRole('button', { name: '发现', exact: true }).click()
   await page.locator('.wechat-discover-list').getByRole('button').filter({ hasText: '朋友圈' }).click()
-  await expect(page.getByText(/转一条旧案回访：.*旧港账簿/)).toBeVisible()
+  await expect(page.getByText(/今天翻到《旧港账簿》/)).toBeVisible()
   await expect(page.getByText(/警方已确认旧案人物涉嫌本案，案件已侦破/)).toBeVisible()
   expect(errors).toEqual([])
 })

@@ -1,5 +1,6 @@
 """Spoiler-safe, virtual-time historical echoes for newly generated cases."""
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 import re
 from typing import Literal
@@ -10,6 +11,33 @@ from sqlalchemy import select
 from src.db.models import InvestigationRecord
 from src.models.case import Case, SiteContentBlock, SiteType
 from src.services.case_memory_service import CaseMemoryService
+
+
+# Full dates establish the year for later shortened range endpoints in the same string.
+_CALENDAR_DATE = re.compile(
+    r'(?<!\d)(?:(?P<iso>\d{4})-(?P<im>\d{1,2})-(?P<id>\d{1,2})(?!\d)'
+    r'|(?:(?P<year>\d{4})年)?(?P<month>\d{1,2})月(?P<day>\d{1,2})(?:日|\b)'
+    r'|(?:至|到|—|–|~|～|-)\s*(?P<end_day>\d{1,2})日)'
+)
+
+
+def _calendar_dates(text: str, anchor: date | None = None) -> list[date]:
+    dates = []
+    for match in _CALENDAR_DATE.finditer(text):
+        previous = dates[-1] if dates else anchor
+        if year := (match['iso'] or match['year']):
+            stamp = date(int(year), int(match['im'] or match['month']), int(match['id'] or match['day']))
+        elif previous is None:
+            raise ValueError('date range has no year')
+        elif match['end_day']:
+            stamp = date(previous.year, previous.month, int(match['end_day']))
+            if stamp < previous:
+                raise ValueError('ambiguous end of month')
+        else:
+            month = int(match['month'])
+            stamp = date(previous.year + int(month < previous.month), month, int(match['day']))
+        dates.append(stamp)
+    return dates
 
 
 class WorldEcho(BaseModel):
@@ -41,29 +69,25 @@ class WorldEchoService:
 
     @staticmethod
     def parse_virtual_start(time_period: str) -> date | None:
-        """Parse only an explicit Chinese YYYY年M月D日 virtual start date."""
-        match = re.search(r"(\d{4})年(\d{1,2})月(\d{1,2})日", time_period or "")
-        if not match:
-            return None
+        """Read the first explicit virtual calendar date; relative seasons have no ordering."""
         try:
-            return date(*(int(part) for part in match.groups()))
+            dates = _calendar_dates(time_period or '')
         except ValueError:
             return None
+        return dates[0] if dates else None
 
     @staticmethod
     def latest_case_date(case: Case) -> date | None:
-        """A solved report cannot precede a known later event in its own dossier."""
-        start = WorldEchoService.parse_virtual_start(case.time_period)
-        if start is None:
+        """Include the range end and any later confirmed investigation event."""
+        try:
+            dates = _calendar_dates(case.time_period)
+            if not dates:
+                return None
+            for event in case.timeline:
+                if event.confirmed:
+                    dates.extend(_calendar_dates(event.timestamp, anchor=dates[0]))
+        except ValueError:
             return None
-        dates = [start]
-        texts = [case.time_period, *(event.timestamp for event in case.timeline if event.confirmed)]
-        for text in texts:
-            for groups in re.findall(r'(\d{4})[-年](\d{1,2})[-月](\d{1,2})(?:日|\b)', text):
-                try:
-                    dates.append(date(*(int(part) for part in groups)))
-                except ValueError:
-                    return None
         return max(dates)
 
     @staticmethod
@@ -138,6 +162,30 @@ class WorldEchoService:
         return resolved[:2]
 
     @staticmethod
+    def site_backgrounds(echoes: list[WorldEcho], sites: list[SiteType], *, target_time_period: str,
+                         target_title: str, available_authors: list[str]) -> dict[SiteType, SiteContentBlock]:
+        """Assign each older case once, before concurrent site creation or checkpoint reuse."""
+        seed = f'{target_title}|{target_time_period}'
+        channels = sorted({site for site in sites if site in {SiteType.NEWS, SiteType.SOCIAL}
+                           or (site == SiteType.CHAT and available_authors)},
+                          key=lambda site: sha256(f'{seed}|{site.value}'.encode()).digest())
+        blocks = {}
+        used_ids = set()
+        for echo in echoes:
+            if not channels or len(blocks) == 2:
+                break
+            if echo.case_id in used_ids:
+                continue
+            site = channels[0]
+            block = WorldEchoService.background_block(echo, site, target_time_period=target_time_period,
+                                                      available_authors=available_authors)
+            if block:
+                blocks[site] = block
+                channels.pop(0)
+                used_ids.add(echo.case_id)
+        return blocks
+
+    @staticmethod
     def background_block(echo: WorldEcho, site_type: SiteType, *, target_time_period: str,
                          available_authors: list[str]) -> SiteContentBlock | None:
         """Compile verified public facts separately; the model cannot turn them into evidence."""
@@ -147,19 +195,26 @@ class WorldEchoService:
             return None
         timestamp = target_date.strftime('%Y年%m月%d日') + ' 09:00'
         title = f'旧案回访｜{echo.title}'
-        report = f'此前发生在{echo.location}的《{echo.title}》已有后续。{echo.official_outcome}'
+        location = f'{echo.location}，' if echo.location else ''
+        report = f'{location}《{echo.title}》的侦查结果已经公布。{echo.official_outcome}'
         metadata = {'world_echo': True, 'referenced_case_id': echo.case_id, 'echo_state': 'resolved',
                     'timestamp': timestamp, 'has_image': 'false'}
         block_type = 'noise'
         if site_type == SiteType.CHAT:
             if not available_authors:
                 return None
-            author = available_authors[0]
+            author = min(available_authors, key=lambda name: sha256(
+                f'{echo.case_id}|{target_date}|{name}'.encode()).digest())
             metadata.update(has_moments='true', participants=author, sender_0=author,
                             start_date=timestamp.split(' ')[0], last_time='09:00', likes='0', comments_count='0')
-            report = f'{author}\n转一条旧案回访：{report}'
+            if (target_date - echo.source_date).days <= 7:
+                note = f'还记得《{echo.title}》吗？我刚看到后续了。'
+            else:
+                note = f'今天翻到《{echo.title}》。原来这案子已经破了，我一直记着当初那个标题。'
+            report = f'{author}\n{note}\n{echo.official_outcome}'
             block_type = 'chat_log'
         elif site_type == SiteType.SOCIAL:
+            report = f'#本地旧闻# 《{echo.title}》的结案通报：{echo.official_outcome}'
             metadata.update(author='本地资讯', verified='true', likes='0', comments='0', reposts='0')
         else:
             metadata.update(reporter='本报讯', source='本地新闻', comments='0')

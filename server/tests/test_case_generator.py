@@ -329,21 +329,23 @@ def test_solved_echoes_are_compiled_as_public_background_without_entering_model_
     sites = asyncio.run(generator._build_sites_parallel(
         {"time_period": "2026年9月10日", "relevant_sites": ["news", "social", "chat", "bank"]},
         [{"name": "本案读者", "dialogue_status": "available"}], clues,
-        world_echoes=[echo], relevant_sites=["news", "social", "chat", "bank"], difficulty=Difficulty.EASY,
+        world_echoes=[echo, echo.model_copy(update={"case_id": "older", "title": "南桥旧信"})], relevant_sites=["news", "social", "chat", "bank"], difficulty=Difficulty.EASY,
     ))
     assert all("雾港的账本" not in call["user"] for call in calls)
+    seen = []
     for site in sites:
         backgrounds = [block for block in site.content_blocks if block.metadata.get('world_echo')]
-        assert len(backgrounds) == (0 if site.site_type == 'bank' else 1)
+        assert len(backgrounds) <= (0 if site.site_type == 'bank' else 1)
         for block in backgrounds:
             assert block.linked_clue_ids == []
-            assert block.metadata['referenced_case_id'] == 'previous-case'
+            seen.append(block.metadata['referenced_case_id'])
             assert block.metadata['echo_state'] == 'resolved'
             assert '警方已确认李某' in block.raw_content
             if site.site_type == 'chat':
                 assert block.metadata['has_moments'] == 'true'
                 assert block.metadata['participants'] == '本案读者'
                 assert block.block_type == 'chat_log'
+    assert sorted(seen) == ['older', 'previous-case']
 
 
 def test_model_cannot_forge_a_world_echo_to_bypass_identity_or_clue_checks():
