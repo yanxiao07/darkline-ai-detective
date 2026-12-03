@@ -116,3 +116,21 @@ def test_accident_briefing_binds_death_across_comma_without_model_repair(literal
     assert case.briefing == f'{fact}。警方要求复核。'
     victim = next(person for person in case.characters if person.name == '董立诚')
     assert victim.dialogue_status_source == fact
+
+
+def test_truncated_character_json_retries_with_more_room():
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+    budgets = []
+
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs['stage'] in {'characters', 'characters:retry'}:
+            budgets.append(kwargs['max_tokens'])
+        return raw[:-1] if kwargs['stage'] == 'characters' else raw
+
+    generator._agenerate = generate
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert case.characters
+    assert calls[:4] == ['skeleton', 'characters', 'characters:retry', 'timeline']
+    assert budgets[1] == budgets[0] + 2048

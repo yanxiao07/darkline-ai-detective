@@ -64,7 +64,7 @@ def test_rejected_clue_outputs_are_private_bounded_and_replayable(tmp_path):
     assert len(failures) == 2
     assert failures[-1]['text'] == rejected
     assert failures[-1]['sha256'] == hashlib.sha256(rejected.encode()).hexdigest()
-    assert failures[-1]['stage'] == 'clues:retry'
+    assert [failure['stage'] for failure in failures] == ['clues:sources', 'clues:sources:retry']
     assert 'PRIVATE_AUTHOR_OUTPUT' not in json.dumps(state)
     assert 'PRIVATE_AUTHOR_OUTPUT' not in json.dumps(store.summary(state['run_id']))
     journal = json.loads((tmp_path / 'journal' / f"{state['run_id']}.json").read_bytes())

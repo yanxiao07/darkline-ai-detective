@@ -49,9 +49,9 @@ def test_same_time_does_not_make_an_unrelated_record_a_source():
         return await original(system, user, **kwargs)
 
     generator._agenerate = generate
-    with pytest.raises(CaseValidationError, match='source record.*event statement'):
+    with pytest.raises(CaseValidationError, match='完整时间和描述'):
         asyncio.run(generator.generate_case(Difficulty.EASY))
-    assert 'clues:retry' in calls
+    assert 'clues:sources:retry' in calls
     assert 'clues:provenance-repair' not in calls
     assert not any(stage.startswith('site:') for stage in calls)
 

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from src.domain.case_validator import CaseValidationError
+from src.domain.case_validator import CaseValidationError, validate_case
 from src.models.case import Difficulty
 from tests.test_generation_recipe_gate import offline_generator
 
@@ -124,3 +124,55 @@ def test_full_case_script_audits_before_requesting_model_review():
         asyncio.run(generator.generate_case(Difficulty.EASY))
     assert 'validate' not in calls
     assert 'title' not in calls
+
+
+@pytest.mark.parametrize('followup', ['none', 'text', 'another_source'])
+def test_missing_evidence_remediation_rebuilds_sources_and_passes_reaudit(followup):
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+    new_title = '补调的交接凭据'
+    new_text = '原始交接联确认领取人与物品编号，保留经手人员的双签记录。'
+
+    async def generate(system, user, **kwargs):
+        stage = kwargs['stage']
+        raw = await original(system, user, **kwargs)
+        if stage == 'validate':
+            return json.dumps({'approved': False, 'issues': [
+                {'code': 'EVIDENCE_CHAIN_IDENTITY_UNSUPPORTED', 'message': '缺少独立交接原文'},
+            ]})
+        if stage == 'validate:evidence-repair':
+            title = new_title if calls.count(stage) == 1 else '补调的保管交接记录'
+            return json.dumps({'clues': [
+                {'title': title, 'description': new_text, 'site_type': 'email'},
+            ]})
+        if stage == 'clues' and '固定基础线索' in user:
+            proof = json.loads(raw)
+            proof['verdict_claims'][0]['evidence_sets'] = [[new_title]]
+            return json.dumps(proof)
+        if stage in {'validate:recheck', 'validate:final-recheck'}:
+            payload = json.loads(user.split('请审核以下完整案件：', 1)[1])
+            clue = next(item for item in payload['clues'] if item['title'] == new_title)
+            assert [clue['id']] in payload['verdict_claims'][0]['evidence_sets']
+            assert any(clue['id'] in block['linked_clue_ids']
+                       for site in payload['sites'] for block in site['content_blocks'])
+            if followup == 'text' and stage == 'validate:recheck':
+                return json.dumps({'approved': False, 'issues': ['解释需收窄'],
+                    'repairs': [{'section': 'clues', 'id': clue['id'], 'field': 'analysis', 'value': '核对领取人。'}]})
+            if followup == 'another_source' and stage == 'validate:recheck':
+                return json.dumps({'approved': False, 'issues': [
+                    {'code': 'MISSING_INDEPENDENT_EVIDENCE', 'message': '缺少保管交接记录'},
+                ]})
+            if followup == 'text':
+                assert clue['analysis'] == '核对领取人。'
+            if followup == 'another_source':
+                assert any(item['title'] == '补调的保管交接记录' for item in payload['clues'])
+            return json.dumps({'approved': True, 'issues': []})
+        return raw
+
+    generator._agenerate = generate
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert calls.count('skeleton') == calls.count('timeline') == 1
+    assert calls.count('validate:evidence-repair') == (2 if followup == 'another_source' else 1)
+    assert calls.index('validate:evidence-repair') < calls.index('validate:recheck') < calls.index('title')
+    assert calls.count('validate:final-recheck') == int(followup != 'none')
+    assert validate_case(case, generated=True) == []

@@ -81,7 +81,7 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False, tra
                 payload = transform_clues(deepcopy(payload))
             if stage.startswith('clues:sources'):
                 payload = {'clues': payload['clues']}
-            elif '固定基础线索' in user and difficulty == Difficulty.HARD:
+            elif '固定基础线索' in user:
                 payload.pop('clues')
             return json.dumps(payload)
         if stage.startswith('site:'):
@@ -97,7 +97,7 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False, tra
 
 
 def test_truncated_clue_reply_reuses_complete_original_records():
-    generator, calls, prompts = offline_generator(Difficulty.MEDIUM)
+    generator, calls, prompts = offline_generator(Difficulty.EASY)
     original = generator._agenerate
     records = []
 
@@ -113,12 +113,12 @@ def test_truncated_clue_reply_reuses_complete_original_records():
         if stage == 'clues:retry':
             assert '固定基础线索' in user and '不返回 clues' in system
             payload = json.loads(response)
-            payload.pop('clues')
+            payload.pop('clues', None)
             return json.dumps(payload)
         return response
 
     generator._agenerate = generate
-    case = asyncio.run(generator.generate_case(Difficulty.MEDIUM))
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
     assert calls.count('clues') == calls.count('clues:retry') == 1
     assert records[0]['description'] in prompts['clues:retry']
     assert [clue.description for clue in case.clues if clue.tier == 1] == [row['description'] for row in records]
@@ -213,8 +213,9 @@ def test_local_clue_repair_preserves_successful_skeleton_people_and_timeline(def
     assert 'JSON 对象' in prompts['clues:retry'] and '诊断' in prompts['clues:retry']
 
 
-def test_hard_sources_are_authored_once_when_proof_needs_a_retry():
-    generator, calls, prompts = offline_generator(Difficulty.HARD)
+@pytest.mark.parametrize('difficulty', [Difficulty.MEDIUM, Difficulty.HARD])
+def test_sources_are_authored_once_when_proof_needs_a_retry(difficulty):
+    generator, calls, prompts = offline_generator(difficulty)
     original = generator._agenerate
 
     async def generate(system, user, **kwargs):
@@ -224,7 +225,7 @@ def test_hard_sources_are_authored_once_when_proof_needs_a_retry():
         return raw
 
     generator._agenerate = generate
-    case = asyncio.run(generator.generate_case(Difficulty.HARD))
+    case = asyncio.run(generator.generate_case(difficulty))
     assert validate_case(case, generated=True) == []
     assert calls.count('clues:sources') == calls.count('clues') == calls.count('clues:retry') == 1
     assert calls.index('clues:sources') < calls.index('clues') < calls.index('clues:retry')

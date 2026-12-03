@@ -362,7 +362,7 @@ def test_model_cannot_forge_a_world_echo_to_bypass_identity_or_clue_checks():
     assert calls == ['site:social', 'site:social:retry']
 
 
-def test_site_writer_receives_public_case_facts_and_life_state_without_secret_roles():
+def test_site_background_writer_only_receives_case_names_as_exclusions():
     generator = CaseGenerator.__new__(CaseGenerator)
     prompts = []
     async def generate(system, user, **kwargs):
@@ -376,7 +376,8 @@ def test_site_writer_receives_public_case_facts_and_life_state_without_secret_ro
           'dialogue_status': 'deceased', 'dialogue_status_source': '本案人物从露台坠落身亡。',
           'secrets': ['PRIVATE_CHARACTER_SECRET']}], [], relevant_sites=['police_db']))
     assert len(prompts) == 1
-    assert '本案人物从露台坠落身亡。' in prompts[0]
-    assert '公开地点' in prompts[0] and '2026年9月10日' in prompts[0]
-    assert 'deceased' in prompts[0]
-    assert not any(secret in prompts[0] for secret in ['AUTHOR_ONLY_SECRET', 'PRIVATE_CHARACTER_SECRET', 'perpetrator'])
+    assert '不要使用这些名字：["本案人物"]' in prompts[0]
+    assert not any(fact in prompts[0] for fact in [
+        '露台坠落身亡', '公开标题', '公开地点', '2026年9月10日', '医生', 'deceased',
+        'AUTHOR_ONLY_SECRET', 'PRIVATE_CHARACTER_SECRET', 'perpetrator',
+    ])

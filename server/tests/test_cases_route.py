@@ -79,6 +79,7 @@ def test_generate_route_does_not_expose_provider_credentials(monkeypatch):
 
 @pytest.mark.parametrize('step, issues, code', [
     ('clues:retry', ['model_output_json:incomplete_json'], 'clue_output_incomplete'),
+    ('clues:proof-recovery', ['model_output_json:incomplete_json'], 'clue_output_incomplete'),
     ('clues:retry', ['model_output_json:invalid_json'], 'clue_output_format'),
     ('clues', ['clues stage must return a JSON object containing a clues array'], 'clue_output_format'),
     ('clues:retry', ['clue C1 evidence_basis is missing: PRIVATE_AUTHOR'], None),

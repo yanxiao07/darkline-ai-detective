@@ -61,7 +61,7 @@ def test_truncated_clues_fail_boundedly_before_websites():
     generator._agenerate = truncated
     with pytest.raises(CaseValidationError, match='incomplete'):
         asyncio.run(generator.generate_case(Difficulty.EASY))
-    assert calls.count('clues') == calls.count('clues:retry') == 1
+    assert all(calls.count(stage) == 1 for stage in ('clues', 'clues:sources', 'clues:sources:retry'))
     assert not any(stage.startswith('site:') for stage in calls)
 
 

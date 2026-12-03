@@ -109,26 +109,29 @@ def test_missing_timestamp_in_source_records_reauthors_clues_before_reference_on
     async def generate(system, user, **kwargs):
         raw = await original(system, user, **kwargs)
         stage = kwargs.get('stage')
-        if stage == 'clues' or always_missing and stage == 'clues:retry':
+        if stage == 'clues' or always_missing and stage in {'clues:sources', 'clues:sources:retry'}:
             data = json.loads(raw)
             for clue in data['clues']:
                 clue['description'] = clue['description'].replace('2026-10-19 18:20', '10月19日傍晚')
-            data['timeline_sources'][0]['source_excerpt'] = '10月19日傍晚，扫描器记录了一次寄件。'
-            return json.dumps(with_raw_bases(data))
+            if stage == 'clues':
+                data['timeline_sources'][0]['source_excerpt'] = '10月19日傍晚，扫描器记录了一次寄件。'
+                data = with_raw_bases(data)
+            return json.dumps(data)
         return raw
     generator._agenerate = generate
     if always_missing:
-        with pytest.raises(CaseValidationError, match='source record'):
+        with pytest.raises(CaseValidationError, match='时间'):
             asyncio.run(generator.generate_case(Difficulty.EASY))
         assert not any(stage.startswith('site:') for stage in calls)
     else:
         case = asyncio.run(generator.generate_case(Difficulty.EASY))
         assert validate_case(case, generated=True) == []
         assert case.timeline[0].timestamp in case.timeline[0].source_excerpt
-    assert calls.count('clues:retry') == 1
+    assert calls.count('clues:sources') == 1
+    assert calls.count('clues:retry') == int(not always_missing)
     assert 'clues:provenance-repair' not in calls
     assert all(calls.count(stage) == 1 for stage in ['skeleton', 'characters', 'timeline'])
-    assert '完整时间' in prompts['clues:retry']
+    assert '精确时间引用候选' in prompts['clues:sources']
 
 
 @pytest.mark.parametrize('always_missing', [False, True])
@@ -139,27 +142,30 @@ def test_time_in_a_deduction_cannot_replace_missing_original_record_time(always_
     async def generate(system, user, **kwargs):
         raw = await original(system, user, **kwargs)
         stage = kwargs.get('stage')
-        if stage == 'clues' or always_missing and stage == 'clues:retry':
+        if stage == 'clues' or always_missing and stage in {'clues:sources', 'clues:sources:retry'}:
             data = json.loads(raw)
             for clue in data['clues']:
                 clue['description'] = clue['description'].replace('2026-10-19 18:20', '当日傍晚')
-            result = data['deductions'][0]['result']
-            result['description'] += '2026-10-19 18:20，推理作者声称发生了寄件。'
-            data['timeline_sources'][0]['source_title'] = result['title']
-            data['timeline_sources'][0]['source_excerpt'] = result['description']
-            return json.dumps(with_raw_bases(data))
+            if stage == 'clues':
+                result = data['deductions'][0]['result']
+                result['description'] += '2026-10-19 18:20，推理作者声称发生了寄件。'
+                data['timeline_sources'][0]['source_title'] = result['title']
+                data['timeline_sources'][0]['source_excerpt'] = result['description']
+                data = with_raw_bases(data)
+            return json.dumps(data)
         return raw
 
     generator._agenerate = generate
     if always_missing:
-        with pytest.raises(CaseValidationError, match='source record'):
+        with pytest.raises(CaseValidationError, match='时间'):
             asyncio.run(generator.generate_case(Difficulty.EASY))
         assert not any(stage.startswith('site:') for stage in calls)
     else:
         case = asyncio.run(generator.generate_case(Difficulty.EASY))
         source = next(clue for clue in case.clues if clue.id == case.timeline[0].source_clue_id)
         assert source.tier == 1
-    assert calls.count('clues:retry') == 1
+    assert calls.count('clues:sources') == 1
+    assert calls.count('clues:retry') == int(not always_missing)
     assert 'clues:provenance-repair' not in calls
 
 

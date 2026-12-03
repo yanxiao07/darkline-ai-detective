@@ -24,6 +24,7 @@ import asyncio
 import time
 import logging
 import random
+import re
 from collections.abc import Callable
 from pydantic import ValidationError
 
@@ -151,11 +152,23 @@ class CaseGenerator:
             "characters": 6144,
             "timeline": 6144,
             "clues": {Difficulty.EASY: 6144, Difficulty.MEDIUM: 8192, Difficulty.HARD: 10240},
-            "site": {Difficulty.EASY: 6144, Difficulty.MEDIUM: 9216, Difficulty.HARD: 12288},
+            "site": 2048,
             "validate": 3072,
         }
         budget = budgets[stage]
         return budget if isinstance(budget, int) else budget[difficulty]
+
+    def _record_rejected_clue_output(self, stage: str, raw: str, difficulty: Difficulty) -> None:
+        last_usage = next((row for row in reversed(self.stage_usage) if row.get('stage') == stage), {})
+        failure = rejected_output(stage, raw, finish_reason=last_usage.get('finish_reason'),
+            requested_max_tokens=self._stage_budget('clues', difficulty))
+        self.rejected_outputs = [*self.rejected_outputs, failure][-2:]
+        if run := getattr(self, 'run_context', None):
+            run.record['rejected_outputs'] = self.rejected_outputs
+            run.save()
+        logging.getLogger(__name__).warning(json.dumps({'event': 'generation.clue_rejected',
+            'run_id': getattr(self, 'run_id', None),
+            **{key: failure[key] for key in ('stage', 'sha256', 'response_chars', 'finish_reason')}}))
 
     def _recover_clue_sources(self, *, minimum: int, sites: list[str],
                               timeline: list[TimelineEvent]) -> list[dict] | None:
@@ -189,21 +202,43 @@ class CaseGenerator:
         return [{**row, 'description': clue.description, 'source_metadata': clue.source_metadata}
                 for row, clue in zip(rows, bases, strict=True)]
 
-    async def _hard_clue_sources(self, context: str, minimum: int, sites: list[str],
-                                 timeline: list[TimelineEvent]) -> list[dict]:
+    @staticmethod
+    def _source_quote_options(rows: list[dict]) -> dict[str, dict[str, str]]:
+        options = {}
+        for row in rows:
+            lines = re.split(r'(?<=[。！？；])|\n', row['description'])
+            snippets = [line.strip() for line in lines if 8 <= len(line.strip()) <= 160]
+            options[row['title']] = {f'@{number}': snippet for number, snippet in enumerate(snippets[:8], 1)}
+        return options
+
+    @staticmethod
+    def _expand_source_quotes(proof: dict, options: dict[str, dict[str, str]]) -> None:
+        for rule in [*proof['deductions'], *proof['questionings']]:
+            basis = rule.get('evidence_basis') if isinstance(rule, dict) else None
+            facts = basis.get('facts') if isinstance(basis, dict) else None
+            for fact in facts if isinstance(facts, list) else ():
+                if not isinstance(fact, dict):
+                    continue
+                title, excerpt = fact.get('clue_title'), fact.get('excerpt')
+                if isinstance(title, str) and isinstance(excerpt, str):
+                    fact['excerpt'] = options.get(title, {}).get(excerpt, excerpt)
+
+    async def _author_clue_sources(self, context: str, minimum: int, sites: list[str],
+                                   timeline: list[TimelineEvent], difficulty: Difficulty) -> list[dict]:
         run = getattr(self, 'run_context', None)
         if run and 'clue_sources' in run.record:
             return self._validated_source_rows(run.record['clue_sources'], minimum, sites, timeline)
         feedback = ''
         for stage in ('clues:sources', 'clues:sources:retry'):
             raw = await self._agenerate(SYSTEM_CLUE_SOURCES, context + self._identity_instruction() + feedback,
-                max_tokens=self._stage_budget('clues', Difficulty.HARD), stage=stage)
+                max_tokens=self._stage_budget('clues', difficulty), stage=stage)
             try:
                 parsed = self._parse_clue_json(raw, stage)
                 if not isinstance(parsed, dict) or set(parsed) != {'clues'}:
                     raise CaseValidationError(['基础记录阶段只接受含 clues 数组的对象'])
                 rows = self._validated_source_rows(parsed['clues'], minimum, sites, timeline)
             except (TypeError, ValueError) as error:
+                self._record_rejected_clue_output(stage, raw, difficulty)
                 if stage.endswith(':retry'):
                     if isinstance(error, ModelJSONError):
                         raise CaseValidationError([str(error)]) from error
@@ -556,11 +591,12 @@ class CaseGenerator:
         # 先生成人物（时间线需要人物信息，所以时间线稍后）
         feedback = ''
         clarification_attempted = False
+        character_tokens = self._stage_budget('characters', difficulty)
         self.current_step = 'characters'
         for attempt in range(2):
             raw_chars = await self._agenerate(
                 SYSTEM_CHARACTERS, user_char + self._identity_instruction() + feedback,
-                max_tokens=self._stage_budget('characters', difficulty),
+                max_tokens=character_tokens,
                 stage='characters' if attempt == 0 else 'characters:retry')
             try:
                 chars_data = _parse_json_response(raw_chars)
@@ -597,7 +633,11 @@ class CaseGenerator:
             except ValueError as exc:
                 if attempt == 1:
                     raise
-                feedback = f'\n仅重写人物阶段，保持骨架已确定的身份，新增角色不得复用旧名。修复以下矛盾，状态依据必须逐字摘自公开简报：{exc}'
+                if isinstance(exc, ModelJSONError) and exc.reason == 'incomplete_json':
+                    character_tokens += 2048
+                    feedback = '\n上次人物 JSON 未写完。保留全部必需人物，每人只写必要案情，优先输出完整数组。'
+                else:
+                    feedback = f'\n仅重写人物阶段，保持骨架已确定的身份，新增角色不得复用旧名。修复以下矛盾，状态依据必须逐字摘自公开简报：{exc}'
         for person, raw_person in zip(characters, chars_data):
             fact = public_contact_fact(skel.get('briefing', ''), person.name)
             person.dialogue_status = resolve_contact_status(skel.get('briefing', ''), person)
@@ -631,7 +671,7 @@ class CaseGenerator:
             compile_payload=self._compile_timeline_facts,
         )
 
-    async def _author_clues(self, draft: GenerationDraft, *, db=None):
+    async def _author_clues(self, draft: GenerationDraft, *, db=None, fixed_records=None, proof_feedback=""):
         difficulty = draft.difficulty
         cfg = draft.config
         skel = draft.skeleton
@@ -704,23 +744,36 @@ class CaseGenerator:
         # Rebuild only a rejected clue draft; preserve the successful story stages.
         import logging
         logger = logging.getLogger('case_generator')
-        feedback = ''
+        feedback = proof_feedback
         minimum = max(3, int(clue_count * 0.6))
-        if difficulty == Difficulty.HARD:
-            source_context = (f'案件：{case_json}\n人物：{chars_json}\n时间线：{json.dumps(timeline_context, ensure_ascii=False)}'
-                              f'\n站点：{relevant_sites_note}\n生成约{clue_count}条基础记录，含{red_herring_count}条误导。')
-            fixed_sources = await self._hard_clue_sources(source_context, minimum, relevant_sites, timeline)
-        else:
-            fixed_sources = self._recover_clue_sources(minimum=minimum, sites=relevant_sites, timeline=timeline)
+        anchors = [{'event_key': item['event_key'], 'public_text': f"{item['timestamp']} {item['description']}"}
+                   for item in timeline_context if item['confirmed']]
+        source_context = (f'案件：{case_json}\n人物：{chars_json}\n时间线：{json.dumps(timeline_context, ensure_ascii=False)}'
+                          f'\n站点：{relevant_sites_note}\n生成约{clue_count}条基础记录，含{red_herring_count}条误导。'
+                          '\n以下是精确时间引用候选。选一条本可公开的记录，把 public_text 逐字写进第一条基础记录的 description。'
+                          '同一条记录的来源、标题与正文必须相符。隐藏事件不可选。\n'
+                          + json.dumps(anchors, ensure_ascii=False))
+        fixed_sources = (self._validated_source_rows(fixed_records, minimum, relevant_sites, timeline)
+                         if fixed_records is not None else
+                         self._recover_clue_sources(minimum=minimum, sites=relevant_sites, timeline=timeline))
+        run = getattr(self, 'run_context', None)
+        if fixed_sources is None and (difficulty != Difficulty.EASY or (run and 'clue_sources' in run.record)):
+            fixed_sources = await self._author_clue_sources(source_context, minimum, relevant_sites, timeline, difficulty)
+        missing_public_source = (
+            'clues require a readable source record containing a confirmed timestamp and event statement verbatim; '
+            'reference-only repair cannot create missing original records'
+        )
         self.current_step = 'clues'
-        for draft_attempt in range(2):
-            step = 'clues' if draft_attempt == 0 else 'clues:retry'
+        for draft_attempt, step in enumerate(('clues', 'clues:retry', 'clues:proof-recovery')):
             system = system_clue
             user = user_clue
             if fixed_sources is not None:
                 system = SYSTEM_COMPLETE_CLUES.format(deduction_spec=cfg.get('deduction_spec', ''))
                 public_sources = [{key: row[key] for key in ('title', 'description', 'site_type', 'is_red_herring')
                                    if key in row} for row in fixed_sources]
+                quote_options = self._source_quote_options(fixed_sources)
+                for source in public_sources:
+                    source['quote_options'] = quote_options[source['title']]
                 contactable = [person.name for person in characters if person.dialogue_status in {None, 'available'}]
                 user = (f'原案：{case_json}\n人物：{chars_json}\n时间线：{json.dumps(timeline_context, ensure_ascii=False)}'
                         f'\n站点：{relevant_sites_note}\n可追问人物：{json.dumps(contactable, ensure_ascii=False)}'
@@ -736,6 +789,7 @@ class CaseGenerator:
                     if (not isinstance(parsed_clues, dict) or set(parsed_clues) != set(CLUE_REASONING_SECTIONS)
                             or not all(isinstance(value, list) for value in parsed_clues.values())):
                         raise CaseValidationError(['proof repair requires exactly four reasoning and source arrays'])
+                    self._expand_source_quotes(parsed_clues, quote_options)
                     parsed_clues['clues'] = fixed_sources
                 self._check_identity(parsed_clues)
                 if not isinstance(parsed_clues, dict) or not isinstance(parsed_clues.get('clues'), list):
@@ -766,28 +820,20 @@ class CaseGenerator:
                 }
                 if not any(clue.tier < 2 and event.confirmed and matches_timeline_fact(event, clue.description)
                            for event in timeline for clue in clues):
-                    raise CaseValidationError([
-                        'clues require a readable source record containing a confirmed timestamp and event statement verbatim; '
-                        'reference-only repair cannot create missing original records'])
+                    raise CaseValidationError([missing_public_source])
                 break
             except ValueError as error:
-                last_usage = next((row for row in reversed(self.stage_usage) if row.get('stage') == step), {})
-                failure = rejected_output(step, raw_clues, finish_reason=last_usage.get('finish_reason'),
-                    requested_max_tokens=self._stage_budget('clues', difficulty))
-                self.rejected_outputs = [*self.rejected_outputs, failure][-2:]
-                if run := getattr(self, 'run_context', None):
-                    run.record['rejected_outputs'] = self.rejected_outputs
-                    run.save()
-                logger.warning(json.dumps({'event': 'generation.clue_rejected',
-                    'run_id': getattr(self, 'run_id', None),
-                    **{key: failure[key] for key in ('stage', 'sha256', 'response_chars', 'finish_reason')}}))
-                if draft_attempt == 1:
-                    raise CaseValidationError(getattr(error, 'issues', [str(error)])) from error
+                self._record_rejected_clue_output(step, raw_clues, difficulty)
                 self.clue_draft_issues = getattr(error, 'issues', [str(error)])
-                if fixed_sources is None and isinstance(error, ModelJSONError) and error.reason == 'incomplete_json':
+                truncated = isinstance(error, ModelJSONError) and error.reason == 'incomplete_json'
+                if fixed_sources is None and draft_attempt < 2 and (truncated or missing_public_source in self.clue_draft_issues):
                     fixed_sources = self._recover_clue_sources(minimum=minimum, sites=relevant_sites, timeline=timeline)
-                    if fixed_sources is not None:
-                        continue
+                    if fixed_sources is None:
+                        fixed_sources = await self._author_clue_sources(
+                            source_context, minimum, relevant_sites, timeline, difficulty)
+                    continue
+                if draft_attempt >= 1:
+                    raise CaseValidationError(self.clue_draft_issues) from error
                 if fixed_sources is not None:
                     feedback = '\n上次补写的校验问题，只修复推理配方和引用：' + json.dumps(
                         self.clue_draft_issues, ensure_ascii=False)
@@ -812,25 +858,12 @@ class CaseGenerator:
         try:
             timeline = self._bind_verified_timeline_sources(timeline_sources_raw, timeline, clues)
         except CaseValidationError as error:
-            # One bounded reference-only repair: never rewrite source facts to fit author events.
-            repair_context = {
-                'issues': error.issues,
-                'timeline': timeline_context,
-                'clues': [{'title': clue.title, 'description': clue.description} for clue in clues if clue.tier < 2],
-                'timeline_sources': timeline_sources_raw,
-            }
-            repaired = _parse_json_response(await self._agenerate(
-                SYSTEM_TIME_SOURCES_REPAIR + '\n只返回有完整原文时间依据的映射；若不存在，不得编造。',
-                json.dumps(repair_context, ensure_ascii=False),
-                max_tokens=self._stage_budget('validate', difficulty),
-                stage='clues:provenance-repair',
-            ))
-            if not isinstance(repaired, dict):
-                raise CaseValidationError(['timeline provenance repair must return a JSON object'])
-            repaired_sources = repaired.get('timeline_sources')
-            if not isinstance(repaired_sources, list):
-                raise CaseValidationError(['timeline provenance repair requires a timeline_sources array'])
-            timeline = self._bind_verified_timeline_sources(repaired_sources, timeline, clues)
+            exact_anchors = self._exact_timeline_anchor(timeline, clues)
+            if exact_anchors:
+                timeline = self._bind_timeline_sources(exact_anchors, timeline, clues)
+            else:
+                timeline = await self._repair_timeline_mapping(
+                    error, timeline, timeline_context, clues, timeline_sources_raw, difficulty)
 
         # ── 事后验证：检查每个 relevant_site 是否有足够线索 ──
         import logging
@@ -864,6 +897,27 @@ class CaseGenerator:
         draft.verdict_claims = verdict_claims
         draft.relevant_sites = relevant_sites
         draft.provenance = self.provenance_draft
+
+    async def _repair_timeline_mapping(self, error, timeline, timeline_context, clues, timeline_sources_raw, difficulty):
+        # Repair the mapping without changing the authored timeline or original records.
+        repair_context = {
+            'issues': error.issues,
+            'timeline': timeline_context,
+            'clues': [{'title': clue.title, 'description': clue.description} for clue in clues if clue.tier < 2],
+            'timeline_sources': timeline_sources_raw,
+        }
+        repaired = _parse_json_response(await self._agenerate(
+            SYSTEM_TIME_SOURCES_REPAIR + '\n只返回有完整原文时间依据的映射；若不存在，不得编造。',
+            json.dumps(repair_context, ensure_ascii=False),
+            max_tokens=self._stage_budget('validate', difficulty),
+            stage='clues:provenance-repair',
+        ))
+        if not isinstance(repaired, dict):
+            raise CaseValidationError(['timeline provenance repair must return a JSON object'])
+        repaired_sources = repaired.get('timeline_sources')
+        if not isinstance(repaired_sources, list):
+            raise CaseValidationError(['timeline provenance repair requires a timeline_sources array'])
+        return self._bind_verified_timeline_sources(repaired_sources, timeline, clues)
 
     async def _author_sites(self, draft: GenerationDraft, *, db=None):
         difficulty = draft.difficulty
@@ -929,6 +983,11 @@ class CaseGenerator:
                 if len(ids) == 1 and sources.get(ids[0]) == block['raw_content']:
                     del block['raw_content']
                     block['raw_content_ref'] = ids[0]
+                elif len(ids) > 1 and all(clue_id in sources for clue_id in ids):
+                    segments = '\n'.join(sources[clue_id] for clue_id in ids)
+                    if segments == block['raw_content']:
+                        del block['raw_content']
+                        block['raw_content_segments'] = ids
         return {
             "skeleton": draft.skeleton,
             "characters": [c.model_dump() for c in draft.characters],
@@ -950,9 +1009,65 @@ class CaseGenerator:
             },
         }
 
+    async def _repair_missing_review_evidence(self, draft: GenerationDraft, payload: dict,
+                                              issues: list) -> GenerationDraft | None:
+        repairable = {
+            'evidence_chain_identity_unsupported', 'evidence_chain_result_unsupported',
+            'verdict_evidence_insufficient', 'evidence_chain_gap', 'deduction_overreach',
+            'testimony_as_independent_proof', 'unsupported_fingerprint_claim', 'missing_fingerprint_source',
+            'verdict_identity_insufficient', 'verdict_result_insufficient', 'verdict_opportunity_insufficient',
+            'missing_independent_evidence',
+        }
+        if not all(isinstance(issue, dict) and str(issue.get('code', '')).strip().lower() in repairable
+                   for issue in issues):
+            return None
+        source_context = {key: payload[key] for key in ('skeleton', 'timeline', 'clues')}
+        source_context['available_sites'] = draft.relevant_sites
+        raw = await self._agenerate(
+            SYSTEM_CLUE_SOURCES + '\n本案允许的 site_type 代码只有：'
+            + ', '.join(draft.relevant_sites)
+            + '。使用其中一个现有站点保存每条新记录。你在补写尚未发布的案卷，只新增1–2条可调阅的独立原始记录，'
+            '填补审核指出的实际行为与归属缺口。只使用原有站点和人物，保持原有时间和案情，'
+            '不改写已有记录，不用供认或作者结论充当独立证据。'
+            '若报告包含多项结案证据不足，两条新记录应互补：第一条可核验地定位本人、关键时刻和实际接触对象，'
+            '第二条独立核对同一对象从该行为到案件结果的流转或变化。用原文载明可比对的身份、对象、时间和细节。'
+            '仅指纹接触、设备归属、他人不在场或一般嫌疑无法补实际行动及结果。'
+            '若无法在不改写案情的情况下补证，返回 {"clues":[]}。',
+            json.dumps({'case': source_context, 'issues': issues}, ensure_ascii=False),
+            max_tokens=3072, stage='validate:evidence-repair',
+        )
+        additions = self._parse_clue_json(raw, 'validate:evidence-repair')
+        if (not isinstance(additions, dict) or set(additions) != {'clues'} or
+                not isinstance(additions['clues'], list) or not 1 <= len(additions['clues']) <= 2):
+            return None
+        records_to_add = [row for row in additions['clues']
+                          if isinstance(row, dict) and row.get('site_type') in draft.relevant_sites]
+        if not records_to_add:
+            raise CaseValidationError(['story review evidence repair did not use an existing site'])
+        candidate = draft.model_copy(deep=True)
+        candidate.timeline = [event.model_copy(update={'source_clue_id': None, 'source_excerpt': None})
+                              for event in candidate.timeline]
+        records = [clue.model_dump() for clue in draft.clues if clue.tier < 2] + records_to_add
+        await self._author_clues(candidate, fixed_records=records,
+            proof_feedback='\n整案审核指出以下证据缺口。用新增原文直接替换有缺陷的结案证据组合，'
+                           '三个主张都逐项重新检查。每个受到质疑的组合直接选用至少一条相关新增原文，'
+                           '必要时搭配另一独立来源；不能继续只用被退回的记录或用推导结论替代原始记录。'
+                           '重新核对推理结果与 limitations，排除可由原文排除的替代解释。'
+                           '\n新增记录标题：' + json.dumps([row.get('title') for row in records_to_add], ensure_ascii=False)
+                           + '\n审核问题：' + json.dumps(issues, ensure_ascii=False))
+        if isinstance(self.provenance_draft, dict):
+            self.provenance_draft['initial_story_review_issues'] = issues
+        names = [person.name for person in candidate.characters]
+        for site in candidate.sites:
+            background = [block for block in site.content_blocks if not block.linked_clue_ids]
+            source_clues = [clue for clue in candidate.clues if clue.site_type == site.site_type and clue.tier < 2]
+            site.content_blocks = [*background, *compile_source_blocks(source_clues, character_names=names)]
+        return candidate
+
     async def _author_review(self, draft: GenerationDraft, *, db=None):
         candidate = draft
-        for step in ('validate', 'validate:recheck'):
+        used_source_repair = False
+        for step in ('validate', 'validate:recheck', 'validate:final-recheck'):
             self.current_step = 'case_validation'
             if run := getattr(self, 'run_context', None):
                 run.enter(self.current_step)
@@ -966,16 +1081,24 @@ class CaseGenerator:
                 self.provenance_draft['story_review'] = raw
             review = self._parse_story_review(raw)
             if not review['approved'] or review['issues']:
-                if (step != 'validate' or review['approved'] or not review['issues'] or not review.get('repairs')):
+                if step == 'validate:final-recheck' or review['approved'] or not review['issues']:
                     raise CaseValidationError(['story review rejected the case; see private generation diagnostics'])
-                candidate = repaired_draft(draft, review['repairs'],
-                    set(payload['mechanical_reachability']['eventually_reachable_ids']))
-                self._check_identity(review['repairs'])
+                if review.get('repairs') and (step == 'validate' or used_source_repair):
+                    candidate = repaired_draft(candidate, review['repairs'],
+                        set(payload['mechanical_reachability']['eventually_reachable_ids']))
+                    self._check_identity(review['repairs'])
+                elif step == 'validate' or used_source_repair:
+                    candidate = await self._repair_missing_review_evidence(candidate, payload, review['issues'])
+                    if candidate is None:
+                        raise CaseValidationError(['story review rejected the case; see private generation diagnostics'])
+                    used_source_repair = True
+                else:
+                    raise CaseValidationError(['story review rejected the case; see private generation diagnostics'])
                 continue
             if review.get('repairs'):
                 raise CaseValidationError(['story review approved the draft with unresolved corrections'])
             if candidate is not draft:
-                for field in ('clues', 'timeline', 'deductions', 'questionings', 'verdict_claims'):
+                for field in ('clues', 'timeline', 'deductions', 'questionings', 'verdict_claims', 'sites'):
                     setattr(draft, field, getattr(candidate, field))
                 if isinstance(self.provenance_draft, dict):
                     self.provenance_draft.update(timeline=[t.model_dump() for t in draft.timeline],
@@ -1290,6 +1413,19 @@ class CaseGenerator:
             clue.connects_to_clue_ids = related[:5]
 
         return clues
+
+    @staticmethod
+    def _exact_timeline_anchor(timeline: list[TimelineEvent], clues: list[Clue]) -> list[dict]:
+        anchors = []
+        base_clues = [clue for clue in clues if clue.tier < 2 and not clue.is_red_herring]
+        for index, event in enumerate(timeline, 1):
+            if not event.confirmed or event.fact is None:
+                continue
+            text = f'{event.timestamp} {event.description}'
+            matches = [clue.title for clue in base_clues if text in clue.description]
+            if len(matches) == 1:
+                anchors.append({'event_key': f'event_{index:03d}', 'source_title': matches[0], 'source_excerpt': text})
+        return anchors
 
     def _bind_verified_timeline_sources(self, raw: list[dict], timeline: list[TimelineEvent], clues: list[Clue]) -> list[TimelineEvent]:
         """Keep independently verified proposals in both initial and repaired responses."""
@@ -1634,33 +1770,15 @@ class CaseGenerator:
 
             # Evidence is compiled from authored records; this model writes unrelated background only.
             noise_count = 8 if is_social else 6 if is_news else 4 if is_chat else 3
-            content_quantity = f'只生成约{noise_count}条普通背景内容；linked_clue_ids 全部为 []。不要生成、复述或扩写任何本案记录。'
-            noise_instruction = ('\n本次只生成无关生活背景，本案基础记录由程序固定嵌入。'
-                                 '不要使用本案人物作为发言者、记者或评论者，不要报道本案或自行创造案件进展。'
-                                 '公安与银行仅生成系统公告，不生成额外检验、案情、转账或资金结论。')
-
+            character_names = [str(person.get('name', '')) for person in chars_data]
             user_site = USER_SITE_CONTENT.format(
-                site_type=st.value, site_name=site_names[st],
-                clues_for_this_site="不提供：原始记录由程序嵌入，本次仅生成无关背景。",
-                # 站点内容只需要人物的可公开面：秘密/背景/不在场证明不进入站点生成，
-                # 既减少输入 token，也避免未发现的真相泄漏进玩家可见内容
-                characters_json=json.dumps(self._compact_characters(chars_data, {
-                    "name", "age", "occupation", "personality", "dialogue_status", "dialogue_status_source",
-                }), ensure_ascii=False),
-                extra_instructions=(
-                    ("重要：微信包含朋友圈功能。如果有朋友圈相关的线索（如人物发布私人动态、定位签到、配图），请生成至少1条朋友圈内容块（block_type=chat_log, has_moments=true）。" if is_chat else "")
-                    + noise_instruction
-                    + '\n\n本案公开事实（保持一致，不是隐藏真相）：'
-                    + json.dumps({key: skel[key] for key in
-                                  ['title', 'location', 'time_period', 'victim', 'briefing'] if key in skel},
-                                 ensure_ascii=False)
-                ),
-                content_quantity_instruction=content_quantity,
-                moments_note=("必须包含至少1条朋友圈内容" if is_chat else ""),
+                site_type=st.value, site_name=site_names[st], noise_count=noise_count,
+                character_names=json.dumps(character_names, ensure_ascii=False),
+                site_hint='包含一条朋友圈动态。' if is_chat else '',
             )
             try:
                 content_data = await self._independent_draft(
-                    SYSTEM_SITE_CONTENT + "\n当前调用仅生成无关背景，原始证据已定稿；不要生成线索内容或线索引用。",
+                    SYSTEM_SITE_CONTENT,
                     user_site,
                     max_tokens=self._stage_budget("site", difficulty),
                     stage=f"site:{st.value}",
@@ -1672,7 +1790,6 @@ class CaseGenerator:
                 content_data = []
             if isinstance(content_data, dict):
                 content_data = [content_data]
-            character_names = [str(person.get('name', '')) for person in chars_data]
             blocks = compile_source_blocks(site_clues, character_names=character_names)
             for block_data in content_data:
                 if not isinstance(block_data, dict) or not is_unrelated_noise(block_data, character_names):
