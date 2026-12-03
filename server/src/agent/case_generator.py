@@ -588,6 +588,13 @@ class CaseGenerator:
             suspect_min=suspect_min, false_alibi_count=false_alibi_count,
         )
 
+        victim_reference = str(skel.get('victim') or '')
+        institutional_victim = (skel.get('victim_kind') == 'organization' or
+            (skel.get('victim_kind') is None and bool(re.fullmatch(
+                r'[^，,。()（）]{4,}(?:中心|公司|集团|博物馆|研究所|出版社|学校|大学|基金会|图书馆|合作社|协会|事务所)',
+                victim_reference))))
+        if institutional_victim:
+            user_char += '\n受害方为机构，保留机构名称并指定一位能说明损失的自然人代表（role_in_case=victim）。'
         # 先生成人物（时间线需要人物信息，所以时间线稍后）
         feedback = ''
         clarification_attempted = False
@@ -614,7 +621,12 @@ class CaseGenerator:
                 issues = character_state_issues(briefing, characters)
                 if len({person.name for person in characters}) != len(characters):
                     issues.append('character names must be unique')
-                fixed_names = [skel.get('hidden_truth', {}).get('perpetrator'), skel.get('victim')]
+                fixed_names = [skel.get('hidden_truth', {}).get('perpetrator')]
+                if institutional_victim:
+                    if not any(person.role_in_case == CharacterRole.VICTIM for person in characters):
+                        issues.append('the institutional victim requires a named representative with role_in_case=victim')
+                else:
+                    fixed_names.append(victim_reference)
                 for reference in filter(None, fixed_names):
                     canonical = self._canonical_character_reference(reference, characters)
                     if canonical not in {person.name for person in characters}:

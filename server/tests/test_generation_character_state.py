@@ -134,3 +134,27 @@ def test_truncated_character_json_retries_with_more_room():
     assert case.characters
     assert calls[:4] == ['skeleton', 'characters', 'characters:retry', 'timeline']
     assert budgets[1] == budgets[0] + 2048
+
+
+def test_institutional_victim_is_preserved_with_a_named_contact():
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs['stage'] == 'skeleton':
+            data = json.loads(raw)
+            data['victim'] = '白沙湾海洋保育中心'
+            return json.dumps(data)
+        if kwargs['stage'] == 'characters':
+            assert '受害方为机构' in user
+            people = json.loads(raw)
+            people.append({**people[0], 'name': '戴明华', 'role_in_case': 'victim'})
+            return json.dumps(people)
+        return raw
+
+    generator._agenerate = generate
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert case.victim == '白沙湾海洋保育中心'
+    assert calls[:3] == ['skeleton', 'characters', 'timeline']
+    assert any(person.name == '戴明华' for person in case.characters)
