@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agent.investigation_agent import InvestigationAgent
-from src.domain.player_visibility import player_clue, player_timeline
+from src.domain.player_visibility import player_clue, player_timeline, player_case_review
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.character_availability import contact_unavailable_reason
 from src.domain.verdict import evaluate_verdict
@@ -169,7 +169,10 @@ async def submit_theory(inv_id: str, req: SubmitTheoryRequest,
         raise HTTPException(status_code=409, detail="Investigation already closed") from exc
     return {
         **theory.model_dump(), "case_solved": case_solved,
-        **({"timeline": player_timeline(case, set(), solved=True)} if case_solved else {}),
+        **({
+            "timeline": player_timeline(case, set(), solved=True),
+            "review": player_case_review(case, set(inv.discovered_clue_ids)),
+        } if case_solved else {}),
     }
 
 

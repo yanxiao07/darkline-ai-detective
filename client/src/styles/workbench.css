@@ -1716,3 +1716,12 @@
  .is-collapsed .dt-sidebar-tools-heading button svg{transform:rotate(90deg)}
  .is-chat-tools:not(.is-collapsed) .dt-sidebar-tools-heading button svg{transform:rotate(-90deg)}
 }
+
+
+.dt-case-review { display: grid; gap: 0.65rem; width: 100%; overflow-wrap: anywhere; }
+.dt-case-review section { border-top: 1px solid currentColor; padding-top: 0.6rem; }
+.dt-case-review h3, .dt-case-review h4 { font-weight: 600; }
+.dt-case-review ul { display: grid; gap: 0.35rem; padding-inline-start: 0.75rem; }
+.dt-case-review summary { cursor: pointer; padding-block: 0.25rem; }
+.dt-case-review blockquote { margin: 0.35rem 0; border-inline-start: 2px solid currentColor; padding-inline-start: 0.6rem; }
+.dt-case-review .wb-button { max-width: 100%; white-space: normal; text-align: start; }

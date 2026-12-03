@@ -107,3 +107,26 @@ def test_unrecorded_inferences_cannot_be_used_to_question_or_close(short_case):
         assert error.value.status_code == 422
         assert json.loads(record.theories_json) == []
     asyncio.run(play())
+
+
+def test_review_uses_only_recorded_sources_and_is_hidden_until_solved():
+    from pathlib import Path
+    from src.domain.player_visibility import player_case
+    from src.models.case import Case
+    from src.models.investigation import CaseOutcome, InvestigationPhase, InvestigationProgress
+
+    path = Path(__file__).resolve().parents[1] / 'seed/cases/short_001.json'
+    case = Case.model_validate_json(path.read_bytes())
+    sources = ['short_clue_02', 'short_clue_03', 'short_clue_04']
+    open_case = InvestigationProgress(case_id=case.id, discovered_clue_ids=sources)
+    assert 'review' not in player_case(case, open_case)
+    closed = open_case.model_copy(update={
+        'phase': InvestigationPhase.CASE_CLOSED, 'outcome': CaseOutcome(solved=True),
+    })
+    [refutation] = player_case(case, closed)['review']['refutations']
+    assert [source['clue_id'] for source in refutation['sources']] == sources
+    for source in refutation['sources']:
+        clue = next(clue for clue in case.clues if clue.id == source['clue_id'])
+        assert source['excerpt'] in clue.description
+    closed.discovered_clue_ids = sources[1:]
+    assert player_case(case, closed)['review']['refutations'] == []

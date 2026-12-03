@@ -188,6 +188,15 @@ export interface SimulatedSite {
 // ── 案件 ──
 
 /** 完整案件对象 */
+export interface CaseReview {
+  testimony: Array<{ result_clue_id: string; speaker: string; requires: string[] }>;
+  refutations: Array<{
+    hypothesis: string;
+    explanation: string;
+    sources: Array<{ clue_id: string; excerpt: string }>;
+  }>;
+}
+
 export interface Case {
   id: string;
   title: string;
@@ -204,6 +213,7 @@ export interface Case {
   scene_images?: Array<{ url: string; caption: string }>;
   deductions?: Deduction[];
   questionings?: QuestioningView[];
+  review?: CaseReview;
   has_character_dialogue?: boolean;
   has_chat_testimony?: boolean;
   verdict?: { mode: 'local' | 'model'; claims: Array<{ id: string; title: string }> };

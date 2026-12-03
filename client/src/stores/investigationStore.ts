@@ -364,9 +364,11 @@ export const useInvestigationStore = create<InvestigationStore>((set, get) => ({
       if (request !== investigationRequest || get().investigationId !== investigationId || get().phase === 'case_closed') return null
       const theory = result as Theory & { case_solved?: boolean; autoSolved?: boolean }
       const solved = theory.case_solved === true
+      const caseData = get().caseData
       set({
         phase: solved ? 'case_closed' : 'theory_building',
-        caseData: solved && result.timeline && get().caseData ? { ...get().caseData!, timeline: result.timeline } : get().caseData,
+        caseData: solved && result.timeline && caseData
+          ? { ...caseData, timeline: result.timeline, review: result.review } : caseData,
         theories: [...get().theories, theory],
         timelineUnlocked: solved || get().timelineUnlocked,
         reasoningDeadline: null,

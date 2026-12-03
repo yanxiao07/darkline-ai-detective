@@ -70,6 +70,51 @@ def player_timeline(case: Case, discovered_ids: set[str], *, solved: bool = Fals
     return visible
 
 
+# Keep the authored explanations tied to excerpts shared by original and upgraded saves.
+_BUILT_IN_REFUTATIONS = {
+    "short_001": (
+        "出库账号能否证明林岚交接了相机？",
+        "出库终端慢十分钟。把单据的18:10换算成标准时间18:20后，交接发生在林岚离馆之后。账号仍显示她的名字，只能说明终端当时使用了她的账号。",
+        (
+            ("short_clue_02", "标准时间18:30，终端显示18:20"),
+            ("short_clue_03", "设备时间18:10，操作账号“林岚”"),
+            ("short_clue_04", "林岚18:16从正门离馆，当晚未再进入"),
+        ),
+    ),
+    "tutorial_001": (
+        "张伟卖掉的可能是另一台电脑吗？",
+        "现场登记与平台验机凭据都给出序列号SG14-2023-0816。平台记录的是实机验机编号，并登记张伟为实名卖家，因此这笔交易指向报失的那台电脑。",
+        (
+            ("tut_clue_05", "序列号SG14-2023-0816"),
+            ("tut_clue_06", "订单：RC2403121720；实名卖家：张伟。"),
+            ("tut_clue_06", "序列号来自实机核验，不只是卖家自行填写的商品描述。"),
+        ),
+    ),
+}
+
+
+def player_case_review(case: Case, discovered: set[str]) -> dict:
+    """Project the sources already recorded by a successfully closed investigation."""
+    clues = {clue.id: clue for clue in case.clues if clue.id in discovered}
+    testimony = [
+        {"result_clue_id": item.result_clue_id, "speaker": item.speaker, "requires": item.requires}
+        for item in case.questionings
+        if item.result_clue_id in clues and set(item.requires) <= clues.keys()
+    ]
+    refutations = []
+    authored = _BUILT_IN_REFUTATIONS.get(case.id)
+    if authored:
+        hypothesis, explanation, citations = authored
+        if all(clue_id in clues and excerpt in readable_media_text(clues[clue_id].description)
+               for clue_id, excerpt in citations):
+            refutations.append({
+                "hypothesis": hypothesis,
+                "explanation": explanation,
+                "sources": [{"clue_id": clue_id, "excerpt": excerpt} for clue_id, excerpt in citations],
+            })
+    return {"testimony": testimony, "refutations": refutations}
+
+
 def player_case(case: Case, progress: InvestigationProgress | None = None) -> dict:
     """Project preview, active/unlocked and successfully archived investigation states."""
     discovered = set(progress.discovered_clue_ids) if progress else set()
@@ -101,6 +146,7 @@ def player_case(case: Case, progress: InvestigationProgress | None = None) -> di
                         "chat_unavailable_reason": contact_unavailable_reason(case, character)}
                        for character in case.characters],
         "timeline": player_timeline(case, discovered, solved=solved),
+        **({"review": player_case_review(case, discovered)} if solved else {}),
         "clues": [player_clue(clue, discovered=clue.id in discovered)
                   for clue in case.clues if clue.tier < 2 or clue.id in discovered],
         "deductions": [player_deduction(chain)

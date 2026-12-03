@@ -167,7 +167,7 @@ export const api = {
 
   /** 以服务端 case_solved 裁定结案；显式规则案件不调用模型。 */
   submitTheory: (invId: string, content: string, elapsedSeconds = 0, verdict?: VerdictSubmission) =>
-    request<Theory & { timeline?: Case['timeline'] }>(
+    request<Theory & Pick<Partial<Case>, 'timeline' | 'review'>>(
       `/investigations/${invId}/theory`,
       { method: 'POST', body: JSON.stringify({ content, elapsed_seconds: elapsedSeconds, ...verdict }) }
     ),

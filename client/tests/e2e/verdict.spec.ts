@@ -61,6 +61,7 @@ for (const width of [390, 1440]) {
     const review = page.getByRole('region', { name: '结案依据' })
     await expect(review.getByRole('button', { name: '销赃时间闭环' })).toBeVisible()
     await expect(review).toContainText('推理来源')
+    await expect(review.getByRole('region', { name: '替代解释与反证' })).toContainText('张伟卖掉的可能是另一台电脑吗')
     const saved = await (await request.get(`/api/investigations/${id}`)).json()
     expect(saved.discovered_clue_ids.length).toBeLessThan(12)
     expect(saved.outcome.solved).toBe(true)
