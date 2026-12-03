@@ -2,7 +2,7 @@
 
 单机源码的安装与运行见[项目 README](../README.md#从源码运行)，本轮开发重点见[当前开发计划](development-plan.md#当前开发主线)。Windows 和 Linux 安装文档对应已经发布的 `v0.2.3`，新增玩法从源码体验。
 
-继续开发从[当前开发计划](development-plan.md)开始。M0/M1 与 M2 的 T08–T11 已完成代码和离线自动验收；[10-23第三轮复审与生成主张](specs/generated-verdict-contract.md)已将显式结案主张及早期门禁接入正式生成。三份作者候选与新生成的固定离线响应均有本地调查闭环，下一片安排有预算的真实抽样；前端生成恢复独立推进，T12银行筛查顺延。旧案内容缺口、真实模型质量、新玩家试玩、原生包及 M3 继续待验收。
+继续开发从[当前开发计划](development-plan.md)开始。12 月 3 日已交付生成阶段修复、大厅重连、存档保护和结案依据回看。当前可用真实完成案进行离线试玩，三档新案抽样等待文本模型额度。上一轮问题和复现证据见[后端审查报告](specs/backend-review-2026-12-02.md)。
 
 ## 当前实现与规则
 
@@ -21,7 +21,7 @@
 | [教程恢复与重看（T09）](specs/tutorial-recovery.md) | 实际进度校准、调查隔离、可选追问、旧案兼容与验收 |
 | [配方编译与生成门槛（T10）](specs/deduction-compilation.md) | 前向引用、明确诊断、真实层数、发布保护及旧案只读兼容 |
 | [生成追问与明确来源（T11）](specs/generated-questioning.md) | 共同编译、回应可见性、明确时间摘录、发布门槛与恢复验收 |
-| [微信人物举证对话](specs/wechat-investigation-chat.md) | 聊天气泡内举证、补充回应、独立滚动和手机布局 |
+| [人物自由聊天](specs/character-roleplay-chat.md) | 当前微信调查入口、聊天内举证和证词奖励 |
 | [生成时间来源决策](adr/0002-generated-timeline-provenance.md) | 私有摘录、调查投影和旧案兼容边界 |
 | [调查时间与举证结案（M1）](specs/evidence-verdict.md) | 时间事实、离线裁定、草稿与分级提示 |
 | [显式举证规则决策](adr/0001-explicit-evidence-verdict.md) | 本地裁定与旧模型案卷的兼容边界 |
@@ -50,6 +50,7 @@
 | [世界回声原规格](specs/world-echoes.md) / [原实施记录](specs/world-echoes-plan.md) | 未破旧案可出现的规则已由当前独立案卷规格取代 |
 | [升级总规格](darkline-upgrade-spec.md) | 初始总体设计与逐轮记录；当前优先级看新开发计划 |
 | [10-01 结构评估](specs/architecture-review-2026-10-01.md) | 可参考；依赖审计与测试数字是当时结果 |
+| [预设微信人物举证](specs/wechat-investigation-chat.md) | 早期人物定向菜单与布局验收；后续采用自由聊天 |
 | [多级联想动画](specs/animated-deduction.md) / [素材](specs/animated-deduction-assets.md) | 机制仍沿用，展示以恢复后的纸卡方案为准 |
 | [交互推理桌](specs/interactive-deduction.md) / [素材](specs/interactive-deduction-assets.md) | 展示方案已取代，保留历史记录 |
 | [推理短片](specs/deduction-film.md) | 已撤回；不重新引入播放器或长演出 |
