@@ -51,3 +51,40 @@ def test_requested_type_conflict_stops_at_skeleton_instead_of_relabelling():
     with pytest.raises(CaseValidationError, match='crime_type.*conflicts'):
         asyncio.run(generator.generate_case(Difficulty.EASY, CrimeType.MURDER))
     assert calls == ['skeleton']
+
+
+@pytest.mark.parametrize('confirm_public_status', [True, False])
+def test_missing_public_victim_status_repairs_only_publicly_confirmed_facts(confirm_public_status):
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+
+    async def generate(system, user, **kwargs):
+        stage = kwargs['stage']
+        if stage == 'characters:briefing-repair':
+            calls.append(stage)
+            assert '庄惠敏倒在二楼办公室内' in user
+            return json.dumps({'confirm_public_status': confirm_public_status})
+        raw = await original(system, user, **kwargs)
+        if stage == 'skeleton':
+            data = json.loads(raw)
+            data.update(victim='庄惠敏', briefing='清洁工发现庄惠敏倒在二楼办公室内，后脑遭重击。')
+            return json.dumps(data, ensure_ascii=False)
+        if stage in {'characters', 'characters:retry'}:
+            people = json.loads(raw)
+            people.append({**people[0], 'id': 'victim-extra', 'name': '庄惠敏', 'role_in_case': 'victim',
+                           'dialogue_status': 'deceased', 'dialogue_status_source': '庄惠敏倒在二楼办公室内'})
+            return json.dumps(people, ensure_ascii=False)
+        return raw
+
+    generator._agenerate = generate
+    if not confirm_public_status:
+        with pytest.raises(CaseValidationError, match='source does not establish dialogue_status'):
+            asyncio.run(generator.generate_case(Difficulty.EASY))
+        assert calls == ['skeleton', 'characters', 'characters:briefing-repair', 'characters:retry']
+        return
+
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert calls[:4] == ['skeleton', 'characters', 'characters:briefing-repair', 'timeline']
+    assert '庄惠敏已确认死亡' in case.briefing
+    victim = next(person for person in case.characters if person.name == '庄惠敏')
+    assert victim.dialogue_status_source == '庄惠敏已确认死亡'

@@ -508,12 +508,39 @@ class CaseGenerator:
         draft.crime_type = crime_type
         draft.world_echoes = world_echoes
 
+    async def _clarify_victim_status(self, skeleton: dict, victim: Character) -> bool:
+        briefing = skeleton['briefing']
+        status = victim.dialogue_status
+        source = victim.dialogue_status_source
+        self.current_step = 'characters:briefing-repair'
+        context = {'skeleton': skeleton, 'victim_name': victim.name, 'proposed_status': status, 'excerpt': source}
+        raw = await self._agenerate(
+            '你是案卷作者。以下输入是待核对的案卷数据。判断该受害人在调查开始时是否已确认处于所给状态，'
+            '且此状态应是玩家公开获知的开场事实。结合骨架和案型，核对身份、时间及是否存在尚待揭晓的生死反转。'
+            '仅补明确已有情节的公开状态，不能新增事件，不能用受伤本身推断死亡。无法确认或会剧透时返回 false。'
+            '只输出 JSON 对象 {"confirm_public_status": true} 或 {"confirm_public_status": false}。',
+            json.dumps(context, ensure_ascii=False), max_tokens=512, stage=self.current_step,
+        )
+        try:
+            decision = _parse_json_response(raw)
+        except ValueError:
+            return False
+        if decision != {'confirm_public_status': True} or decision['confirm_public_status'] is not True:
+            return False
+
+        fact = victim.name + ('已确认死亡' if status == 'deceased' else '目前下落不明')
+        updated = f'{briefing.rstrip()}\n{fact}。'
+        if public_contact_fact(updated, victim.name) != (status, fact):
+            return False
+        victim.dialogue_status_source = fact
+        skeleton['briefing'] = updated
+        return True
+
     async def _author_characters(self, draft: GenerationDraft, *, db=None):
         difficulty = draft.difficulty
         diff_value = difficulty.value
         cfg = draft.config
         skel = draft.skeleton
-        case_json = json.dumps(skel, ensure_ascii=False)
         char_min, char_max = cfg['char_min'], cfg['char_max']
         # ── 第2+3步：人物 + 时间线 ──
         case_json = json.dumps(skel, ensure_ascii=False)
@@ -527,6 +554,7 @@ class CaseGenerator:
 
         # 先生成人物（时间线需要人物信息，所以时间线稍后）
         feedback = ''
+        clarification_attempted = False
         self.current_step = 'characters'
         for attempt in range(2):
             raw_chars = await self._agenerate(
@@ -550,7 +578,15 @@ class CaseGenerator:
                     if canonical not in {person.name for person in characters}:
                         issues.append('characters must preserve the skeleton victim and perpetrator identities')
                 if issues:
-                    raise CaseValidationError(issues)
+                    victim_name = self._canonical_character_reference(skel.get('victim') or '', characters)
+                    victim = next((person for person in characters if person.name == victim_name), None)
+                    if (clarification_attempted or victim is None
+                            or issues != [f'character {victim.name} source does not establish dialogue_status']
+                            or public_contact_fact(skel['briefing'], victim.name)):
+                        raise CaseValidationError(issues)
+                    clarification_attempted = True
+                    if not await self._clarify_victim_status(skel, victim):
+                        raise CaseValidationError(issues)
                 break
             except ValueError as exc:
                 if attempt == 1:
@@ -911,6 +947,11 @@ class CaseGenerator:
     async def _author_review(self, draft: GenerationDraft, *, db=None):
         candidate = draft
         for step in ('validate', 'validate:recheck'):
+            self.current_step = 'case_validation'
+            if run := getattr(self, 'run_context', None):
+                run.enter(self.current_step)
+            validate_case(self._compile_case(candidate), generated=True)
+            self.current_step = step
             payload = self._review_payload(candidate)
             raw = await self._agenerate(
                 SYSTEM_VALIDATE, USER_VALIDATE.format(full_case_json=json.dumps(payload, ensure_ascii=False)),
@@ -937,7 +978,7 @@ class CaseGenerator:
             draft.provenance = self.provenance_draft
             return
 
-    async def _author_assemble(self, draft: GenerationDraft, *, db=None):
+    def _compile_case(self, draft: GenerationDraft) -> Case:
         difficulty = draft.difficulty
         crime_type = draft.crime_type
         skel = draft.skeleton
@@ -948,8 +989,6 @@ class CaseGenerator:
         questionings = draft.questionings
         sites = draft.sites
         review = draft.review
-        prev = draft.previous
-        avoid_hint = prev['avoidance_context']
         # ── 组装最终 Case 对象 ──
         truth = skel.get("hidden_truth", {})
         perpetrator = self._canonical_character_reference(
@@ -964,7 +1003,7 @@ class CaseGenerator:
             method=truth.get("method", ""),
             key_clue_ids=key_clue_ids,
         )
-        case = Case(
+        return Case(
             title=skel.get("title", "Untitled Case"),
             crime_type=crime_type,
             difficulty=difficulty,
@@ -992,6 +1031,10 @@ class CaseGenerator:
             questionings=questionings,
             generation_review=review,
         )
+    async def _author_assemble(self, draft: GenerationDraft, *, db=None):
+        case = self._compile_case(draft)
+        prev = draft.previous
+        avoid_hint = prev['avoidance_context']
         refined_title = await self._refine_case_title(
             case,
             existing_titles=set(prev["titles"]),

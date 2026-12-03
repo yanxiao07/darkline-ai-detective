@@ -109,3 +109,18 @@ def test_review_references_exact_duplicate_site_text_and_keeps_background_in_ful
             else:
                 assert block['raw_content'] == original.raw_content
     assert referenced > 0
+
+
+def test_full_case_script_audits_before_requesting_model_review():
+    generator, calls, _ = offline_generator()
+    build_sites = generator._author_sites
+
+    async def author_sites(draft, **kwargs):
+        await build_sites(draft, **kwargs)
+        draft.sites.append(draft.sites[0].model_copy(deep=True))
+
+    generator._author_sites = author_sites
+    with pytest.raises(CaseValidationError, match='site types must be unique'):
+        asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert 'validate' not in calls
+    assert 'title' not in calls
