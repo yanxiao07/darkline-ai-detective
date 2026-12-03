@@ -11,6 +11,7 @@
  *
  * 线索隐藏在异常交易记录中（大额转账、可疑对手账户等）。
  */
+import { useState } from 'react'
 import { useInvestigationStore, useUIStore } from '../../stores/investigationStore'
 import type { SiteContent, SiteContentBlock } from '../../types'
 import { Icons } from '../ui/icons'
@@ -24,9 +25,41 @@ const MENU_ITEMS = [
   { icon: Icons.settings, label: '账户管理', active: false },
 ]
 
+const EMPTY_FILTERS = { date: '', account: '', keyword: '' }
+
+function searchText(value: string) {
+  return value.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+}
+
+function transactionFields(line: string) {
+  return line.includes('\t') ? line.split('\t') : line.split(/\s{2,}/)
+}
+
+function matchingLines(block: SiteContentBlock, filters: typeof EMPTY_FILTERS) {
+  const date = searchText(filters.date)
+  const account = searchText(filters.account)
+  const keyword = searchText(filters.keyword)
+  const owner = [block.metadata?.account_name, block.metadata?.account_number].filter(Boolean).join(' ')
+  return block.raw_content.split(/\r?\n/).filter(line => {
+    if (!line.trim()) return false
+    const fields = transactionFields(line)
+    const dateText = fields.length >= 7 ? fields[0] : line
+    const parties = fields.length >= 7 ? [fields[2], fields[3], fields[6]].join(' ') : line
+    return searchText(dateText).includes(date)
+      && searchText([owner, parties].join(' ')).includes(account)
+      && searchText(line).includes(keyword)
+  })
+}
+
 export default function BankRecords({ content }: { content: SiteContent }) {
   const { caseData, investigationId } = useInvestigationStore()
   const { showClueDiscovery } = useUIStore()
+  const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const filtered = Object.values(filters).some(value => value.trim())
+  const groups = content.content_blocks.map(block => ({ block, lines: matchingLines(block, filters) }))
+    .filter(group => !filtered || group.lines.length)
+  const rowCount = groups.reduce((total, group) => total + group.lines.length, 0)
+
 
   const handleClueClick = (clueId: string) => {
     if (!caseData || !investigationId) return
@@ -70,9 +103,9 @@ export default function BankRecords({ content }: { content: SiteContent }) {
       </div>
 
       {/* Body: sidebar + main */}
-      <div style={s.body}>
+      <div className="bank-records-body" style={s.body}>
         {/* Sidebar */}
-        <div style={s.sidebar}>
+        <div className="bank-records-menu" style={s.sidebar}>
           {MENU_ITEMS.map(item => {
             const Icon = item.icon
             return (
@@ -93,14 +126,20 @@ export default function BankRecords({ content }: { content: SiteContent }) {
         <div style={s.main}>
           <div style={s.contentHeader}>
             <div style={s.breadcrumb}><Icons.landmark size={13} />首页 &gt; 交易明细</div>
-            <div style={s.queryBar}>
-              <span style={{ fontSize: 12, color: '#888', marginRight: 8 }}>查询条件:</span>
-              <input style={s.queryInput} placeholder="输入关键词..." />
-              <button style={s.queryBtn}>查询</button>
-            </div>
           </div>
+          <fieldset className="bank-records-filters">
+            <legend>筛查交易</legend>
+            <label>交易日期<input type="text" value={filters.date} placeholder="如 2024-10-18"
+              onChange={event => setFilters({ ...filters, date: event.target.value })} /></label>
+            <label>账户或人物<input type="text" value={filters.account} placeholder="户名、账号或尾号"
+              onChange={event => setFilters({ ...filters, account: event.target.value })} /></label>
+            <label>交易关键词<input type="search" value={filters.keyword} placeholder="金额、摘要或交易类型"
+              onChange={event => setFilters({ ...filters, keyword: event.target.value })} /></label>
+            <button style={s.queryBtn} type="button" disabled={!filtered} onClick={() => setFilters(EMPTY_FILTERS)}>清空筛选</button>
+            <output aria-live="polite">{groups.length ? `显示 ${rowCount} 条交易` : '没有匹配的交易，请调整或清空筛选。'}</output>
+          </fieldset>
 
-          <div style={s.accountStrip}>
+          <div className="bank-records-account" style={s.accountStrip}>
             <div>
               <div style={s.accountLabel}>当前查阅范围</div>
               <div style={s.accountNumber}>调阅记录副本</div>
@@ -109,7 +148,7 @@ export default function BankRecords({ content }: { content: SiteContent }) {
             <div style={s.accountMetric}><span>账户信息</span><strong>以原始记录为准</strong></div>
           </div>
 
-          {content.content_blocks.map(block => (
+          {groups.map(({ block, lines }) => (
             <div key={block.id} style={s.section}>
               <div style={s.sectionHeader}>
                 <span style={{ fontWeight: 600, color: '#1a3c6e' }}>
@@ -128,7 +167,7 @@ export default function BankRecords({ content }: { content: SiteContent }) {
               </div>
 
               <div style={s.tableWrap}>
-                <TransactionTable block={block} />
+                <TransactionTable lines={lines} />
               </div>
 
               {block.metadata?.receipt_text && <fieldset className="bank-linked-receipt" aria-label="交易关联凭据">
@@ -142,30 +181,20 @@ export default function BankRecords({ content }: { content: SiteContent }) {
                 const discovered = content.discovered_clue_ids?.includes(cid)
                 if (!clue) return null
                 return (
-                  <div
+                  <button
                     key={cid}
-                    className={`clue-glow${discovered ? ' discovered' : ''}`}
+                    type="button"
+                    className={caseData?.id === 'short_001' ? undefined : `clue-glow${discovered ? ' discovered' : ''}`}
                     style={s.clueTag}
                     onClick={() => handleClueClick(cid)}
                   >
                     {discovered ? <Icons.check size={14} /> : <Icons.search size={14} />} {clue.title}
-                  </div>
+                  </button>
                 )
               })}
             </div>
           ))}
 
-          {/* Pagination */}
-          <div style={s.pagination}>
-            <span style={s.pageBtn}>上一页</span>
-            <span style={s.pageNumActive}>1</span>
-            <span style={s.pageNum}>2</span>
-            <span style={s.pageNum}>3</span>
-            <span style={s.pageBtn}>下一页</span>
-            <span style={{ fontSize: 12, color: '#888', marginLeft: 12 }}>
-              共 {content.content_blocks.length} 页记录
-            </span>
-          </div>
         </div>
       </div>
     </div>
@@ -173,8 +202,7 @@ export default function BankRecords({ content }: { content: SiteContent }) {
 }
 
 // ── Transaction table ──
-function TransactionTable({ block }: { block: SiteContentBlock }) {
-  const lines = block.raw_content.split('\n').filter(Boolean)
+function TransactionTable({ lines }: { lines: string[] }) {
 
   return (
     <table style={s.table}>
@@ -193,7 +221,7 @@ function TransactionTable({ block }: { block: SiteContentBlock }) {
         {lines.map((line, i) => {
           // 制表符分隔的行可能包含空字段（如消费记录没有对方账户），
           // 混用 \s{2,} 会把连续两个 \t 当作一个分隔符吞掉空字段，导致整行左移。
-          const parts = line.includes('\t') ? line.split('\t') : line.split(/\s{2,}/)
+          const parts = transactionFields(line)
           if (parts.length < 7) return (
             <tr key={i} style={s.tr}>
               <td colSpan={7} style={{ ...s.td, whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>{line}</td>
@@ -304,10 +332,9 @@ const s: Record<string, React.CSSProperties> = {
   },
   accountStrip: {
     display: 'grid',
-    gridTemplateColumns: 'minmax(180px, 1fr) repeat(3, minmax(120px, 0.5fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 120px), 1fr))',
     gap: 12,
     alignItems: 'center',
-    margin: '16px 24px 0',
     padding: '14px 16px',
     background: '#fff',
     border: '1px solid #dee2e8',
@@ -323,11 +350,6 @@ const s: Record<string, React.CSSProperties> = {
     borderLeft: '1px solid #edf0f4',
   },
   breadcrumb: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: '#888' },
-  queryBar: { display: 'flex', alignItems: 'center', gap: 8 },
-  queryInput: {
-    width: 180, padding: '5px 12px', border: '1px solid #ddd', borderRadius: 4,
-    fontSize: 12, color: '#333', outline: 'none',
-  },
   queryBtn: {
     padding: '5px 16px', background: '#1a3c6e', color: '#fff',
     border: 'none', borderRadius: 4, fontSize: 12, cursor: 'pointer',
@@ -358,25 +380,6 @@ const s: Record<string, React.CSSProperties> = {
     padding: '9px 12px', color: '#444', fontSize: 12,
     whiteSpace: 'nowrap',
   },
-  // Pagination
-  pagination: {
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    padding: '16px 24px', gap: 6,
-  },
-  pageBtn: {
-    padding: '4px 12px', border: '1px solid #ddd', borderRadius: 4,
-    fontSize: 12, color: '#666', cursor: 'pointer', background: '#fff',
-  },
-  pageNum: {
-    padding: '4px 10px', border: '1px solid #ddd', borderRadius: 4,
-    fontSize: 12, color: '#666', cursor: 'pointer', background: '#fff', minWidth: 32, textAlign: 'center',
-  },
-  pageNumActive: {
-    padding: '4px 10px', border: '1px solid #1a3c6e', borderRadius: 4,
-    fontSize: 12, color: '#fff', cursor: 'pointer', background: '#1a3c6e', minWidth: 32, textAlign: 'center',
-    fontWeight: 600,
-  },
-
   clueTag: {
     display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 12, marginRight: 8,
     padding: '4px 14px', fontSize: 12, cursor: 'pointer',

@@ -755,6 +755,8 @@ class CaseGenerator:
                     + json.dumps(self.clue_draft_issues, ensure_ascii=False)
                     + f'\n仅重新生成线索阶段，保持上述骨架、人物、时间线不变。输出完整 JSON 对象，包含至少{clue_count}条基础线索及 deductions、questionings、timeline_sources、verdict_claims。'
                     + '只使用列明的已有站点和人物；补全缺失配方字段与引用，不降低难度，不把隐藏结果塞入基础记录。'
+                    + '重试也必须保留“先联想，再追问”的路径。至少一项 questionings.requires 要逐字引用 deductions 中一个可达的 result.title，'
+                    + '并在 evidence_basis.facts 中逐字摘录同一个 result.description。补写或替换联想时须同步更新追问的引用。'
                     + 'verdict_claims必须恰好覆盖identity、opportunity、result三类，证据集合引用准确标题，不能引用红鲱鱼或不存在的记录。'
                     + '每项联想和追问必须有 evidence_basis，逐条摘录其 requires 输入正文，并说明当前结论的依据与局限；不能引用其他来源或作者秘密。'
                     + '\n至少一份可读记录正文必须含对应 confirmed=true 事件的完整时间戳原字串'

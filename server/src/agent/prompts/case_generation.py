@@ -329,7 +329,7 @@ SYSTEM_CLUES = """你是一位悬疑推理游戏设计师。基于案件信息�
 - insight 是给玩家卡住时的提示文案，口吻克制（如"把目击者的说法与银行流水放在一起看看"）
 
 ## 举证追问与时间来源
-- 至少设计一项追问，且至少一项的输入包含 deductions 的实际结果。说法、人物、已有站点、2–3 条证据、回应和结果必须完整；与联想共用结果标题空间，允许前向引用，禁止循环
+- 至少一项追问的 requires 必须逐字引用本轮某个 deductions[n].result.title，并在 evidence_basis.facts 中引用该结果的 description。先核对这条联想能由玩家取得，再选另一条可用证据。说法、人物、已有站点、2–3 条证据、回应和结果必须完整；禁止形成循环。
 - 追问结果必须非红鲱鱼，并声明合法非空 supports_truth。不得把完整回应提前写进基础/可提前获得的推理线索正文、分析、其他公开说法或网站内容；追问不是重复一条已经写明的答案
 - 至少为一个 confirmed=true 的时间事件给出明确来源。用输入中的 event_key 精确引用，不要按标签或相似时间猜配对；不要映射未确认事件
 - source_title 只能引用基础记录（tier<2），不能把联想或追问结果中的推断时间当作原始时间来源；原始记录缺时间时应在本阶段重写记录，不留给引用修复补造。
@@ -367,7 +367,7 @@ SYSTEM_COMPLETE_CLUES = """用已经写好的固定基础线索完成案件的�
 - evidence_basis 含 facts、reasoning、limitations。facts 对应每项 requires，各写 clue_title 与从其 description 逐字复制的 excerpt（8–160字）。reasoning 至少16字，limitations 至少8字。逐条核对原文。账号、地点和同额流水只能证明记录载明的事情，不能单独认定实际操作者、同一交易或最终结果。
 - result 写 title、site_type、description、analysis、tags、is_red_herring=false、difficulty_to_find=hidden、tier、supports_truth。站点沿用已选站点，supports_truth 的可选值为 perpetrator、motive、method、timeline。核心线索关联 perpetrator。
 - insight 只提示可以核对哪两份记录，给玩家留下判断空间。人物在被追问前保留能被原文核实的具体说法；在 response 中用自己的话回应，引述记录中真正受到质疑的细节。
-- questionings 至少一项引用实际联想结果。各项带 title、speaker、site_type、statement、requires、evidence_basis、response、dialogue_trigger_terms、result。只问可联系的人，response 至少16字，dialogue_trigger_terms 必须写成二维字符串数组，例如 [["款项","报销"],["来源","解释"]]。
+- questionings 至少一项的 requires 必须逐字引用 deductions[n].result.title，其 evidence_basis.facts 要逐字摘录该结果的 description。各项带 title、speaker、site_type、statement、requires、evidence_basis、response、dialogue_trigger_terms、result。只问可联系的人，response 至少16字，dialogue_trigger_terms 必须写成二维字符串数组，例如 [["款项","报销"],["来源","解释"]]。
 - verdict_claims 恰好覆盖 identity、opportunity、result，每项严格使用 {{"category":"identity","evidence_sets":[["准确标题一","准确标题二"]]}} 的字段和数组结构。仅替换类别和值，只选一套独立充分的依据。每套引用 1–3 个可取得的非红鲱鱼标题；不得用私有真相填补缺失的身份、行为或因果证据。
 - timeline_sources 至少一项，写 event_key、source_title、source_excerpt。摘录来自同一条基础记录并逐字包含 confirmed=true 事件的完整时刻和描述。
 """

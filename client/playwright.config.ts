@@ -22,7 +22,7 @@ export default defineConfig({
       timeout: 30_000,
     },
     {
-      command: 'npm run dev -- --host 127.0.0.1 --port 3100 --strictPort',
+      command: 'npm run dev -- --host 127.0.0.1 --port 3100 --strictPort --bypass-lock',
       cwd: fileURLToPath(new URL('.', import.meta.url)),
       env: { DARKLINE_API_TARGET: 'http://127.0.0.1:8100' },
       url: 'http://127.0.0.1:3100',

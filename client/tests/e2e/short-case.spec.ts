@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 
 for (const width of [390, 1440]) {
   test(`fixed short case supports source reading, a revised testimony and offline closure at ${width}px`, async ({ page, request }) => {
@@ -13,8 +13,9 @@ for (const width of [390, 1440]) {
     await page.goto(`/case/short_001?investigation=${id}`)
     await page.getByRole('button', { name: '继续调查', exact: true }).click()
     await expect(page.getByText('正在整理图片资料', { exact: true })).toHaveCount(0)
-    const record = async (title: string) => {
-      await page.locator('.clue-glow').filter({ hasText: title }).click()
+    const record = async (source: string | Locator) => {
+      const target = typeof source === 'string' ? page.locator('.clue-glow').filter({ hasText: source }) : source
+      await target.click()
       const dialog = page.getByRole('dialog')
       await dialog.getByRole('button', { name: '记录线索', exact: true }).click()
       await expect(dialog.getByText('已记录', { exact: true })).toBeVisible()
@@ -32,7 +33,17 @@ for (const width of [390, 1440]) {
     await expect(page.locator('.dt-timeline-row').filter({ hasText: '18:20' })).toHaveCount(0)
     await page.getByRole('button', { name: '后退', exact: true }).click()
     await page.locator('.dt-site-tile').filter({ hasText: '网上银行' }).click()
-    await record('两笔6800元的流水')
+    const filters = page.getByRole('group', { name: '筛查交易' })
+    await filters.getByLabel('交易日期').fill('2024-10-18')
+    await filters.getByLabel('账户或人物').fill('7712')
+    await filters.getByLabel('交易关键词').fill('补发劳务')
+    await expect(filters.getByText('没有匹配的交易，请调整或清空筛选。')).toBeVisible()
+    await filters.getByLabel('交易关键词').fill('S17-042')
+    await expect(page.getByRole('row', { name: /青禾器材/ })).toBeVisible()
+    await expect(page.getByRole('row', { name: /公共图书馆/ })).toHaveCount(0)
+    await filters.getByRole('button', { name: '清空筛选' }).click()
+    await expect(page.getByRole('row', { name: /公共图书馆/ })).toBeVisible()
+    await record(page.getByRole('button', { name: '两笔6800元的流水', exact: true }))
     await page.getByRole('button', { name: '后退', exact: true }).click()
     await page.locator('.dt-site-tile').filter({ hasText: '微信' }).click()
     await page.getByText('青禾器材', { exact: true }).first().click()

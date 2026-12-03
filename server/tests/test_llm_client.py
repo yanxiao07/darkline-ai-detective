@@ -186,8 +186,12 @@ def test_dashscope_kimi_k3_uses_the_provider_sampling_default(model_name, url, e
      {'enable_thinking': True}, True),
     ('kimi-k3', 'https://dashscope.aliyuncs.com/compatible-mode/v1', {}, False),
     ('kimi-k3.1-pro', 'https://relay.example.com/v1', {}, None),
+    ('deepseek-v4.1-flash', 'https://dashscope.aliyuncs.com/compatible-mode/v1', {}, False),
+    ('deepseek-v4.1-flash-1017', 'https://ws-example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+     {'reasoning_effort': 'low'}, None),
+    ('deepseek-v4.1-flash', 'https://relay.example.com/v1', {}, None),
 ])
-def test_dashscope_kimi_k3_reserves_token_budget_for_the_answer(model_name, url, extra_body, thinking):
+def test_dashscope_models_reserve_token_budget_for_the_answer(model_name, url, extra_body, thinking):
     model = llm_client.build_llm_from_config({
         'model': model_name, 'api_key': 'test-key', 'base_url': url, 'extra_body': extra_body,
     })

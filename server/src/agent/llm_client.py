@@ -81,8 +81,11 @@ def _provider_options(config: Mapping[str, Any]) -> dict[str, Any]:
         # before emitting content. Only apply this to the direct endpoint;
         # relays may reject the vendor-specific field.
         options.setdefault("enable_thinking", False)
-    if _uses_fixed_sampling(config) and "reasoning_effort" not in options:
-        # Even low effort can exhaust a Kimi stage's entire output budget.
+    dashscope_deepseek_flash = _is_direct_dashscope(config) and model in {
+        "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017",
+    }
+    if (_uses_fixed_sampling(config) or dashscope_deepseek_flash) and "reasoning_effort" not in options:
+        # Keep the stage output budget available for the structured answer.
         options.setdefault("enable_thinking", False)
     return {"extra_body": options} if options else {}
 

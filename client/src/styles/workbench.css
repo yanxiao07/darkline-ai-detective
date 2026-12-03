@@ -1725,3 +1725,16 @@
 .dt-case-review summary { cursor: pointer; padding-block: 0.25rem; }
 .dt-case-review blockquote { margin: 0.35rem 0; border-inline-start: 2px solid currentColor; padding-inline-start: 0.6rem; }
 .dt-case-review .wb-button { max-width: 100%; white-space: normal; text-align: start; }
+
+
+.bank-records-account{margin:16px 24px 0}
+.bank-records-filters{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:12px 24px 0;padding:10px;border:1px solid #d7e0e8;border-radius:6px;background:#fff;color:#304656;min-width:0}
+.bank-records-filters legend{padding:0 6px;font-weight:600}
+.bank-records-filters label{display:grid;gap:4px;flex:1 1 130px;min-width:0;font-size:12px}
+.bank-records-filters input{width:100%;min-width:0;padding:6px 8px;border:1px solid #adbcc8;border-radius:4px;color:#243a4e;background:#fff}
+.bank-records-filters button:disabled{opacity:.6;cursor:default}
+.bank-records-filters output{flex-basis:100%;font-size:12px}
+@media(max-width:768px){
+  .bank-records-body .bank-records-menu{display:none}
+  .bank-records-filters,.bank-records-body .bank-records-account{margin-inline:12px}
+}
