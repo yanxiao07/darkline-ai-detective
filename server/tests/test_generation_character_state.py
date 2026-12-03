@@ -88,3 +88,31 @@ def test_missing_public_victim_status_repairs_only_publicly_confirmed_facts(conf
     assert '庄惠敏已确认死亡' in case.briefing
     victim = next(person for person in case.characters if person.name == '庄惠敏')
     assert victim.dialogue_status_source == '庄惠敏已确认死亡'
+
+
+@pytest.mark.parametrize('literal_source', [True, False])
+def test_accident_briefing_binds_death_across_comma_without_model_repair(literal_source):
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+    fact = '现场安全员董立诚被发现坠落在B3栋外脚手架下方，送医后不治'
+
+    async def generate(system, user, **kwargs):
+        raw = await original(system, user, **kwargs)
+        if kwargs['stage'] == 'skeleton':
+            data = json.loads(raw)
+            data.update(victim='董立诚，48岁，现场安全员', briefing=f'{fact}。警方要求复核。')
+            return json.dumps(data, ensure_ascii=False)
+        if kwargs['stage'].startswith('characters'):
+            people = json.loads(raw)
+            people.append({**people[0], 'name': '董立诚', 'role_in_case': 'victim',
+                           'dialogue_status': 'deceased',
+                           'dialogue_status_source': fact if literal_source else '董立诚送医后不治'})
+            return json.dumps(people, ensure_ascii=False)
+        return raw
+
+    generator._agenerate = generate
+    case = asyncio.run(generator.generate_case(Difficulty.EASY))
+    assert calls[:3] == ['skeleton', 'characters', 'timeline']
+    assert case.briefing == f'{fact}。警方要求复核。'
+    victim = next(person for person in case.characters if person.name == '董立诚')
+    assert victim.dialogue_status_source == fact

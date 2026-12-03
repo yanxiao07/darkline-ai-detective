@@ -22,9 +22,19 @@ def public_contact_fact(briefing: str, name: str) -> tuple[str, str] | None:
     New blocked states additionally carry a literal source excerpt.
     """
     facts = []
-    markers = re.compile(r'离世|去世|身亡|死亡|遇害|遇难|死于|失踪|失联|下落不明|被绑架|遭绑架|已获救|平安归来|恢复联系')
+    markers = re.compile(r'送医后不治(?:身亡)?|离世|去世|身亡|死亡|遇害|遇难|死于|失踪|失联|下落不明|被绑架|遭绑架|已获救|平安归来|恢复联系')
     uncertain = re.compile(r'如果|假如|一旦|可能|疑似|怀疑|传言|传闻|据说|尚未证实|未确认|并未|没有|未曾|濒临|险些')
-    for clause in re.split(r'[，,。！？!?；;\n]', briefing):
+    # A short medical outcome immediately after an injury can omit its subject.
+    medical_outcome = re.compile(r'送医后不治(?:身亡)?|(?:经(?:送医)?抢救无效|因伤势过重)(?:死亡|身亡|去世)')
+    named_injury_tail = re.compile(r'(?:被发现)?(?:坠落|摔落|跌落|倒下|受伤)(?:受伤|[在于至到][^砸撞发现目睹与和及同]{1,32})?')
+    parts = re.split(r'([，,。！？!?；;\n])', briefing)
+    for index in range(0, len(parts), 2):
+        clause = parts[index]
+        if name not in clause and index >= 2 and parts[index - 1] in {'，', ','}:
+            previous = parts[index - 2]
+            if (medical_outcome.fullmatch(clause.strip()) and not uncertain.search(previous)
+                    and name in previous and named_injury_tail.fullmatch(previous.split(name, 1)[1].strip())):
+                facts.append(('deceased', (previous + parts[index - 1] + clause).strip()))
         if name not in clause or uncertain.search(clause):
             continue
         tail = clause.split(name, 1)[1]

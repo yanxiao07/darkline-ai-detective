@@ -481,6 +481,7 @@ class CaseGenerator:
         )
         user_skel = USER_SKELETON.format(
             difficulty=diff_value, crime_type=ct,
+            supported_types="/".join(kind.value for kind in CrimeType),
             complexity_instruction=complexity_instruction,
         ) + avoid_hint
         def compile_skeleton(payload):
@@ -544,7 +545,7 @@ class CaseGenerator:
         char_min, char_max = cfg['char_min'], cfg['char_max']
         # ── 第2+3步：人物 + 时间线 ──
         case_json = json.dumps(skel, ensure_ascii=False)
-        suspect_min = 3 if diff_value == "hard" else (2 if diff_value == "medium" else 1)
+        suspect_min = 2 if diff_value == "easy" else 3
         false_alibi_count = 2 if diff_value == "hard" else (1 if diff_value == "medium" else 0)
         user_char = USER_CHARACTERS.format(
             case_json=case_json,
@@ -569,7 +570,12 @@ class CaseGenerator:
                 if not isinstance(chars_data, list) or not chars_data or not all(isinstance(row, dict) for row in chars_data):
                     raise CaseValidationError(['characters must be a nonempty list of objects'])
                 characters = self._build_characters(chars_data)
-                issues = character_state_issues(skel.get('briefing', ''), characters)
+                briefing = skel['briefing']
+                for person in characters:
+                    fact = public_contact_fact(briefing, person.name)
+                    if fact and fact[0] == person.dialogue_status:
+                        person.dialogue_status_source = fact[1]
+                issues = character_state_issues(briefing, characters)
                 if len({person.name for person in characters}) != len(characters):
                     issues.append('character names must be unique')
                 fixed_names = [skel.get('hidden_truth', {}).get('perpetrator'), skel.get('victim')]

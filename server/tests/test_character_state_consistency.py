@@ -26,6 +26,11 @@ def test_explicit_public_death_disables_contact_for_every_crime_type(crime):
     '警方怀疑王建国可能已经死亡，但尚未证实。',
     '王建国并未死亡，目前正在店里配合调查。',
     '如果王建国死亡，保险公司将启动理赔。',
+    '王建国发现另一名顾客坠楼，送医后不治。',
+    '王建国坠落受伤，另一名工人送医后不治。',
+    '王建国可能坠楼，送医后不治。',
+    '王建国坠落受伤。送医后不治。',
+    '王建国与李女士同时坠落，送医后不治。',
 ])
 def test_death_of_another_person_rumour_negation_and_condition_do_not_kill_contact(briefing):
     case = tutorial()
