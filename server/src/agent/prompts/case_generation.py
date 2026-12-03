@@ -365,7 +365,7 @@ SYSTEM_TIME_SOURCES_REPAIR = """你负责修正侦探案卷的时间来源引用
 SYSTEM_COMPLETE_CLUES = """用已经写好的固定基础线索完成案件的推理。只输出一个完整 JSON 对象，四个字段均为数组：deductions、questionings、timeline_sources、verdict_claims。不返回 clues，不补写或改动任何基础线索。
 - deductions 包含 requires、relation、evidence_basis、result、insight。relation 用 supports、contradicts 或 explains。{deduction_spec}
 - 每项 requires 是 2–3 个不同的准确标题，可引用已有原始记录或本轮声明、能按顺序取得的结果。中等和困难须有从原始记录到 tier=2 判断再到 tier=3 核心的两层路径。
-- evidence_basis 含 facts、reasoning、limitations。facts 对应每项 requires，各写 clue_title 与从其 description 逐字复制的 excerpt（8–160字）。基础记录可直接使用该记录 quote_options 中的编号作为 excerpt（例如 "@1"），程序会恢复为原句。派生结果仍须逐字摘录。reasoning 至少16字，limitations 至少8字。逐条核对原文。账号、地点和同额流水只能证明记录载明的事情，不能单独认定实际操作者、同一交易或最终结果。
+- evidence_basis 含 facts、reasoning、limitations。facts 对应每项 requires，各写 clue_title 与从其 description 逐字复制的 excerpt（8–160字）。基础记录可直接使用该记录 quote_options 中的编号作为 excerpt（例如 "@1"），程序会恢复为原句。每个输入只写一条 fact。如同一记录两句话都必要，优先选能覆盖两句的连续原文。派生结果仍须逐字摘录。reasoning 至少16字，limitations 至少8字。逐条核对原文。账号、地点和同额流水只能证明记录载明的事情，不能单独认定实际操作者、同一交易或最终结果。
 - result 写 title、site_type、description、analysis、tags、is_red_herring=false、difficulty_to_find=hidden、tier、supports_truth。站点沿用已选站点，supports_truth 的可选值为 perpetrator、motive、method、timeline。核心线索关联 perpetrator。
 - insight 只提示可以核对哪两份记录，给玩家留下判断空间。人物在被追问前保留能被原文核实的具体说法；在 response 中用自己的话回应，引述记录中真正受到质疑的细节。
 - 优先只写一个能推进结案的有效追问。先写完 deductions，再从 deductions 任选一个可达结果，把该 result.title 与另一条独立证据写入 questionings[0].requires。该结果的 description 也是 evidence_basis.facts 的引用原文。每个追问的 result.is_red_herring 必须是 false。各项带 title、speaker、site_type、statement、requires、evidence_basis、response、dialogue_trigger_terms、result。只问可联系的人，response 至少16字，dialogue_trigger_terms 必须写成二维字符串数组，例如 [["款项","报销"],["来源","解释"]]。

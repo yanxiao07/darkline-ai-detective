@@ -123,3 +123,14 @@ def test_new_generated_quotes_must_also_exist_in_the_actual_readable_source():
     case.sites[0].content_blocks[0].raw_content = '这份网页没有提供任何所引用的记录原文。'
     with pytest.raises(CaseValidationError, match='readable source'):
         validate_case(case, generated=True)
+
+
+def test_multiple_literal_quotes_from_one_input_compile_to_one_source_span():
+    first, second, _ = sources()
+    first.description = '原始记录的第一段正文。之间还有另一行。原始记录的第二段正文。'
+    raw = raw_basis()
+    raw['facts'][0]['excerpt'] = '原始记录的第一段正文。'
+    raw['facts'].append({'clue_title': first.title, 'excerpt': '原始记录的第二段正文。'})
+    basis = bind_evidence_basis(raw, {first.title: first, second.title: second})
+    assert len(basis.facts) == 2
+    assert basis.facts[0].excerpt == first.description

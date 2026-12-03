@@ -6,14 +6,28 @@ from src.models.case import Case, Clue, Deduction, Questioning
 def bind_evidence_basis(raw, by_title: dict[str, Clue]) -> EvidenceBasis:
     if not isinstance(raw, dict) or set(raw) != {'facts', 'reasoning', 'limitations'} or not isinstance(raw['facts'], list):
         raise ValueError('evidence_basis requires facts, reasoning and limitations')
-    facts = []
+    excerpts_by_title: dict[str, list[str]] = {}
     for fact in raw['facts']:
         if not isinstance(fact, dict) or set(fact) != {'clue_title', 'excerpt'}:
             raise ValueError('evidence_basis facts require clue_title and excerpt')
         title = fact['clue_title']
         if not isinstance(title, str) or title not in by_title:
             raise ValueError('evidence_basis references an unknown clue title')
-        facts.append({'clue_id': by_title[title].id, 'excerpt': fact['excerpt']})
+        excerpt = fact['excerpt']
+        if not isinstance(excerpt, str) or not excerpt.strip():
+            raise ValueError('evidence_basis excerpt must be readable text')
+        excerpts_by_title.setdefault(title, []).append(excerpt.strip())
+    facts = []
+    for title, excerpts in excerpts_by_title.items():
+        source = by_title[title]
+        excerpt = excerpts[0]
+        if len(excerpts) > 1:
+            starts = [source.description.find(item) for item in excerpts]
+            if min(starts) < 0:
+                raise ValueError('evidence_basis excerpt is not in its input description')
+            end = max(start + len(item) for start, item in zip(starts, excerpts, strict=True))
+            excerpt = source.description[min(starts):end]
+        facts.append({'clue_id': source.id, 'excerpt': excerpt})
     return EvidenceBasis(facts=facts, reasoning=raw['reasoning'], limitations=raw['limitations'])
 
 
