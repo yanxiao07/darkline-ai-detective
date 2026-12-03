@@ -236,3 +236,13 @@ def test_content_to_text_supports_openai_content_blocks():
         {"type": "text", "text": "first"},
         {"type": "text", "text": "second"},
     ]) == "firstsecond"
+
+
+def test_system_one_model_rejected_before_chat_client_construction(monkeypatch):
+    import pytest
+    from src.agent import llm_client
+    def unexpected(**kwargs):
+        pytest.fail("must reject before creating a chat client")
+    monkeypatch.setattr(llm_client, "ChatOpenAI", unexpected)
+    with pytest.raises(ValueError, match="决策"):
+        llm_client.build_llm_from_config({"model": "decision-model", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1"})

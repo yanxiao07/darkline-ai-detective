@@ -43,13 +43,19 @@ def _is_openai_endpoint(config: Mapping[str, Any]) -> bool:
     return "api.openai.com" in normalize_base_url(str(config.get("base_url", ""))).lower()
 
 
-def _uses_fixed_sampling(config: Mapping[str, Any]) -> bool:
+class UnsupportedChatModel(ValueError):
+    """A configured endpoint/model uses a non-chat protocol."""
+
+
+def _is_direct_dashscope(config: Mapping[str, Any]) -> bool:
     endpoint = normalize_base_url(str(config.get("base_url", "")))
     host = urlsplit(endpoint).hostname or ""
-    direct_dashscope = host in {"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"}
-    direct_dashscope = direct_dashscope or host.endswith(".maas.aliyuncs.com")
+    return host in {"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"} or host.endswith(".maas.aliyuncs.com")
+
+
+def _uses_fixed_sampling(config: Mapping[str, Any]) -> bool:
     model = _model_name(config).rsplit("/", 1)[-1]
-    return direct_dashscope and model in {"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
+    return _is_direct_dashscope(config) and model in {"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
 
 
 def resolve_compatibility_mode(config: Mapping[str, Any]) -> CompatibilityMode:
@@ -102,6 +108,8 @@ def build_llm_from_config(
     max_retries: int | None = None,
 ) -> ChatOpenAI:
     """Build a ChatOpenAI-compatible model from a validated config mapping."""
+    if _model_name(config) in {"decision-model", "decision-model-preview"} and _is_direct_dashscope(config):
+        raise UnsupportedChatModel("阿里云决策模型仅支持分类和评分。案件创作与人物聊天需要文本生成模型。")
     mode = resolve_compatibility_mode(config)
     model_temperature = config.get("temperature", 0.85) if temperature is None else temperature
     if _is_reasoning_model(config) or _uses_fixed_sampling(config):

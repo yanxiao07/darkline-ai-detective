@@ -5,6 +5,7 @@ same theory flow; this module has no second evaluation path.
 """
 import asyncio
 import json
+import math
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -62,10 +63,16 @@ class InvestigationAgent:
             player_theory=theory_text,
         )
         data = _parse_json(await self._agenerate(SYSTEM_EVALUATE_THEORY, user))
+        score = data.get("score")
+        if isinstance(score, bool) or not isinstance(score, (int, float, str)):
+            raise ValueError("Missing model score")
+        score = float(score)
+        if not math.isfinite(score) or not 0 <= score <= 10:
+            raise ValueError("Invalid model score")
         return Theory(
             content=theory_text,
             ai_evaluation=data.get("evaluation", ""),
-            score=max(0.0, min(10.0, float(data.get("score", 0)))),
+            score=score,
         )
 
     async def analyze_clue(self, case: Case, clue: Clue,

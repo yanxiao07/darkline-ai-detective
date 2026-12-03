@@ -114,3 +114,24 @@ except ArchiveBusy:
     with CaseArchive(tmp_path).try_lease('case-1'):
         assert inspect() == 'busy'
     assert inspect() == 'acquired'
+
+
+def test_delete_preserves_case_with_saved_investigation(tmp_path):
+    from src.db.models import InvestigationRecord
+    from tests.test_case_publication import database
+    from tests.test_case_validator import make_case
+    case = make_case()
+
+    async def run():
+        engine, sessions, service = await database(tmp_path)
+        try:
+            async with sessions() as db:
+                await service.save_case(db, case)
+                db.add(InvestigationRecord(id="saved", case_id=case.id))
+                await db.commit()
+                with pytest.raises(ValueError, match="调查"):
+                    await service.delete_case(db, case.id)
+                assert await service.get_case(case.id)
+        finally:
+            await engine.dispose()
+    asyncio.run(run())

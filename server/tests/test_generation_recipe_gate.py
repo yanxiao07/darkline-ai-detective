@@ -59,7 +59,7 @@ def offline_generator(difficulty=Difficulty.EASY, *, broken='', retry=False, tra
         calls.append(stage)
         prompts[stage] = user
         if stage == 'skeleton':
-            return json.dumps({'title': '离线编译夹具', 'crime_type': case.crime_type.value, 'relevant_sites': sites,
+            return json.dumps({'title': '离线编译夹具', 'briefing': '请核实寄件记录。', 'crime_type': case.crime_type.value, 'relevant_sites': sites,
                                'hidden_truth': {'perpetrator': 'Lin Mei', 'motive': 'Debt', 'method': 'Forgery'}})
         if stage.startswith('characters'):
             return json.dumps([person.model_dump() for person in case.characters])
@@ -273,3 +273,30 @@ def test_hard_proof_only_reads_player_visible_source_text():
     assert 'PRIVATE_PHOTO_DIRECTION' not in prompts['clues']
     assert case.clues[0].source_metadata['image_description'] == 'PRIVATE_PHOTO_DIRECTION'
     assert calls.count('clues:sources') == 1
+
+@pytest.mark.parametrize("defect", ["briefing", "truncated", "duplicate_site"])
+def test_author_repairs_only_the_affected_stage(defect):
+    gen, calls, _ = offline_generator(Difficulty.EASY)
+    original = gen._agenerate
+    steps = []
+
+    async def reply(system, user, *, stage, max_tokens):
+        steps.append(stage)
+        raw = await original(system, user, stage=stage.removesuffix(":retry"), max_tokens=max_tokens)
+        if stage == "timeline" and defect == "truncated":
+            return "[{"
+        if stage == "skeleton" and defect in {"briefing", "duplicate_site"}:
+            row = json.loads(raw)
+            if defect == "briefing":
+                row["briefing"] = " "
+            else:
+                row["relevant_sites"].insert(0, "email")
+            return json.dumps(row)
+        return raw
+
+    gen._agenerate = reply
+    case = asyncio.run(gen.generate_case(Difficulty.EASY))
+    assert case.briefing.strip()
+    assert steps.count("site:email") == 1
+    if defect != "duplicate_site":
+        assert ("timeline:retry" if defect == "truncated" else "skeleton:retry") in steps

@@ -14,6 +14,7 @@ from src.domain.case_validator import CaseValidationError, validate_case
 from src.models.case import Case, CrimeType, Difficulty
 from src.services.generation_diagnostics import GenerationJournal
 from src.services.generation_runs import GenerationRunStore
+from src.services.case_archive import CaseArchive
 from src.agent.generation_policy import is_transient
 
 
@@ -190,8 +191,13 @@ class CaseGenerationWorkflow:
         resume: bool = False,
     ) -> GenerationState:
         with self.run_store.lease() if self.run_store else nullcontext():
-            return await self._run(difficulty=difficulty, crime_type=crime_type, db=db,
-                                   run_id=run_id, resume=resume)
+            run_id = run_id or uuid.uuid4().hex
+            if self.run_store:
+                self.run_store.path(run_id)
+            activity = CaseArchive(self.run_store.directory).lease(run_id) if self.run_store else nullcontext()
+            async with activity:
+                return await self._run(difficulty=difficulty, crime_type=crime_type, db=db,
+                                       run_id=run_id, resume=resume)
 
     async def _run(self, *, difficulty, crime_type, db, run_id, resume):
         run_id = run_id or uuid.uuid4().hex

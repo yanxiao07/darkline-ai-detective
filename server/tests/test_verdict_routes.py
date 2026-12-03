@@ -102,3 +102,15 @@ def test_archived_verdict_is_write_protected(local_case):
     db.record.phase = "case_closed"
     with pytest.raises(HTTPException) as error: submit(db, local_case, {})
     assert error.value.status_code == 409
+
+
+def test_closed_review_separates_matched_and_extra_evidence(local_case):
+    evidence = {"identity": ["tut_clue_03", "tut_clue_04"], "opportunity": ["tut_clue_09"],
+                "result": ["tut_clue_10"]}
+    db = database(*(clue.id for clue in local_case.clues))
+    result = submit(db, local_case, evidence)
+    assert result["case_solved"]
+    saved = json.loads(db.record.theories_json)[0]
+    assert saved["claim_evidence"] == evidence
+    identity = next(item for item in saved["claim_feedback"] if item["id"] == "identity")
+    assert identity["matched_sets"] == [["tut_clue_03"]]

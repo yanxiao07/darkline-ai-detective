@@ -47,7 +47,7 @@ export interface Theory {
   verdict_mode?: 'local' | 'model' | null;
   suspect_id?: string | null;
   claim_evidence?: Record<string, string[]> | null;
-  claim_feedback?: Array<{ id: string; title: string; satisfied: boolean }>;
+  claim_feedback?: Array<{ id: string; title: string; satisfied: boolean; matched_sets?: string[][] | null }>;
 }
 
 export interface VerdictSubmission {

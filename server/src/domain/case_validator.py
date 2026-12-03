@@ -29,6 +29,11 @@ def validate_case(case: Case, *, generated: bool = False) -> list[str]:
     clue_ids = {clue.id for clue in case.clues}
     site_types = {site.site_type for site in case.sites}
 
+    if generated and not case.briefing.strip():
+        issues.append("generated case requires a public briefing")
+    if generated and len(site_types) != len(case.sites):
+        issues.append("generated site types must be unique")
+
     # 数量底线：低于目标难度的 60% 视为 LLM 输出退化（如只生成 1 条线索），
     # 这样的案件无法支撑"多线索交叉推理"的核心玩法，直接拒绝发布。
     min_clues = {"easy": 6, "medium": 10, "hard": 13}

@@ -313,3 +313,16 @@ def test_recording_a_source_returns_its_time_facts_immediately(monkeypatch):
     monkeypatch.setattr(cases_route.case_service, "get_case", load_case)
     result = asyncio.run(investigations.discover_clue("inv-1", "clue-1", FakeDb(make_record()), analyze=False))
     assert [event["id"] for event in result["timeline"]] == ["known-1"]
+
+
+def test_resume_reuses_saved_inputs_and_run_id(monkeypatch):
+    from types import SimpleNamespace
+    rid = "b" * 32
+    store = SimpleNamespace(read=lambda key: {"request": {"difficulty": "hard", "crime_type": "fraud"}})
+    monkeypatch.setattr(cases_route, "build_generation_run_store", lambda: store)
+    workflow = StubWorkflow({"stage": GenerationStage.FAILED})
+    monkeypatch.setattr(cases_route, "build_case_generation_workflow", lambda: workflow)
+    with pytest.raises(HTTPException):
+        asyncio.run(cases_route.resume_generation(rid, None))
+    assert workflow.calls == [{"difficulty": Difficulty.HARD, "crime_type": CrimeType.FRAUD,
+                               "db": None, "run_id": rid, "resume": True}]

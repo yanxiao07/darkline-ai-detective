@@ -16,10 +16,13 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.services.generation_diagnostics import public_failure_code
 
+from src.seed_manifest import FIXED_CASE_IDS
+from src.services.case_archive import CaseArchive, ArchiveBusy
 from src.db.engine import get_db
 from src.domain.player_visibility import player_case, player_character, player_image_generation
 from src.services.case_service import case_service
 from src.services.investigation_service import investigation_service
+from src.agent.llm_client import UnsupportedChatModel
 from src.agent.case_generator import CaseGenerator
 from src.agent.case_generation_workflow import CaseGenerationWorkflow, GenerationStage
 from src.models.case import Case, Difficulty
@@ -88,11 +91,28 @@ async def generate_case(req: GenerateCaseRequest, db: AsyncSession = Depends(get
 
     返回案件 ID 和基本信息，前端重定向到调查页面。
     """
-    workflow = build_case_generation_workflow()
+    return await _execute_generation(req, db)
+
+
+@router.post('/generation-runs/{run_id}/resume')
+async def resume_generation(run_id: str, db: AsyncSession = Depends(get_db)):
+    store = build_generation_run_store()
     try:
-        state = await workflow.run(difficulty=req.difficulty, crime_type=req.crime_type, db=db)
+        request = store.read(run_id)['request']
+    except (GenerationRunConflict, FileNotFoundError):
+        raise HTTPException(404, '找不到生成记录') from None
+    return await _execute_generation(GenerateCaseRequest(**request, run_id=run_id), db, resume=True)
+
+
+async def _execute_generation(req: GenerateCaseRequest, db: AsyncSession, *, resume: bool = False):
+    try:
+        workflow = build_case_generation_workflow()
+        options = {"run_id": req.run_id, "resume": resume} if req.run_id else {}
+        state = await workflow.run(difficulty=req.difficulty, crime_type=req.crime_type, db=db, **options)
+    except UnsupportedChatModel as exc:
+        raise HTTPException(422, str(exc)) from exc
     except GenerationRunConflict:
-        raise HTTPException(status_code=409, detail='已有案件正在生成，请等待当前任务结束。') from None
+        raise HTTPException(status_code=409, detail='生成任务正在执行，或此记录无法用于本次操作。') from None
     except OSError:
         raise HTTPException(status_code=503, detail='无法保存生成运行记录，请检查本地数据目录。') from None
     if state.get("stage") != GenerationStage.COMPLETED or not state.get("case"):
@@ -132,7 +152,15 @@ async def generate_case(req: GenerateCaseRequest, db: AsyncSession = Depends(get
 async def get_generation_run_status(run_id: str):
     """Read-only progress and cost summary. Author artifacts remain private."""
     try:
-        return build_generation_run_store().summary(run_id)
+        store = build_generation_run_store()
+        summary = store.summary(run_id)
+        if summary['status'] == 'running':
+            try:
+                with CaseArchive(store.directory).try_lease(run_id):
+                    pass
+            except ArchiveBusy:
+                summary['writer_active'] = True
+        return summary
     except (GenerationRunConflict, FileNotFoundError):
         raise HTTPException(status_code=404, detail='Generation run not found') from None
     except (OSError, ValueError, KeyError):
@@ -176,10 +204,13 @@ async def get_case(case_id: CaseId, investigation_id: str | None = None,
 @router.delete("/{case_id}")
 async def delete_case(case_id: CaseId, db: AsyncSession = Depends(get_db)):
     """删除案件（JSON 文件 + 数据库记录）。教程案件不可删除。"""
-    if case_id == "tutorial_001":
-        raise HTTPException(status_code=403, detail="教程案件不可删除")
+    if case_id in ("tutorial_001", *FIXED_CASE_IDS):
+        raise HTTPException(status_code=403, detail="内置案件不可删除")
+    try:
+        success = await case_service.delete_case(db, case_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     await image_jobs.cancel(str(case_service.archive.path(case_id).resolve()))
-    success = await case_service.delete_case(db, case_id)
     if not success:
         raise HTTPException(status_code=404, detail="Case not found")
     return {"success": True}
@@ -193,11 +224,12 @@ async def start_investigation(case_id: CaseId, db: AsyncSession = Depends(get_db
     创建一个新的 InvestigationProgress 记录，
     返回调查 ID 和案件的基本信息供前端初始化。
     """
-    case = await case_service.get_case(case_id)
-    if not case:
-        raise HTTPException(status_code=404, detail="Case not found")
+    async with case_service.archive.lease(case_id):
+        case = await case_service.get_case(case_id)
+        if not case:
+            raise HTTPException(status_code=404, detail="Case not found")
 
-    inv = await investigation_service.create(db, case_id, case.title, len(case.clues))
+        inv = await investigation_service.create(db, case_id, case.title, len(case.clues))
     return {
         "investigation_id": inv.id,
         "case_id": case.id,

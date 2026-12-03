@@ -55,3 +55,29 @@ def test_independent_sessions_preserve_clues_and_the_closed_archive(tmp_path, cl
         finally:
             await engine.dispose()
     asyncio.run(scenario())
+
+
+def test_concurrent_notes_and_visits_survive_reload(tmp_path):
+    from src.models.investigation import PlayerNote
+    async def run():
+        engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path.as_posix()}/notes.db")
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        service = InvestigationService()
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with sessions() as db:
+                db.add(InvestigationRecord(id="i", case_id="c", phase="exploration"))
+                await db.commit()
+            async def edit(title, site):
+                async with sessions() as db:
+                    await service.add_note(db, "i", PlayerNote(title=title, content=title))
+                    await service.add_visited_site(db, "i", site)
+            await asyncio.gather(edit("one", "email"), edit("two", "news"))
+            async with sessions() as db:
+                row = await service.get_record(db, "i")
+                assert {n["title"] for n in json.loads(row.notes_json)} == {"one", "two"}
+                assert set(json.loads(row.visited_sites)) == {"email", "news"}
+        finally:
+            await engine.dispose()
+    asyncio.run(run())

@@ -27,6 +27,7 @@ class ClaimFeedback(BaseModel):
     id: str
     title: str
     satisfied: bool
+    matched_sets: list[list[str]] | None = None
 
 
 class Theory(BaseModel):

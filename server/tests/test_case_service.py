@@ -50,6 +50,9 @@ def test_save_and_delete_keep_case_memory_in_sync(tmp_path):
             return object()
 
     class FakeDb:
+        async def scalar(self, statement):
+            return None
+
         async def get(self, *args, **kwargs):
             return None
 

@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from src.config import settings
-from src.db.models import CaseRecord
+from src.db.models import CaseRecord, InvestigationRecord
 from src.models.case import Case, CaseListItem
 from src.domain.case_validator import validate_case
 from src.services.case_memory_service import CaseMemoryService
@@ -225,6 +225,10 @@ class CaseService:
             return await self._delete_case_locked(db, case_id)
 
     async def _delete_case_locked(self, db: AsyncSession, case_id: str) -> bool:
+        saved = await db.scalar(select(InvestigationRecord.id).where(
+            InvestigationRecord.case_id == case_id).limit(1))
+        if saved is not None:
+            raise ValueError("案卷已有调查记录，为保留调查历史无法删除。")
         path = self._case_path(case_id)
         result = await db.execute(
             select(CaseRecord).where(CaseRecord.id == case_id)

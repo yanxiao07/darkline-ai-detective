@@ -113,3 +113,14 @@ def test_a_legacy_closed_theory_without_verdict_fields_remains_readable_and_unch
     assert projected["verdict"] == {"mode": "model", "claims": []}
     assert record.theories_json == original_theories
     assert record.outcome_json is None
+
+
+@pytest.mark.parametrize("score", ["NaN", "inf", -1, 11, None, True])
+def test_legacy_verdict_rejects_invalid_model_score(score):
+    from src.agent.investigation_agent import InvestigationAgent
+    agent = InvestigationAgent.__new__(InvestigationAgent)
+    async def reply(*args):
+        return json.dumps({"score": score})
+    agent._agenerate = reply
+    with pytest.raises(ValueError):
+        asyncio.run(agent.evaluate_theory(make_case(), "旧案推理", []))

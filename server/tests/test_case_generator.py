@@ -30,7 +30,7 @@ def test_generation_keeps_inference_out_of_site_prompts_and_archive_fallback():
 
     async def generate(system, user, *, max_tokens=None, stage=""):
         if stage == "skeleton":
-            return json.dumps({"title": "测试档案", "relevant_sites": ["email", "bank", "police_db"],
+            return json.dumps({"title": "测试档案", "briefing": "请核实寄件记录。", "relevant_sites": ["email", "bank", "police_db"],
                                "hidden_truth": {"perpetrator": "Lin Mei", "motive": "Debt", "method": "Forgery"}})
         if stage == "characters":
             return json.dumps([person.model_dump() for person in fixture.characters])

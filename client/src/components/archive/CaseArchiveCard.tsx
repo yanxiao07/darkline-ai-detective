@@ -49,7 +49,7 @@ export function CaseArchiveCard({ item, index, active, score, crimeLabel, diffic
         </span>
         <span className="archive-record-arrow"><Icons.arrowLeft size={16} /></span>
       </button>
-      {item.id !== 'tutorial_001' && (
+      {item.id !== 'tutorial_001' && item.id !== 'short_001' && (
         <button className="archive-record-delete" type="button" onClick={onDelete} aria-label={`删除案件 ${item.title}`} title="删除案件">
           <Icons.trash size={14} />
         </button>

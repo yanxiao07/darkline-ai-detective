@@ -12,7 +12,6 @@ from src.domain.player_visibility import player_clue, player_timeline
 from src.domain.case_validator import CaseValidationError, validate_case
 from src.domain.character_availability import contact_unavailable_reason
 from src.domain.verdict import evaluate_verdict
-from src.domain.investigation_hints import investigation_hint
 from src.db.engine import get_db
 from src.models.investigation import InvestigationPhase
 from src.models.case import DeductionRelation
@@ -154,10 +153,13 @@ async def submit_theory(inv_id: str, req: SubmitTheoryRequest,
     else:
         if req.suspect_id is not None or req.claim_evidence is not None:
             raise HTTPException(status_code=409, detail="这份旧案使用文本评估，请提交推理叙述。")
-        theory = await InvestigationAgent().evaluate_theory(
-            case, req.content,
-            [clue for clue in case.clues if clue.id in inv.discovered_clue_ids],
-        )
+        try:
+            theory = await InvestigationAgent().evaluate_theory(
+                case, req.content,
+                [clue for clue in case.clues if clue.id in inv.discovered_clue_ids],
+            )
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(502, "评分格式无效，请重新提交推理。") from exc
         case_solved = theory.score is not None and theory.score >= 7
         theory.case_solved = case_solved
         theory.verdict_mode = "model"
@@ -178,8 +180,12 @@ async def request_hint(inv_id: str, req: HintRequest,
     case = await case_service.get_case(inv.case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
-    hint = investigation_hint(case, inv.discovered_clue_ids, inv.hint_count, req.area)
-    count = await investigation_service.add_hint(db, inv_id, hint)
+    try:
+        hint, count = await investigation_service.add_hint(db, inv_id, case, req.area)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return {"hint": hint, "hints_used": count}
 
 

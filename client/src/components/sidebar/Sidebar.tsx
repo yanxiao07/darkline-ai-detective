@@ -258,7 +258,10 @@ function TimelineList({ caseData }: { caseData: Case }) {
 }
 
 function TheoryHistory() {
-  const { theories } = useInvestigationStore()
+  const { theories, phase, caseData, discoveredClueIds, totalClues } = useInvestigationStore()
+  const { showClueDiscovery } = useUIStore()
+  const recorded = new Map(caseData?.clues.filter(clue => discoveredClueIds.includes(clue.id)).map(clue => [clue.id, clue]))
+
 
   if (theories.length === 0) {
     return (
@@ -281,6 +284,30 @@ function TheoryHistory() {
           </div>
           <div className="dt-theory-content">{t.content}</div>
           {t.ai_evaluation && <div className="dt-theory-eval">{t.ai_evaluation}</div>}
+          {phase === 'case_closed' && t.case_solved && t.claim_evidence && (
+            <section aria-label="结案依据">
+              <p>结案时提交的举证 · 已记录 {discoveredClueIds.length}/{totalClues} 条线索</p>
+              {Object.entries(t.claim_evidence).map(([claimId, ids]) => (
+                <div key={claimId}>
+                  <strong>{t.claim_feedback?.find(item => item.id === claimId)?.title
+                    ?? caseData?.verdict?.claims.find(item => item.id === claimId)?.title ?? claimId}</strong>
+                  {t.claim_feedback?.find(item => item.id === claimId)?.matched_sets?.map((group, index) =>
+                    <p key={index}>满足主张的组合：{group.map(id => recorded.get(id)?.title ?? '缺失记录').join('、')}</p>
+                  )}
+                  <small>提交的证据</small>
+                  {ids.map(id => {
+                    const clue = recorded.get(id)
+                    if (!clue) return <p key={id}>此证据的记录已缺失</p>
+                    const chain = caseData?.deductions?.find(item => item.result_clue_id === id)
+                    return <div key={id}>
+                      <button type="button" className="wb-button" onClick={() => showClueDiscovery(clue, clue.analysis)}>{clue.title}</button>
+                      {chain && <p>推理来源：{chain.requires.map(key => recorded.get(key)?.title ?? '缺失记录').join('、')}</p>}
+                    </div>
+                  })}
+                </div>
+              ))}
+            </section>
+          )}
           {t.submitted_at && (
             <div className="dt-sidebar-meta">
               <Icons.clock size={12} />

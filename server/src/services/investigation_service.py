@@ -21,7 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from src.db.models import InvestigationRecord
-from src.models.case import SiteType
+from src.domain.investigation_hints import investigation_hint
+from src.models.case import Case, SiteType
 from src.models.investigation import (
     InvestigationProgress, InvestigationPhase, InvestigationListItem,
     PlayerNote, Theory, CaseOutcome,
@@ -202,14 +203,15 @@ class InvestigationService:
 
     async def add_visited_site(self, db: AsyncSession, inv_id: str, site_id: str):
         """记录已访问的网站类型"""
-        record = await self.get_record(db, inv_id)
-        if not record:
-            return
-        sites = self._load_json_list(record.visited_sites)
-        if site_id not in sites:
-            sites.append(site_id)
-            record.visited_sites = self._dump_json(sites)
-            await db.commit()
+        async with _mutation_lock(inv_id):
+            record = await self.get_record(db, inv_id)
+            if not record:
+                return
+            sites = self._load_json_list(record.visited_sites)
+            if site_id not in sites:
+                sites.append(site_id)
+                record.visited_sites = self._dump_json(sites)
+                await db.commit()
 
     async def save_workspace(self, db: AsyncSession, inv_id: str, *,
                              open_site_types: list[str] | None = None,
@@ -242,43 +244,46 @@ class InvestigationService:
 
     # ── 笔记管理 ──
     async def add_note(self, db: AsyncSession, inv_id: str, note: PlayerNote) -> PlayerNote:
-        record = await self.get_record(db, inv_id)
-        if not record:
+        async with _mutation_lock(inv_id):
+            record = await self.get_record(db, inv_id)
+            if not record:
+                return note
+            notes = [PlayerNote(**n) for n in self._load_json_list(record.notes_json)]
+            notes.append(note)
+            record.notes_json = self._dump_json([n.model_dump() for n in notes])
+            await db.commit()
             return note
-        notes = [PlayerNote(**n) for n in self._load_json_list(record.notes_json)]
-        notes.append(note)
-        record.notes_json = self._dump_json([n.model_dump() for n in notes])
-        await db.commit()
-        return note
 
     async def update_note(self, db: AsyncSession, inv_id: str, note_id: str,
                           updates: dict) -> PlayerNote | None:
-        record = await self.get_record(db, inv_id)
-        if not record:
+        async with _mutation_lock(inv_id):
+            record = await self.get_record(db, inv_id)
+            if not record:
+                return None
+            notes = [PlayerNote(**n) for n in self._load_json_list(record.notes_json)]
+            for i, n in enumerate(notes):
+                if n.id == note_id:
+                    for k, v in updates.items():
+                        if v is not None:
+                            setattr(notes[i], k, v)
+                    notes[i].updated_at = datetime.now().isoformat()
+                    record.notes_json = self._dump_json([n.model_dump() for n in notes])
+                    await db.commit()
+                    return notes[i]
             return None
-        notes = [PlayerNote(**n) for n in self._load_json_list(record.notes_json)]
-        for i, n in enumerate(notes):
-            if n.id == note_id:
-                for k, v in updates.items():
-                    if v is not None:
-                        setattr(notes[i], k, v)
-                notes[i].updated_at = datetime.now().isoformat()
-                record.notes_json = self._dump_json([n.model_dump() for n in notes])
-                await db.commit()
-                return notes[i]
-        return None
 
     async def delete_note(self, db: AsyncSession, inv_id: str, note_id: str) -> bool:
-        record = await self.get_record(db, inv_id)
-        if not record:
-            return False
-        notes = [PlayerNote(**n) for n in self._load_json_list(record.notes_json)]
-        filtered = [n for n in notes if n.id != note_id]
-        if len(filtered) == len(notes):
-            return False
-        record.notes_json = self._dump_json([n.model_dump() for n in filtered])
-        await db.commit()
-        return True
+        async with _mutation_lock(inv_id):
+            record = await self.get_record(db, inv_id)
+            if not record:
+                return False
+            notes = [PlayerNote(**n) for n in self._load_json_list(record.notes_json)]
+            filtered = [n for n in notes if n.id != note_id]
+            if len(filtered) == len(notes):
+                return False
+            record.notes_json = self._dump_json([n.model_dump() for n in filtered])
+            await db.commit()
+            return True
 
     # ── 推理管理 ──
     async def add_theory(self, db: AsyncSession, inv_id: str, theory: Theory) -> Theory:
@@ -337,16 +342,19 @@ class InvestigationService:
                 record.phase = InvestigationPhase.THEORY_BUILDING.value
             await db.commit()
 
-    async def add_hint(self, db: AsyncSession, inv_id: str, hint_text: str) -> int:
-        record = await self.get_record(db, inv_id)
-        if not record:
-            return 0
-        record.hint_count = (record.hint_count or 0) + 1
-        hints = self._load_json_list(record.hints_used)
-        hints.append(hint_text)
-        record.hints_used = self._dump_json(hints)
-        await db.commit()
-        return record.hint_count
+    async def add_hint(self, db: AsyncSession, inv_id: str, case: Case, area: str | None):
+        async with _mutation_lock(inv_id):
+            record = await self.get_record(db, inv_id)
+            if not record:
+                raise ValueError("Investigation not found")
+            if record.phase == InvestigationPhase.CASE_CLOSED.value:
+                raise RuntimeError("Investigation already closed")
+            count = record.hint_count or 0
+            hint = investigation_hint(case, self._load_json_list(record.discovered_clue_ids), count, area)
+            record.hint_count = count + 1
+            record.hints_used = self._dump_json([*self._load_json_list(record.hints_used), hint])
+            await db.commit()
+            return hint, record.hint_count
 
     async def list_investigations(self, db: AsyncSession) -> list[InvestigationListItem]:
         """列出所有调查记录（按开始时间倒序）"""

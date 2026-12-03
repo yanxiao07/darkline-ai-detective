@@ -353,7 +353,13 @@ class CaseGenerator:
         for attempt in range(2):
             raw = await self._agenerate(system, user + self._identity_instruction() + feedback,
                 stage=stage if not attempt else stage + ':retry', max_tokens=max_tokens)
-            payload = _parse_json_response(raw)
+            try:
+                payload = _parse_json_response(raw)
+            except ModelJSONError:
+                if attempt or stage.startswith('site:'):
+                    raise
+                feedback = '\n上次输出不是完整 JSON，请完整重写本阶段。'
+                continue
             try:
                 self._check_identity(payload)
                 return compile_payload(payload) if compile_payload else payload
@@ -477,20 +483,19 @@ class CaseGenerator:
             difficulty=diff_value, crime_type=ct,
             complexity_instruction=complexity_instruction,
         ) + avoid_hint
+        def compile_skeleton(payload):
+            if isinstance(payload, list) and len(payload) == 1:
+                payload = payload[0]
+            if not isinstance(payload, dict) or not isinstance(payload.get('briefing'), str) or not payload['briefing'].strip():
+                raise CaseValidationError(['skeleton.briefing requires a public opening brief'])
+            return payload
+
         skel = await self._independent_draft(
             system_skel,
             user_skel,
             max_tokens=self._stage_budget("skeleton", difficulty),
-            stage="skeleton",
+            stage="skeleton", compile_payload=compile_skeleton,
         )
-        if isinstance(skel, list):
-            skel = skel[0]
-        if not isinstance(skel, dict):
-            import logging
-            logging.getLogger("case_generator").error(
-                f"Parsed skeleton is not a dict: type={type(skel)}, value={str(skel)[:300]}"
-            )
-            raise ValueError(f"Expected dict from skeleton parse, got {type(skel).__name__}")
         crime_type = self._resolve_crime_type(skel.get('crime_type'), crime_type)
 
         # 骨架的虚拟时间决定历史事件是否已发生。日期不明确时服务会保守地返回空列表。
@@ -602,7 +607,7 @@ class CaseGenerator:
         ])
         # 过滤非法值（LLM 可能生成不是有效 SiteType 的字符串）
         valid_site_types = {"email", "chat", "social", "news", "police_db", "bank"}
-        relevant_sites = [s for s in relevant_sites if s in valid_site_types]
+        relevant_sites = list(dict.fromkeys(s for s in relevant_sites if isinstance(s, str) and s in valid_site_types))
 
         # 按难度强制最小/最大网站数（来自 diff_config）
         site_count_min = cfg.get("min_sites", 4)

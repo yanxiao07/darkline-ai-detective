@@ -21,6 +21,10 @@ def evaluate_verdict(case: Case, content: str, suspect_id: str,
                     if case.solution.perpetrator in {candidate.id, candidate.name}]
     identity_correct = perpetrators == [person.id]
     solved = identity_correct and all(item.satisfied for item in feedback)
+    if solved:
+        for claim, item in zip(claims, feedback, strict=True):
+            selected = set(evidence[claim.id])
+            item.matched_sets = [group for group in claim.evidence_sets if set(group) <= selected]
     satisfied = sum(item.satisfied for item in feedback)
     # Incomplete evidence must not turn scores into a name-guessing oracle.
     score = 10 if solved else round(6 * satisfied / len(claims), 1)

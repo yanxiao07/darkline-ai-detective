@@ -221,3 +221,19 @@ def test_resume_checks_names_published_since_the_checkpoint_without_paying_for_m
     assert result['stage'] == GenerationStage.FAILED
     assert 'historical character name' in result['error']
     assert calls == []
+
+
+def test_progress_identifies_only_the_active_run(tmp_path, monkeypatch):
+    from src.routes import cases
+    from src.services.case_archive import CaseArchive
+    store = GenerationRunStore(tmp_path, recipe="fixture", provider="fixture")
+    monkeypatch.setattr(cases, "build_generation_run_store", lambda: store)
+    old, active = "a" * 32, "b" * 32
+    for key in (old, active):
+        store.open(key, difficulty=Difficulty.EASY, crime_type=None, resume=False)
+    async def inspect():
+        with store.lease():
+            async with CaseArchive(store.directory).lease(active):
+                assert (await cases.get_generation_run_status(active))["writer_active"]
+                assert not (await cases.get_generation_run_status(old))["writer_active"]
+    asyncio.run(inspect())

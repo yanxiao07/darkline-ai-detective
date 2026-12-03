@@ -54,6 +54,14 @@ function apiErrorText(raw: string, status: number): string {
  * @param options fetch 选项
  * @returns 解析后的 JSON 响应
  */
+export class ApiError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${url}`, {
     ...options,
@@ -61,9 +69,19 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(apiErrorText(err, res.status));
+    throw new ApiError(res.status, apiErrorText(err, res.status));
   }
   return res.json();
+}
+
+export interface GenerationStatus {
+  status: 'running' | 'completed' | 'failed' | 'cancelled'
+  writer_active: boolean
+  resumable: boolean
+  completed_stages: string[]
+  step: string | null
+  case_id: string | null
+  usage: { known_total_tokens: number; unknown_usage_calls: number }
 }
 
 export const api = {
@@ -81,13 +99,15 @@ export const api = {
   listCases: () => request<{ cases: CaseListItem[] }>('/cases'),
 
   /** 大厅：生成新案件（调用 AI 流水线） */
-  generateCase: (difficulty: string, crimeType?: string) =>
+  generationStatus: (id: string) => request<GenerationStatus>(`/cases/generation-runs/${id}`),
+  resumeGeneration: (id: string) => request<{ case_id: string }>(`/cases/generation-runs/${id}/resume`, { method: "POST" }),
+  generateCase: (difficulty: string, crimeType?: string, runId?: string) =>
     request<{
       case_id: string; title: string; difficulty: string;
       crime_type: string; clue_count: number; briefing: string;
     }>('/cases', {
       method: 'POST',
-      body: JSON.stringify({ difficulty, crime_type: crimeType || null }),
+      body: JSON.stringify({ difficulty, crime_type: crimeType || null, run_id: runId }),
     }),
 
   /** 获取当前调查可见的数据；未知分析和作者事实不会下发。 */

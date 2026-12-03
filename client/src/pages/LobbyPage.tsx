@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ApiError, type GenerationStatus } from '../services/api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArchiveInspector } from '../components/archive/ArchiveInspector'
 import { ArchiveSidebar } from '../components/archive/ArchiveSidebar'
@@ -45,7 +46,12 @@ const CRIME_TYPE_OPTIONS: Array<{ value: CrimeType; note: string }> = [
   { value: 'murder', note: '死亡真相与作案闭环' },
 ]
 
-const GENERATION_STEPS = ['建立调查框架', '编排人物与时间线', '埋入可发现线索', '整理虚拟网站']
+const RUN_KEY = 'darkline.generationRun'
+const STEP_NAMES: Record<string, string> = {
+  skeleton: '案件骨架', characters: '人物', timeline: '时间线', clues: '证据与推理',
+  sites: '站点', site: '站点', validate: '剧情审核', review: '剧情审核',
+  assemble: '组装案卷', title: '案名', case_validation: '发布校验', publication: '写入案卷',
+}
 
 const PAGE_SIZE = 8
 
@@ -65,12 +71,16 @@ export default function LobbyPage() {
   const [cases, setCases] = useState<CaseListItem[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [generating, setGenerating] = useState(false)
-  const [generationPhase, setGenerationPhase] = useState(0)
+  const [runId, setRunId] = useState(() => sessionStorage.getItem(RUN_KEY))
+  const [status, setStatus] = useState<GenerationStatus | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [disconnected, setDisconnected] = useState(false)
+  const activePost = useRef<string | null>(null)
+  const generating = submitting || (!!runId && (disconnected || !status || (status.status === 'running' && status.writer_active)))
   const [difficulty, setDifficulty] = useState('medium')
   const [crimeType, setCrimeType] = useState<CrimeType>('theft')
   const [error, setError] = useState('')
-  const [createOpen, setCreateOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(Boolean(runId))
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [muted, setMuted] = useState(getMuted())
   const [query, setQuery] = useState('')
@@ -97,12 +107,37 @@ export default function LobbyPage() {
   }, [loadCases])
 
   useEffect(() => {
-    if (!generating) return
-    const phaseTimer = window.setInterval(() => {
-      setGenerationPhase(previous => Math.min(previous + 1, GENERATION_STEPS.length - 1))
-    }, 1400)
-    return () => window.clearInterval(phaseTimer)
-  }, [generating])
+    if (!runId) return
+    let stopped = false
+    let timer: number
+    const poll = async () => {
+      try {
+        const current = await api.generationStatus(runId)
+        if (stopped) return
+        setStatus(current)
+        setDisconnected(false)
+        if (current.status === 'completed' && current.case_id && !activePost.current) {
+          sessionStorage.removeItem(RUN_KEY)
+          navigate(`/case/${current.case_id}`)
+          return
+        }
+        if (current.status !== 'running' && !activePost.current) return
+      } catch (reason) {
+        if (!stopped && !activePost.current) {
+          if (reason instanceof ApiError && reason.status === 404) {
+            sessionStorage.removeItem(RUN_KEY)
+            setRunId(null)
+            setStatus(null)
+            return
+          }
+          setDisconnected(true)
+        }
+      }
+      if (!stopped) timer = window.setTimeout(poll, 2000)
+    }
+    void poll()
+    return () => { stopped = true; window.clearTimeout(timer) }
+  }, [runId, navigate, submitting])
 
   const totals = useMemo(() => {
     const clueCount = cases.reduce((sum, item) => sum + item.clue_count, 0)
@@ -125,18 +160,27 @@ export default function LobbyPage() {
   const safePage = Math.min(page, pageCount)
   const pageCases = filteredCases.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
-  const handleGenerate = async () => {
-    setGenerating(true)
-    setGenerationPhase(0)
+  const handleGenerate = async (resume = false) => {
+    if (activePost.current) return
+    const id = resume && runId ? runId : Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+    activePost.current = id
+    sessionStorage.setItem(RUN_KEY, id)
+    setRunId(id)
+    setStatus(null)
+    setSubmitting(true)
+    setDisconnected(false)
     setError('')
     try {
       playUiSound('submit')
-      const result = await api.generateCase(difficulty, crimeType)
+      const result = resume ? await api.resumeGeneration(id) : await api.generateCase(difficulty, crimeType, id)
+      sessionStorage.removeItem(RUN_KEY)
       navigate(`/case/${result.case_id}`)
     } catch (generateError: unknown) {
+      setDisconnected(true)
       setError(readableError(generateError))
     } finally {
-      setGenerating(false)
+      activePost.current = null
+      setSubmitting(false)
     }
   }
 
@@ -334,11 +378,12 @@ export default function LobbyPage() {
                   ))}
                 </div>
               </div>
-              {generating && (
-                <div className="archive-generation-status" aria-live="polite" aria-busy="true">
-                  <div className="archive-generation-heading"><span>案卷编排中</span><b>{generationPhase + 1} / {GENERATION_STEPS.length}</b></div>
-                  <div className="archive-generation-track"><i style={{ width: `${((generationPhase + 1) / GENERATION_STEPS.length) * 100}%` }} /></div>
-                  <ol>{GENERATION_STEPS.map((step, index) => <li className={index <= generationPhase ? 'is-done' : ''} key={step}><span>{index < generationPhase ? <Icons.check size={12} /> : index === generationPhase ? <i /> : <b>{index + 1}</b>}</span>{step}</li>)}</ol>
+              {runId && (
+                <div className="archive-generation-status" aria-live="polite" aria-busy={generating}>
+                  <div>{disconnected ? '等待重新连接生成记录…' : status ? `${STEP_NAMES[status.step?.split(':')[0] ?? ''] ?? '生成任务'} · 已完成 ${status.completed_stages.length}/7 个作者阶段` : '等候运行记录'}</div>
+                  {status && <small>已知用量 {status.usage.known_total_tokens} token · 未知用量 {status.usage.unknown_usage_calls} 次</small>}
+                  {status && !generating && <p>{status.resumable ? '运行已暂停，可从已保存的阶段继续。' : '运行已结束。'}</p>}
+                  {status?.resumable && !generating && <button type="button" onClick={() => void handleGenerate(true)}>继续此任务（可能产生费用）</button>}
                 </div>
               )}
               {error && <div className="archive-error" role="alert"><Icons.warning size={15} />{error}</div>}
