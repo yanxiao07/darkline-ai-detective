@@ -16,7 +16,7 @@
 <p align="center">
   <a href="#从源码运行">从源码运行</a>
   ·
-  <a href="https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3">下载 v0.2.3</a>
+  <a href="https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.4">下载 v0.2.4</a>
   ·
   <a href="#常见问题">常见问题</a>
   ·
@@ -25,7 +25,7 @@
 
 ![暗线档案大厅](docs/screenshots/01-archive.png)
 
-> `main` 是暗线的单机开发主线。本轮新增玩法请从源码体验，可下载的 Windows 和 Linux 安装包仍为早期源码快照 `v0.2.3`。见 [v0.2.3 发布页](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3)。
+> v0.2.4 提供 Windows 和 Linux x86_64 可玩包。教程和固定短案支持离线游玩。新案生成及自由对话需要兼容的文本模型。 [下载与发行说明](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.4)
 
 教程和固定短案《慢了十分钟的出库单》支持离线调查与举证结案。玩家可以在分层线索目录中查阅原文，跨层选择两至三条证据进行联想，也可以在人物对话中带着已有证据追问。见[固定短案](docs/specs/fixed-short-case.md)与[分层证据玩法](docs/specs/layered-evidence-gameplay.md)。
 
@@ -162,14 +162,20 @@
 
 ![模型用量构成](docs/screenshots/12-model-usage.png)
 
+## v0.2.4 更新
+
+- 大厅显示真实生成阶段和已知用量。刷新后可重新接入同一次运行，恢复时复用已保存的阶段。
+- 困难案先保存来源原文，再生成联想、追问和结案依据。空简报在骨架阶段拦截，时间线截断时允许局部重写。
+- 调查存档保留笔记与访问记录，已有调查的案卷受到删除保护。结案复盘可回看实际提交的证据和命中的组合。
+
 ## 快速开始
 
 首次体验教程可以使用已有安装包。要体验本轮新增玩法或继续开发，请直接跳到[从源码运行](#从源码运行)。
 
 ### 下载 Windows 版
 
-1. 打开 [v0.2.3 发布页](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.3)。
-2. 下载 `Darkline-Windows-v0.2.3.zip`。
+1. 打开 [v0.2.4 发布页](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.4)。
+2. 下载 `Darkline-Windows-v0.2.4.zip`。
 3. 将 ZIP 解压到一个有写入权限的目录。
 4. 双击解压目录中的 `Darkline.exe`。
 
@@ -179,7 +185,7 @@
 
 ### Linux 单机实例
 
-Linux 上可使用已有的 `v0.2.3` 前后端一体包运行个人实例。同一个服务实例共享存档和设置，适合通过本机或 SSH 隧道访问。见 [Linux 启动说明](docs/linux-release.md)。
+Linux 上可使用 `v0.2.4` 前后端一体包运行个人实例。同一个服务实例共享存档和设置，适合通过本机或 SSH 隧道访问。见 [Linux 启动说明](docs/linux-release.md)。
 
 ### 从源码运行
 
@@ -371,17 +377,17 @@ Pydantic 数据校验 + 案件业务规则校验
 在 Windows 开发机上完成源码安装后执行：
 
 ```powershell
-.\scripts\build-windows-release.ps1 -Version 0.2.3
+.\scripts\build-windows-release.ps1 -Version 0.2.4
 ```
 
 脚本会：
 
 1. 构建 React 前端。
 2. 安装发布所需的 Python 依赖和 PyInstaller。
-3. 将前端、后端和教程案件打包成目录型 `Darkline.exe`。
-4. 输出 `release/Darkline-Windows-v0.2.3.zip`。
+3. 将前端、后端、教程与固定短案打包成目录型 `Darkline.exe`。
+4. 输出 `release/Darkline-Windows-v0.2.4.zip`。
 
-发布包只包含程序依赖、前端静态资源和教程案件，不包含：
+发布包只包含程序依赖、前端静态资源、教程与固定短案，不包含：
 
 - `.env` 和真实 API Key
 - `settings.json`

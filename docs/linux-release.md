@@ -6,12 +6,12 @@
 
 ## 上传与启动
 
-将 `.tar.gz` 和 `.sha256` 文件上传到服务器同一目录，执行：
+从 [v0.2.4 发布页](https://github.com/yanxiao07/darkline-ai-detective/releases/tag/v0.2.4) 下载 Linux x86_64 包及其 SHA-256 文件，上传到服务器同一目录。升级时继续使用原数据目录。
 
 ```bash
-sha256sum -c Darkline-Linux-x86_64-v0.2.3.tar.gz.sha256
-tar -xzf Darkline-Linux-x86_64-v0.2.3.tar.gz
-cd Darkline-Linux-x86_64-v0.2.3
+sha256sum -c Darkline-Linux-x86_64-v0.2.4.tar.gz.sha256
+tar -xzf Darkline-Linux-x86_64-v0.2.4.tar.gz
+cd Darkline-Linux-x86_64-v0.2.4
 chmod +x Darkline
 ./Darkline --no-browser --host 127.0.0.1 --port 8000 --data-dir "$HOME/darkline-data"
 ```
@@ -22,7 +22,7 @@ chmod +x Darkline
 ssh -N -L 3000:127.0.0.1:8000 ubuntu@你的服务器公网IP
 ```
 
-保持两个终端运行，电脑浏览器打开 `http://127.0.0.1:3000`。教程案件可以离线体验，生成案件和 AI 问答需要在设置中配置模型。模型调用从云服务器发起。
+保持两个终端运行，电脑浏览器打开 `http://127.0.0.1:3000`。教程和固定短案可以离线体验，生成案件和 AI 问答需要在设置中配置模型。模型调用从云服务器发起。
 
 如需通过公网 IP 直连，启动参数改成 `--host 0.0.0.0`，并在腾讯云安全组和服务器防火墙放行 TCP 8000，尽量仅允许指定来源 IP，访问 `http://服务器公网IP:8000`。当前 HTTP 直连不加密；在公网填写模型密钥请使用 SSH 隧道或配置 HTTPS 反向代理。
 

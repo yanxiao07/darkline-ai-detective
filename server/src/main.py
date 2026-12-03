@@ -136,7 +136,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="暗线 API",
     description="悬疑推理调查游戏后端 —— AI生成案件、线索发现、推理评估、虚拟网站",
-    version="0.2.3",
+    version="0.2.4",
     lifespan=lifespan,
 )
 
