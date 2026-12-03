@@ -58,6 +58,7 @@ export default function SettingsPage() {
   const [bgm, setBgm] = useState<BgmPreference>(() => getBgmPreference())
   const [volumes, updateVolumes] = useState(getVolumes)
   const [environment, updateEnvironment] = useState(getEnvEnabled)
+  const [savingImageToggle, setSavingImageToggle] = useState(false)
   const [imageLlm, setImageLlm] = useState<ImageLLM>({ enabled: false, api_key: '', base_url: '', model: '', size: '1024x1024' })
   const [pexels, setPexels] = useState<Pexels>({ enabled: false, api_key: '' })
   const [pexelsTesting, setPexelsTesting] = useState(false)
@@ -309,16 +310,21 @@ export default function SettingsPage() {
             <input
               type="checkbox"
               checked={imageLlm.enabled}
+              disabled={savingImageToggle}
               onChange={e => {
                 // 开关即时生效：勾选/取消立即持久化，避免退出设置页后丢失
                 const next = { ...imageLlm, enabled: e.target.checked }
+                setSavingImageToggle(true)
                 setImageLlm(next)
                 void api.updateSettings({
                   llm: { ...llm, extra_body: (() => { try { return JSON.parse(extraBodyText || '{}') } catch { return {} } })() },
                   informant,
                   image_llm: next,
                   pexels,
-                }).catch(() => undefined)
+                }).catch((err: Error) => {
+                  setImageLlm(current => ({ ...current, enabled: !next.enabled }))
+                  setFormError(err.message)
+                }).finally(() => setSavingImageToggle(false))
               }}
             />
             启用生图功能

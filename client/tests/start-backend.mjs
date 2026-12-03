@@ -10,7 +10,7 @@ const python = process.env.DARKLINE_TEST_PYTHON || join(server, '.venv', process
 const child = spawn(python, ['-m', 'uvicorn', 'tests.e2e_server:app', '--host', '127.0.0.1', '--port', '8100'], {
   cwd: server,
   stdio: 'inherit',
-  env: { ...process.env, DARKLINE_DATA_DIR: data, DATABASE_URL: `sqlite+aiosqlite:///${join(data, 'game.db')}`, LLM_API_KEY: '', OPENAI_API_KEY: '', DEEPSEEK_API_KEY: '' },
+  env: { ...process.env, DARKLINE_DEV_ORIGIN: 'http://127.0.0.1:3100', DARKLINE_DATA_DIR: data, DATABASE_URL: `sqlite+aiosqlite:///${join(data, 'game.db')}`, LLM_API_KEY: '', OPENAI_API_KEY: '', DEEPSEEK_API_KEY: '' },
 })
 child.on('error', error => { console.error(error.message); process.exitCode = 1 })
 child.on('exit', code => { process.exitCode = code ?? 1 })

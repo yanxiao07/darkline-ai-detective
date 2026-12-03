@@ -100,6 +100,15 @@ def _resolve_llm_key(cfg: LLMSettings) -> LLMSettings:
     return cfg.model_copy(update={'api_key': saved.api_key})
 
 
+def _resolve_image_key(cfg: ImageLLMSettings) -> ImageLLMSettings:
+    if cfg.api_key.strip() and not cfg.api_key.startswith("__MASKED__:"):
+        return cfg
+    saved = get_settings().image_llm
+    if saved.api_key and cfg.base_url.strip().rstrip("/") != saved.base_url.strip().rstrip("/"):
+        raise HTTPException(400, "生图接口地址已改变，请重新填写 API Key。")
+    return cfg.model_copy(update={"api_key": saved.api_key})
+
+
 class ModelListResponse(BaseModel):
     models: list[str]
     truncated: bool = False
@@ -154,15 +163,11 @@ async def read_settings():
     s = get_settings()
     data = s.model_dump()
     # 脱敏：用固定标记替代中间部分，标记不会被误判
-    key = data["llm"]["api_key"]
-    if key and len(key) > 6:
-        data["llm"]["api_key"] = "__MASKED__:" + key[:3] + "..." + key[-3:]
-    img_key = data.get("image_llm", {}).get("api_key")
-    if img_key and len(img_key) > 6:
-        data["image_llm"]["api_key"] = "__MASKED__:" + img_key[:3] + "..." + img_key[-3:]
-    pexels_key = data.get("pexels", {}).get("api_key")
-    if pexels_key and len(pexels_key) > 6:
-        data["pexels"]["api_key"] = "__MASKED__:" + pexels_key[:3] + "..." + pexels_key[-3:]
+    for section in ("llm", "image_llm", "pexels"):
+        key = data[section]["api_key"]
+        if key:
+            hint = key[:3] + "..." + key[-3:] if len(key) > 6 else ""
+            data[section]["api_key"] = "__MASKED__:" + hint
     return data
 
 @router.put("")
@@ -170,11 +175,7 @@ async def update_settings(req: UserSettings):
     s = get_settings()
     # API key 是脱敏标记 → 保留原值；否则用新值
     req.llm = _resolve_llm_key(req.llm)
-    if req.image_llm.api_key.startswith("__MASKED__:"):
-        req.image_llm.api_key = s.image_llm.api_key
-    elif not req.image_llm.api_key.strip():
-        # 空 key = 不修改已保存的 key（避免误删）
-        req.image_llm.api_key = s.image_llm.api_key
+    req.image_llm = _resolve_image_key(req.image_llm)
     if req.pexels.api_key.startswith("__MASKED__:") or not req.pexels.api_key.strip():
         req.pexels.api_key = s.pexels.api_key
     _save(req)
@@ -186,9 +187,7 @@ async def update_settings(req: UserSettings):
 @router.post("/test-image")
 async def test_image_connection(req: UserSettings):
     """验证生图模型配置：真实请求一张最小测试图。"""
-    cfg = req.image_llm
-    if cfg.api_key.startswith("__MASKED__:"):
-        cfg = cfg.model_copy(update={"api_key": get_settings().image_llm.api_key})
+    cfg = _resolve_image_key(req.image_llm)
     if not cfg.api_key or not cfg.base_url or not cfg.model:
         return {"ok": False, "error": "请先填写 Base URL、模型和 API Key"}
     url = cfg.base_url.rstrip("/") + "/images/generations"

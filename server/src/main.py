@@ -19,10 +19,12 @@ FastAPI 应用主入口文件。负责：
 """
 from contextlib import asynccontextmanager
 from pathlib import Path
+import os
+import sys
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from src.db.engine import engine
 from src.db.models import Base
@@ -141,14 +143,26 @@ app = FastAPI(
 # ═══════════════════════════════════════════
 # CORS 中间件
 # ═══════════════════════════════════════════
-# 开发阶段允许所有来源跨域；生产环境应限制为前端实际域名
+# Vite forwards API requests in development. Release pages share the API origin.
+dev_origins = []
+if not getattr(sys, "frozen", False):
+    dev_origins = [f"http://{host}:3000" for host in ("localhost", "127.0.0.1", "[::1]")]
+    if dev_origin := os.getenv("DARKLINE_DEV_ORIGIN"):
+        dev_origins.append(dev_origin.rstrip("/"))
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    CORSMiddleware, allow_origins=dev_origins,
+    allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type"],
 )
+
+
+@app.middleware("http")
+async def verify_browser_origin(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if origin and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if origin != str(request.base_url).rstrip("/") and origin not in dev_origins:
+            return JSONResponse({"detail": "请求来源不被允许。"}, status_code=403)
+    return await call_next(request)
+
 
 # ═══════════════════════════════════════════
 # 路由注册
