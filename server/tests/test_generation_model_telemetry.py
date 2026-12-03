@@ -93,3 +93,22 @@ def test_model_call_records_known_or_unknown_usage_without_logging_provider_secr
     assert 'PRIVATE_PROVIDER_CREDENTIAL' not in caplog.text
     event = json.loads(next(r.message for r in caplog.records if r.name == 'src.agent.case_generator'))
     assert event['run_id'] == run_id and event['step'] == 'clues'
+
+
+@pytest.mark.parametrize(('stage', 'expected'), [('validate', True), ('clues:sources', True), ('timeline', False)])
+def test_json_mode_is_only_bound_for_object_stages(stage, expected):
+    requests = []
+
+    async def invoke(*args, **kwargs):
+        return SimpleNamespace(content='{}', usage_metadata={})
+
+    def bind(**kwargs):
+        requests.append(kwargs)
+        return SimpleNamespace(ainvoke=invoke)
+
+    generator = CaseGenerator.__new__(CaseGenerator)
+    generator.llm = SimpleNamespace(bind=bind)
+    generator.use_json_object = True
+    generator.stage_usage = []
+    asyncio.run(generator._agenerate('JSON', 'data', stage=stage, max_tokens=3072))
+    assert requests[0].get('response_format') == ({'type': 'json_object'} if expected else None)

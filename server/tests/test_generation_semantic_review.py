@@ -176,3 +176,20 @@ def test_missing_evidence_remediation_rebuilds_sources_and_passes_reaudit(follow
     assert calls.index('validate:evidence-repair') < calls.index('validate:recheck') < calls.index('title')
     assert calls.count('validate:final-recheck') == int(followup != 'none')
     assert validate_case(case, generated=True) == []
+
+
+def test_malformed_review_retries_only_the_review_and_publishes_on_valid_approval():
+    generator, calls, _ = offline_generator()
+    original = generator._agenerate
+
+    async def generate(system, user, **kwargs):
+        response = await original(system, user, **kwargs)
+        if kwargs['stage'] == 'validate':
+            return '{"approved":'
+        if kwargs['stage'] == 'validate:format-retry':
+            return json.dumps({'approved': True, 'issues': []})
+        return response
+
+    generator._agenerate = generate
+    assert asyncio.run(generator.generate_case(Difficulty.EASY)).generation_review['approved']
+    assert calls.count('clues') == calls.count('validate') == calls.count('validate:format-retry') == 1

@@ -53,6 +53,15 @@ def _is_direct_dashscope(config: Mapping[str, Any]) -> bool:
     return host in {"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"} or host.endswith(".maas.aliyuncs.com")
 
 
+def supports_generation_json_object(config: Mapping[str, Any]) -> bool:
+    if not _is_direct_dashscope(config):
+        return False
+    options = config.get('extra_body') or {}
+    if options.get('enable_thinking') or options.get('reasoning_effort'):
+        return False
+    return _model_name(config) in {'kimi-k3.1-pro', 'deepseek-v4.1-flash', 'deepseek-v4.1-flash-1017'}
+
+
 def _uses_fixed_sampling(config: Mapping[str, Any]) -> bool:
     model = _model_name(config).rsplit("/", 1)[-1]
     return _is_direct_dashscope(config) and model in {"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}

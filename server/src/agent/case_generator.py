@@ -30,13 +30,13 @@ from pydantic import ValidationError
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from src.agent.llm_client import build_llm, content_to_text, extract_usage
+from src.agent.llm_client import build_llm_from_config, content_to_text, extract_usage, supports_generation_json_object
 from src.agent.generation_policy import is_transient
 from src.agent.generation_draft import GenerationDraft
 from src.agent.review_repairs import repaired_draft
 from src.agent.json_response import (parse_json_response as _parse_json_response,
     CLUE_REASONING_SECTIONS, ModelJSONError, read_completed_clue_array, repair_redundant_closers)
-from src.config import settings
+from src.config import get_llm_config, settings
 from src.agent.prompts.case_generation import (
     SYSTEM_SKELETON, USER_SKELETON,
     SYSTEM_CHARACTERS, USER_CHARACTERS,
@@ -96,7 +96,9 @@ class CaseGenerator:
     def __init__(self):
         # 单次调用超时：LLM 挂起时快速失败，避免整个生成流程无限等待
         # Own retries here so each failed request has visible cost/latency.
-        self.llm = build_llm(streaming=False, timeout=self.LONG_CLUE_TIMEOUT_SECONDS, max_retries=0)
+        config = get_llm_config()
+        self.llm = build_llm_from_config(config, streaming=False, timeout=self.LONG_CLUE_TIMEOUT_SECONDS, max_retries=0)
+        self.use_json_object = supports_generation_json_object(config)
         self.cases_dir = settings.cases_dir
         self.memory_service = CaseMemoryService(settings.data_dir)
         self.world_echo_service = WorldEchoService(settings.data_dir)
@@ -294,7 +296,11 @@ class CaseGenerator:
         LangChain v1 的 ChatModel 支持原生 ainvoke，避免为 I/O 型模型调用额外占用线程池。
         每次调用记录 token 用量与耗时到 stage_usage，供生成成本展示与预算优化。
         """
-        llm = self.llm.bind(max_tokens=max_tokens) if max_tokens is not None else self.llm
+        options = {'max_tokens': max_tokens} if max_tokens is not None else {}
+        object_stage = stage.split(':', 1)[0] in {'skeleton', 'clues', 'validate'} or stage == 'characters:briefing-repair'
+        if object_stage and getattr(self, 'use_json_object', False):
+            options['response_format'] = {'type': 'json_object'}
+        llm = self.llm.bind(**options) if options else self.llm
         started = time.perf_counter()
         self.current_step = stage
         metadata = {'run_id': getattr(self, 'run_id', None), 'step': stage,
@@ -1079,6 +1085,7 @@ class CaseGenerator:
     async def _author_review(self, draft: GenerationDraft, *, db=None):
         candidate = draft
         used_source_repair = False
+        retried_review_format = False
         for step in ('validate', 'validate:recheck', 'validate:final-recheck'):
             self.current_step = 'case_validation'
             if run := getattr(self, 'run_context', None):
@@ -1086,12 +1093,24 @@ class CaseGenerator:
             validate_case(self._compile_case(candidate), generated=True)
             self.current_step = step
             payload = self._review_payload(candidate)
-            raw = await self._agenerate(
-                SYSTEM_VALIDATE, USER_VALIDATE.format(full_case_json=json.dumps(payload, ensure_ascii=False)),
-                max_tokens=self._stage_budget('validate', draft.difficulty), stage=step)
+            user = USER_VALIDATE.format(full_case_json=json.dumps(payload, ensure_ascii=False))
+            review_budget = self._stage_budget('validate', draft.difficulty)
+            raw = await self._agenerate(SYSTEM_VALIDATE, user, max_tokens=review_budget, stage=step)
             if isinstance(self.provenance_draft, dict):
                 self.provenance_draft['story_review'] = raw
-            review = self._parse_story_review(raw)
+            try:
+                review = self._parse_story_review(raw)
+            except CaseValidationError:
+                if retried_review_format:
+                    raise
+                retried_review_format = True
+                raw = await self._agenerate(
+                    SYSTEM_VALIDATE + '\n上一份报告没有形成完整 JSON。首字符写开放花括号，'
+                    '只输出简洁的 JSON 报告，保留会阻止发布的问题及其引用。',
+                    user, max_tokens=review_budget + 1024, stage=f'{step}:format-retry')
+                if isinstance(self.provenance_draft, dict):
+                    self.provenance_draft['story_review'] = raw
+                review = self._parse_story_review(raw)
             if not review['approved'] or review['issues']:
                 if step == 'validate:final-recheck' or review['approved'] or not review['issues']:
                     raise CaseValidationError(['story review rejected the case; see private generation diagnostics'])
